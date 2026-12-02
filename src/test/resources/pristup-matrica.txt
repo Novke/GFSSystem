@@ -100,6 +100,7 @@ PUT /izvodjenja/{id}/crtezi/strana ADMIN
 POST /izvodjenja/{id}/komande ADMIN
 GET /izvodjenja/{id}/rang ADMIN
 GET /izvodjenja/{id}/rezultati ADMIN
+PUT /izvodjenja/{id}/runde/{rundaId}/ne-racuna-se ADMIN
 PUT /izvodjenja/{id}/runde/{rundaId}/sakrij ADMIN
 GET /izvodjenja/{id}/stanje ADMIN
 DELETE /izvodjenja/{id}/ucesnici/{ucesnikId} ADMIN

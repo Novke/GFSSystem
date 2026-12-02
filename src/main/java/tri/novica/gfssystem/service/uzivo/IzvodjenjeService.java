@@ -239,6 +239,7 @@ public class IzvodjenjeService {
     private void prihvatiKomandu(Izvodjenje iz, List<Slajd> sl, KomandaCmd cmd) {
         switch (cmd.tip()) {
             case SLEDECI -> sledeci(iz, sl);
+            case PRESKOCI -> preskoci(iz, sl);
             case PRETHODNI -> prethodni(iz, sl);
             case IDI_NA -> idiNaKomanda(iz, sl, cmd.vrednost());
             case OTVORI_ZATVORI -> otvoriZatvori(iz, sl);
@@ -323,6 +324,21 @@ public class IzvodjenjeService {
             case OTVORENO -> zatvori(iz);
             case ZATVORENO -> idiNa(iz, sl, i + 1, true);
         }
+    }
+
+    /**
+     * Shift+→ : sledeći slajd odmah, bez otvaranja pitanja ili zadatka i bez preostalih koraka (preskakanje zadatka
+     * kad nema vremena: ne nastaje runda, pa ništa ne ulazi u računicu); otvoreno pitanje se zatvara kao kod svakog
+     * prelaska. Na kraju ništa.
+     */
+    private void preskoci(Izvodjenje iz, List<Slajd> sl) {
+        int n = sl.size();
+        int i = TokIzvodjenja.indeks(iz, sl);
+        if (i >= n) {
+            if (iz.getPrikaz() != Prikaz.KRAJ) idiNa(iz, sl, n, true);   // trenutni slajd je obrisan
+            return;
+        }
+        idiNa(iz, sl, Math.max(i, -1) + 1, true);
     }
 
     /** ← : uvek korak nazad; otvoreno pitanje se prvo zatvori. */
@@ -787,6 +803,29 @@ public class IzvodjenjeService {
         }
         log.info("Učesnik utišan: izvodjenje={}, ucesnik={}, utisan={}", iz.getId(), u.getId(), utisan);
         return objavi(iz);
+    }
+
+    /**
+     * Isključuje rundu iz računice ({@code true}: rang tačnosti, tačnost na telefonu i poeni je preskaču kad je poslednja
+     * runda svog slajda) ili je vraća ({@code false}); runda i odgovori ostaju. Važi i za završeno izvođenje (naknadna
+     * ispravka, npr. zadatak preskočen na času); aktivno izvođenje objavljuje novo stanje, pa telefoni odmah vide novu
+     * tačnost. Ista vrednost je bez izmene; 404 za rundu drugog izvođenja. Vraća pregled izvođenja.
+     */
+    public IzvodjenjeRezultati neRacunaSe(Long id, Long rundaId, boolean neRacunaSe) {
+        Izvodjenje iz = nadjiZaIzmenu(id);
+        PitanjeRunda r = rundaRepository.findByIdAndIzvodjenjeId(rundaId, iz.getId())
+                .orElseThrow(() -> new SystemException(RUNDA_NIJE_PRONADJENA, HttpStatus.NOT_FOUND));
+        if (r.isNeRacunaSe() != neRacunaSe) {
+            r.setNeRacunaSe(neRacunaSe);
+            log.info("Runda {} računicu: izvodjenje={}, runda={}", neRacunaSe ? "isključena iz" : "vraćena u",
+                    iz.getId(), r.getId());
+            if (iz.getStatus() == StatusIzvodjenja.AKTIVNO) {
+                promenjeno(iz);
+            } else {
+                rundaRepository.flush();
+            }
+        }
+        return stanjeService.rezultati(iz.getId());
     }
 
     /**

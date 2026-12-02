@@ -88,6 +88,21 @@ class RangTacnostiTest {
         assertEquals(1, z.get(1L).dugovanih());
     }
 
+    @Test
+    void iskljucenaRundaSeNeRacunaNiKadJeRanijaRundaVazila() {
+        Map<Long, Varijanta> v = Map.of(100L, new Varijanta(true, 3));
+        Runda zadatak = new Runda(3L, 12L, 1, T0.plusMinutes(12), false, v, true);   // preskočen, niko nije predao
+        Runda ponovljena = new Runda(2L, 10L, 2, T0.plusMinutes(8), true, null, true);
+        List<Runda> runde = List.of(pitanje(1, 10L, 1, 5), ponovljena, pitanje(4, 11L, 1, 10), zadatak);
+        Map<Long, Zbir> z = RangTacnosti.poUcesniku(runde, List.of(clan(1, 0)),
+                List.of(odg(1, 1, true, 1000), odg(2, 1, true, 1000), odg(4, 1, true, 1000)),
+                Map.of(3L, Map.of(1L, 100L)), null);
+        // slajd 10: poslednja runda je isključena, pa se slajd ne računa (ni ranija runda 1); slajd 12 isto
+        assertEquals(1, z.get(1L).dugovanih());
+        assertEquals(1, z.get(1L).tacnih());
+        assertEquals(100, z.get(1L).procenat());
+    }
+
     static Zbir zbir(int tacnih, int dugovanih, int odgovorenih, long vremeMs, int zvezdice) {
         Zbir z = new Zbir();
         z.tacnih = tacnih;
