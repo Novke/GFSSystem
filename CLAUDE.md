@@ -325,6 +325,12 @@ aggregation, read-only), `RangPrikazRegistar` (in-memory: which rank is on the p
   level of the assigned variant (snapshot without `nivo` = 2). **Order (revision 2026-10-29, Novica): ★ desc, then average answer time (`vremeMs`
   of answered rounds) asc with no answer last, then name; accuracy is shown, never ranked.** The same place for equal ★ and average rounded to
   100 ms. Rows that owe nothing are left out. Every row carries `indeks` (student, canonical `GD5`; `null` for a guest and on the projector).
+- **Round that does not count (V29, spec `2026-12-02-runda-ne-racuna-se-design.md` in the deploy repo):** `PitanjeRunda.neRacunaSe`, set only by
+  `PUT /izvodjenja/{id}/runde/{rundaId}/ne-racuna-se` (`NeRacunaSeCmd`, key required, unknown field 400; ADMIN; `IzvodjenjeService.neRacunaSe` locks
+  the run row, an active run republishes, a finished one too; answers the whole `IzvodjenjeRezultati`, whose `RezultatPitanja` now ends with
+  `poslednjaRunda` and `neRacunaSe`). An excluded round stays the last round of its slide (`RangTacnosti.poslednje` is computed first), so the slide
+  does not count in that run at all; `Runda.boduje()` is false, and `StanjeService.bodovniOdgovori` (takmičenje points) and the group rank skip it too.
+  Command `PRESKOCI` (Shift+→) goes to the next slide without opening a round (`IzvodjenjeService.preskoci`, via `idiNa`), accepted in any phase.
 - **Identity across runs:** `s:<studentId>` for logged-in students, `g:<normalized name>` for guests (lower case, no diacritics, `đ`->`d`, one
   space) and only inside one lecture; never across lectures. `IzvodjenjeService`/`StanjeService` keep the old per-run `rangLista` (points,
   takmičenje) unchanged.
@@ -1335,8 +1341,9 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   `V27MigracijaDbTest.PRE_ANKETE`): tables `ankete_folderi`, `ankete_sabloni`, `ankete`, `ankete_glasovi`, `podesavanja_studenta.push_ankete`;
   idempotent and additive (rollback: delete the `ANKETA`/`ANKETA_CAS` bell rows first, see that section). `V28` = drawing during a run
   (`V28__crtanje.sql`, branch `feature/crtanje-uzivo`: tables `crtezi_izvodjenja` and `table_predavanja`, nullable `izvodjenja.bela_slajd_id`;
-  additive, see "Crtanje u izvođenju").
-  **Next free version: `V29`.**
+  additive, see "Crtanje u izvođenju"). `V29` = round that does not count (`V29__runda_ne_racuna_se.sql`, branch `feat/runda-ne-racuna`:
+  `pitanje_runde.ne_racuna_se bit(1) NOT NULL DEFAULT b'0'`; additive, an older image counts every round again; see "Rang tačnosti").
+  **Next free version: `V30`.**
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose

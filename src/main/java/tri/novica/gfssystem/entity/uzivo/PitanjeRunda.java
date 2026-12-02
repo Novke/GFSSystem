@@ -35,6 +35,12 @@ public class PitanjeRunda {
     private Long preostaloMs;
     /** Ukupno trajanje (za poene po brzini). */
     private Long trajanjeMs;
+    /**
+     * Nastavnik je rundu isključio iz računice (V29): rang tačnosti, tačnost na telefonu i poeni je preskaču kad je ona
+     * poslednja runda svog slajda. Runda i odgovori ostaju u pregledu.
+     */
+    @Column(nullable = false)
+    private boolean neRacunaSe;
 
     @Override
     public boolean equals(Object o) {
