@@ -978,6 +978,18 @@ Spec `docs/superpowers/specs/2026-10-28-studentski-portal-design.md` (deploy rep
   (lock wait), `CekiranjeUzivoDbTest` (expelled, scored run, `brojOcekivanih`), `CasPublicRestIT` (whole chain, cookie, no secret in JSON); shared
   JDBC fixtures `service/cas/CasPodaci` (times always from Java, never MySQL `now()`).
 
+## Lecture number (`Predavanje.rb`)
+
+The number is per **group** (all subjects), because the unique key is `(rb, grupa_id)` (V1 `uk_predavanje_rb_grupa`).
+- `POST /predavanja/start` gives `max(rb)` of the group + 1 (`PredavanjeService.sledeciRb`, `PredavanjeRepository.poslednjiRbGrupe`;
+  1 for a group without lectures). The group row is locked first (`GrupaRepository.findByIdForUpdate`) and the method runs in
+  READ COMMITTED, so two starts at once get N+1 and N+2 (in REPEATABLE READ the max would come from the snapshot before the lock).
+  The dashboard suggestion (`PregledService`) uses the same rule.
+- `PUT /predavanja/{id}` with a changed `rb`: 1-999 (`PredavanjeService.MAX_RB`, same as the front form), and a number another lecture of
+  the same group already has is 400 `Grupa <naziv> već ima predavanje broj N. Izaberi drugi broj.` (a lecture without a group is not checked).
+- Both save with `saveAndFlush`: a UNIQUE violation that slips past the check (a race) becomes the same 400, never a 500.
+- Tests: `PredavanjeRedniBrojDbTest` (real MySQL: per-group numbering, duplicate 400, 4 parallel starts).
+
 ## Raspored i najava odsustva (timetable, absence announcements)
 
 Spec `docs/superpowers/specs/2026-10-29-najava-odsustva-design.md` (deploy repo; decisions in section 11), plan next to it. Packages
@@ -1031,7 +1043,7 @@ Spec `docs/superpowers/specs/2026-10-29-najava-odsustva-design.md` (deploy repo;
 - **Dashboard:** `KontrolnaTablaInfo.raspored` (last field) = `{pokrivaDanas, naredni}` (termini today .. today + 6 with counts, cancellation and
   lecture id); `SledecePredavanjeInfo` ends with `termin` and `izvor` (`POSLEDNJE` | `RASPORED_DANAS` | `RASPORED_SLEDECI`): when a period covers
   today, the first of today's termini that is not cancelled, has no lecture and has not ended, else the first non-cancelled termin within 60 days,
-  else the old heuristic; `rb` from the timetable is the global max + 1 (as `POST /predavanja/start`). **Known limitation:** `Predavanje` has only a
+  else the old heuristic; `rb` is the largest `rb` of that group + 1 (as `POST /predavanja/start`, see "Lecture number"). **Known limitation:** `Predavanje` has only a
   date (no start time), so with two blocks of the same predmet and grupa on one day, a lecture started for the first block also counts as the lecture
   of the second and the suggestion skips it.
 - **REST:** `RasporedRest` `/rasporedi` (ADMIN): `GET`, `POST` (201), `GET|PUT|DELETE {id}`, `GET termini?od=&dana=`, `POST termini/otkazi`,

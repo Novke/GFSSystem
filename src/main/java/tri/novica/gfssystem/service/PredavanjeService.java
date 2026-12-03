@@ -2,7 +2,9 @@ package tri.novica.gfssystem.service;
 
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
 import org.modelmapper.ModelMapper;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -10,6 +12,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import tri.novica.gfssystem.dto.aktivnost.UpdateAktivnostNapomenaCmd;
 import tri.novica.gfssystem.dto.grupa.GrupaInfo;
 import tri.novica.gfssystem.dto.predavanje.*;
@@ -35,6 +38,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional
 public class PredavanjeService {
+
+    /** Najveći redni broj predavanja (isto ograničenje kao forma na frontu). */
+    public static final int MAX_RB = 999;
 
     /** Polja po kojima lista predavanja sme da se sortira ({@code PageableUtil.proveri}). */
     public static final Set<String> SORT_POLJA = Set.of("datum", "rb", "tema");
@@ -67,6 +73,11 @@ public class PredavanjeService {
         predavanjeRepository.delete(predavanje);
     }
 
+    /**
+     * READ COMMITTED: posle zaključanog reda grupe {@code max(rb)} mora da vidi predavanje koje je drugi zahtev upravo
+     * upisao (u REPEATABLE READ bi čitao snimak sa početka transakcije i dao isti broj).
+     */
+    @org.springframework.transaction.annotation.Transactional(isolation = Isolation.READ_COMMITTED)
     public PredavanjeDetails startPredavanje(StartPredavanjeCmd startPredavanjeCmd) {
 
         Long predmetId = startPredavanjeCmd.getPredmetId();
@@ -74,20 +85,55 @@ public class PredavanjeService {
 
         Predmet predmet = predmetRepository.findById(predmetId)
                 .orElseThrow(() -> new SystemException("Predmet nije nadjen! ID = " + predmetId, HttpStatus.NOT_FOUND));
-        Grupa grupa = grupaRepository.findById(grupaId)
+        // red grupe zaključan: dva istovremena započinjanja iste grupe dobijaju redom max + 1, ne isti broj
+        Grupa grupa = grupaRepository.findByIdForUpdate(grupaId)
                 .orElseThrow(() -> new SystemException("Grupa nije pronadjena! ID = " + grupaId, HttpStatus.NOT_FOUND));
 
         Predavanje predavanje = new Predavanje();
         predavanje.setPredmet(predmet);
         predavanje.setGrupa(grupa);
         predavanje.setDatum(LocalDate.now());
+        predavanje.setRb(sledeciRb(grupaId));
 
-        Integer redniBroj = predavanjeRepository.findPoslednjiRB();
-        if (redniBroj == null || redniBroj == 0) redniBroj = 1;
-        else redniBroj++;
-        predavanje.setRb(redniBroj);
+        return mapper.map(sacuvaj(predavanje), PredavanjeDetails.class);
+    }
 
-        return mapper.map(predavanjeRepository.save(predavanje), PredavanjeDetails.class);
+    /**
+     * Redni broj sledećeg predavanja grupe: najveći broj predavanja te grupe + 1 (1 kad grupa nema predavanje). Brojevi
+     * su po grupi, ne po predmetu, jer je jedinstveni ključ {@code (rb, grupa_id)}.
+     */
+    public int sledeciRb(Long grupaId) {
+        Integer poslednji = predavanjeRepository.poslednjiRbGrupe(grupaId);
+        return poslednji == null || poslednji < 1 ? 1 : poslednji + 1;
+    }
+
+    /** Poslovno pravilo: redni broj je 1-999 i jedinstven u grupi. Predavanje bez grupe se ne proverava (baza ga dozvoljava). */
+    private void proveriRb(Predavanje predavanje, int rb) {
+        if (rb < 1 || rb > MAX_RB)
+            throw new SystemException("Redni broj predavanja mora biti od 1 do " + MAX_RB + ".", HttpStatus.BAD_REQUEST);
+        Grupa grupa = predavanje.getGrupa();
+        if (grupa != null && predavanjeRepository.existsByGrupaIdAndRbAndIdNot(grupa.getId(), rb, predavanje.getId()))
+            throw zauzetRb(grupa, rb);
+    }
+
+    private static SystemException zauzetRb(Grupa grupa, int rb) {
+        return new SystemException("Grupa " + grupa.getNaziv() + " već ima predavanje broj " + rb + ". Izaberi drugi broj.",
+                HttpStatus.BAD_REQUEST);
+    }
+
+    /**
+     * Upis sa odmah poslatim SQL-om: ako je broj u međuvremenu zauzeo drugi zahtev, jedinstveni ključ {@code (rb, grupa_id)}
+     * postaje ista poruka 400 kao provera, a ne 500.
+     */
+    private Predavanje sacuvaj(Predavanje predavanje) {
+        try {
+            return predavanjeRepository.saveAndFlush(predavanje);
+        } catch (DataIntegrityViolationException e) {
+            if (e.getCause() instanceof ConstraintViolationException cve
+                    && cve.getKind() == ConstraintViolationException.ConstraintKind.UNIQUE && predavanje.getGrupa() != null)
+                throw zauzetRb(predavanje.getGrupa(), predavanje.getRb());
+            throw e;
+        }
     }
 
     /**
@@ -98,10 +144,10 @@ public class PredavanjeService {
         Predavanje predavanje = predavanjeRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new SystemException("Predavanje ne postoji! ID = " + id, HttpStatus.NOT_FOUND));
 
+        if (cmd.getRb() != null && cmd.getRb() != predavanje.getRb()) proveriRb(predavanje, cmd.getRb());
         mapper.map(cmd, predavanje);
 
-        Predavanje updatedPredavanje = predavanjeRepository.save(predavanje);
-        return mapper.map(updatedPredavanje, PredavanjeDetails.class);
+        return mapper.map(sacuvaj(predavanje), PredavanjeDetails.class);
     }
 
     public PredavanjeDetails updatePosecenost(Long id){

@@ -134,7 +134,7 @@ public class PregledService {
     }
 
     /**
-     * Predmet i grupa poslednjeg predavanja po (datum, id), {@code rb + 1}; null kad predavanja nema. Stariji se broje
+     * Predmet i grupa poslednjeg predavanja po (datum, id), najveći {@code rb} te grupe + 1; null kad predavanja nema. Stariji se broje
      * samo po aktivnostima i polaganjima iz školske godine {@code godina}.
      */
     private SledecePredavanjeInfo sledece(int godina) {
@@ -145,7 +145,9 @@ public class PregledService {
                     : studentRepository.brojStarijihNaPredmetu(p.getPredmet().getId(), g.getGodinaUpisa(),
                             SkolskaGodina.pocetak(godina), SkolskaGodina.kraj(godina));
             GrupaInfo grupa = g == null ? null : new GrupaInfo(g.getId(), g.getNaziv(), g.getGodinaUpisa(), brojStudenata);
-            return new SledecePredavanjeInfo(predmet(p.getPredmet()), grupa, p.getRb() + 1, brojStudenata, brojStarijih,
+            Integer poslednji = g == null ? null : predavanjeRepository.poslednjiRbGrupe(g.getId());
+            int rb = (poslednji == null ? p.getRb() : poslednji) + 1;
+            return new SledecePredavanjeInfo(predmet(p.getPredmet()), grupa, rb, brojStudenata, brojStarijih,
                     null, SledecePredavanjeInfo.Izvor.POSLEDNJE);
         }).orElse(null);
     }
@@ -179,7 +181,7 @@ public class PregledService {
         long brojStarijih = g.getGodinaUpisa() == null ? 0
                 : studentRepository.brojStarijihNaPredmetu(p.getId(), g.getGodinaUpisa(),
                         SkolskaGodina.pocetak(godina), SkolskaGodina.kraj(godina));
-        Integer poslednji = predavanjeRepository.findPoslednjiRB();
+        Integer poslednji = predavanjeRepository.poslednjiRbGrupe(g.getId());
         int rb = poslednji == null ? 1 : poslednji + 1;
         return new SledecePredavanjeInfo(predmet(p), new GrupaInfo(g.getId(), g.getNaziv(), g.getGodinaUpisa(), brojStudenata),
                 rb, brojStudenata, brojStarijih, kratko(t), izvor);
