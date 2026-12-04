@@ -1,6 +1,6 @@
--- V30: online testovi, faze 1 i 2 i dorada 4.12. (spec odeljak 24) (spec docs/superpowers/specs/2026-11-28-online-testovi-design.md u GFS-deploy, odeljci 6-14
+-- V31: online testovi, faze 1 i 2 i dorada 4.12. (spec odeljak 24) (spec docs/superpowers/specs/2026-11-28-online-testovi-design.md u GFS-deploy, odeljci 6-14
 -- i 11; plan i ugovor docs/superpowers/plans/2026-11-28-online-testovi-faze-1-2.md, odeljak 1).
--- V29 je zauzela "runda koja se ne računa"; GFSSystem #55 takođe traži V30: ko se spoji drugi u staging, prenumeriše.
+-- V29 je zauzela "runda koja se ne računa", V30 "delimično tačno" (GFSSystem #55, ulazi u staging pre ovog PR-a).
 --
 -- grupe_zadataka + bodovanje (PO_POLJIMA | SVE_ILI_NISTA), konacno_priznaje_korake: kako test boduje zadatak tog tipa
 --   (Uživo i vežbanje ih ne čitaju). Poeni i "konačno" po polju žive u JSON šemi polja (bez migracije).
@@ -18,7 +18,7 @@
 -- prijave_racunara (faza 2): zahtev za prijavu računara QR-om; u bazi samo SHA-256 tokena i tajne.
 --
 -- Aditivno: nove tabele i kolone sa DDL podrazumevanim vrednostima. Stara slika ne čita studentski_uredjaji.nacin = 'RACUNAR'
--- (nepoznata enum vrednost): pre vraćanja preko V30 `delete from studentski_uredjaji where nacin = 'RACUNAR'`.
+-- (nepoznata enum vrednost): pre vraćanja preko V31 `delete from studentski_uredjaji where nacin = 'RACUNAR'`.
 -- Idempotentno kao V2-V29 (CREATE TABLE IF NOT EXISTS, kolone i FK kroz information_schema).
 
 -- ---------------------------------------------------------------- grupe_zadataka: bodovanje
