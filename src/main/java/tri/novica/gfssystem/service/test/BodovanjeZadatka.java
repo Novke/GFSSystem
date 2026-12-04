@@ -160,9 +160,7 @@ public final class BodovanjeZadatka {
             if (id == null) return 0;
             izabrane.add(id);
         }
-        long tacnoIzabrano = izabrane.stream().filter(tacne::contains).count();
-        long pogresno = izabrane.size() - tacnoIzabrano;
-        return Math.max(0, (double) (tacnoIzabrano - pogresno) / tacne.size());
+        return tri.novica.gfssystem.utility.UdeoViseTacnih.udeo(tacne, izabrane);
     }
 
     /** Prazan odgovor: ništa, prazan (ili samo razmaci) tekst, prazna lista. */

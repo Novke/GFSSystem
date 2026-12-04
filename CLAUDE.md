@@ -313,6 +313,31 @@ group's schema, the console and projector show results per variant and, on `Shif
   grading, SVG survival, overview), `OcenaZadatkaTest`, `UnetoZadatkaTest`, `ZadatakRezultatBuilderTest`, `ZadatakStanjeTest` (JSON of every phone
   projection per phase has no secret), `KandidatiZadatkaDbTest`, `PrezentacijaZadatakDbTest`, `ZadatakDodelaDbTest`.
 
+### Partial credit (udeo, V30)
+
+Only `VISE_TACNIH` is partial: `udeo = max(0, (correct chosen - wrong chosen) / number of correct)`; every other type 1 or 0 (`Ocenjivac.udeo`,
+`udeoIzbora`, `tacnoIzUdela`); a ZADATAK stays all-or-nothing. `tacno` = `udeo >= 1`. Competition points = `round(base x udeo)`
+(`Ocenjivac.poeni(Double udeo, ...)`). Columns `odgovori.udeo` (nullable DOUBLE, written by `OdgovorService`) and `preocene_odgovora.staro_udeo`.
+- **V30 backfill:** for a `VISE_TACNIH` round (valid JSON snapshot, `vrsta` PITANJE or none) `udeo` is recomputed by the formula **only where the stored
+  `tacno` equals the snapshot's exact-set grade** (the answer was never re-graded to the other value); a re-graded answer, every other type and a
+  ZADATAK get `IF(tacno, 1, 0)`, no `tacno` stays NULL. Points change only in a competition and only for rows whose exact-set grade was 0 (they had 0
+  points; now `round(base x udeo)`, base from the round's final `trajanje_ms`); a fully correct answer keeps its stored points. The trail gets
+  `staro_udeo`/`stari_poeni` by the same rule from `staro_tacno`. A second run is a no-op (only `udeo IS NULL` rows). No temporary tables or views
+  (CTEs inside the `UPDATE`s), so the migration needs no privilege beyond the earlier ones (`PopunaUdelaIT` passed as a user without `CREATE
+  TEMPORARY TABLES`).
+- **Rollback across V30:** additive, the old image starts; but its re-grade changes `tacno`/`poeni` and not `udeo` (and writes trail rows with
+  `staro_udeo` NULL), and readers prefer `udeo`. Before going forward again: `UPDATE odgovori SET udeo = IF(tacno, 1, 0) WHERE tacno IS NOT NULL AND
+  udeo IS NOT NULL AND (tacno = 1) <> (udeo >= 1 - 1e-9);` and `UPDATE preocene_odgovora SET staro_udeo = IF(staro_tacno, 1, 0) WHERE staro_udeo IS
+  NULL AND staro_tacno IS NOT NULL;` (deploy repo `README.md`, "Delimično tačno (izdanje)").
+- **Rounding:** every `udeo` and sum of `udeo` the server sends (rang ★ and "Tačno x od y", `Rezultat.zbirUdela`, phone, console, portal, MCP) goes
+  through `Ocenjivac.zaokruzi` (0.01, HALF_UP); sums are exact until that point, and the rang compares the rounded ★ it shows.
+- **Readers:** a row from an older image has `udeo` NULL, so every reader falls back (`RezultatBuilder.udeoIli`; SQL `COALESCE(udeo, IF(tacno, 1, 0))`):
+  stored `udeo`, else `tacno` 1/0, else the snapshot. Readers prefer `udeo`, so a re-grade must write it.
+- **Re-grade (`PreocenaOdgovoraService`):** `preoceni` sets `udeo = tacno ? 1 : 0` (ZADATAK: by fields as before, then `udeo` from the overall result), points
+  from `Ocenjivac.poeni(udeo, ...)`, and the trail keeps `staro_udeo` (the effective old udeo). The "nothing to change" check compares `udeo` too, so
+  `{A}` (0.5) re-graded to `tacno=false` is a real change; `vrati` restores `udeo = staro_udeo` (NULL falls back to `staroTacno ? 1 : 0`). MCP
+  `izvodjenja_prezentacije` rounds carry `zbirUdela`, `odgovori_runde` items the effective `udeo` (NULL falls back to `tacno`, rounded; additive); `vodic` `pitanja` describes the scoring of `VISE_TACNIH`.
+
 ### Rang tačnosti (leaderboard)
 
 Spec `docs/superpowers/specs/2026-10-28-rang-tacnosti-design.md` (deploy repo). No migration, no new table: everything is computed from rounds,
@@ -322,7 +347,8 @@ aggregation, read-only), `RangPrikazRegistar` (in-memory: which rank is on the p
 - **Measure:** the last round of every slide counts (same rule as `StanjeService.bodovniOdgovori`); a PITANJE with a correct answer, or a ZADATAK
   for a participant whose assigned variant has fields (paper work never counts). A participant **owes** a round they answered, or one closed after
   they joined (an open round is owed only once answered). **An unanswered owed round is wrong.** ★: a correct PITANJE 1, a correct ZADATAK the
-  level of the assigned variant (snapshot without `nivo` = 2). **Order (revision 2026-10-29, Novica): ★ desc, then average answer time (`vremeMs`
+  level of the assigned variant (snapshot without `nivo` = 2); **since V30 ★ are decimals (partial credit, `udeo` of the answer times that value,
+  rounded to 0.01), not whole numbers**. **Order (revision 2026-10-29, Novica): ★ desc, then average answer time (`vremeMs`
   of answered rounds) asc with no answer last, then name; accuracy is shown, never ranked.** The same place for equal ★ and average rounded to
   100 ms. Rows that owe nothing are left out. Every row carries `indeks` (student, canonical `GD5`; `null` for a guest and on the projector).
 - **Round that does not count (V29, spec `2026-12-02-runda-ne-racuna-se-design.md` in the deploy repo):** `PitanjeRunda.neRacunaSe`, set only by
@@ -1438,13 +1464,13 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   `V24` = MCP changes (`V24__mcp_izmene.sql`, see "MCP za Claude-a"). `V25` = Uživo moderation (`V25__moderacija_uzivo.sql`: nullable
   `ucesnici.utisan`, tables `oznake_ponasanja` and `zabrane_gostiju`; additive, see "Moderacija uživo"). `V26` = files for students
   (`V26__fajlovi_prezentacije.sql`, see "Fajlovi uz prezentaciju"). `V27` = quick class poll (`V27__brza_anketa.sql`, branch `feature/brza-anketa`,
-  see "Brza anketa"; provisional: PR #55 "Delimično tačno" also claims V27, whoever merges second renames to the next free number and updates
-  `V27MigracijaDbTest.PRE_ANKETE`): tables `ankete_folderi`, `ankete_sabloni`, `ankete`, `ankete_glasovi`, `podesavanja_studenta.push_ankete`;
+  see "Brza anketa"): tables `ankete_folderi`, `ankete_sabloni`, `ankete`, `ankete_glasovi`, `podesavanja_studenta.push_ankete`;
   idempotent and additive (rollback: delete the `ANKETA`/`ANKETA_CAS` bell rows first, see that section). `V28` = drawing during a run
   (`V28__crtanje.sql`, branch `feature/crtanje-uzivo`: tables `crtezi_izvodjenja` and `table_predavanja`, nullable `izvodjenja.bela_slajd_id`;
   additive, see "Crtanje u izvođenju"). `V29` = round that does not count (`V29__runda_ne_racuna_se.sql`, branch `feat/runda-ne-racuna`:
   `pitanje_runde.ne_racuna_se bit(1) NOT NULL DEFAULT b'0'`; additive, an older image counts every round again; see "Rang tačnosti").
-  `V30` = partial credit for VISE_TACNIH (`V30__delimicno_tacno.sql`, GFSSystem #55, merges into `staging` before online tests).
+  `V30` = partial credit (`V30__delimicno_tacno.sql`, branch `feature/delimicno-tacno`, PR #55: nullable `odgovori.udeo` and
+  `preocene_odgovora.staro_udeo`, both DOUBLE; backfill, see "Partial credit (udeo)"; additive, an older image ignores the columns).
   `V31` = online testovi (`V31__online_testovi.sql`, see "Online testovi (faze 1 i 2)"). **Next free version: `V32`.**
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
