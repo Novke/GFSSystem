@@ -75,6 +75,14 @@ public class IzvodjenjeRest {
         return izvodjenjeService.sakrij(id, rundaId, cmd);
     }
 
+    /** Runda se ne računa ({@code true}) ili opet računa ({@code false}); i za završeno izvođenje. Vraća pregled. */
+    @PutMapping("/{id}/runde/{rundaId}/ne-racuna-se")
+    @ResponseStatus(HttpStatus.OK)
+    public IzvodjenjeRezultati neRacunaSe(@PathVariable Long id, @PathVariable Long rundaId,
+                                          @RequestBody NeRacunaSeCmd cmd) {
+        return izvodjenjeService.neRacunaSe(id, rundaId, cmd.isNeRacunaSe());
+    }
+
     @GetMapping("/{id}/rezultati")
     @ResponseStatus(HttpStatus.OK)
     public IzvodjenjeRezultati rezultati(@PathVariable Long id) {

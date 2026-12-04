@@ -325,6 +325,12 @@ aggregation, read-only), `RangPrikazRegistar` (in-memory: which rank is on the p
   level of the assigned variant (snapshot without `nivo` = 2). **Order (revision 2026-10-29, Novica): ★ desc, then average answer time (`vremeMs`
   of answered rounds) asc with no answer last, then name; accuracy is shown, never ranked.** The same place for equal ★ and average rounded to
   100 ms. Rows that owe nothing are left out. Every row carries `indeks` (student, canonical `GD5`; `null` for a guest and on the projector).
+- **Round that does not count (V29, spec `2026-12-02-runda-ne-racuna-se-design.md` in the deploy repo):** `PitanjeRunda.neRacunaSe`, set only by
+  `PUT /izvodjenja/{id}/runde/{rundaId}/ne-racuna-se` (`NeRacunaSeCmd`, key required, unknown field 400; ADMIN; `IzvodjenjeService.neRacunaSe` locks
+  the run row, an active run republishes, a finished one too; answers the whole `IzvodjenjeRezultati`, whose `RezultatPitanja` now ends with
+  `poslednjaRunda` and `neRacunaSe`). An excluded round stays the last round of its slide (`RangTacnosti.poslednje` is computed first), so the slide
+  does not count in that run at all; `Runda.boduje()` is false, and `StanjeService.bodovniOdgovori` (takmičenje points) and the group rank skip it too.
+  Command `PRESKOCI` (Shift+→) goes to the next slide without opening a round (`IzvodjenjeService.preskoci`, via `idiNa`), accepted in any phase.
 - **Identity across runs:** `s:<studentId>` for logged-in students, `g:<normalized name>` for guests (lower case, no diacritics, `đ`->`d`, one
   space) and only inside one lecture; never across lectures. `IzvodjenjeService`/`StanjeService` keep the old per-run `rangLista` (points,
   takmičenje) unchanged.
@@ -972,6 +978,18 @@ Spec `docs/superpowers/specs/2026-10-28-studentski-portal-design.md` (deploy rep
   (lock wait), `CekiranjeUzivoDbTest` (expelled, scored run, `brojOcekivanih`), `CasPublicRestIT` (whole chain, cookie, no secret in JSON); shared
   JDBC fixtures `service/cas/CasPodaci` (times always from Java, never MySQL `now()`).
 
+## Lecture number (`Predavanje.rb`)
+
+The number is per **group** (all subjects), because the unique key is `(rb, grupa_id)` (V1 `uk_predavanje_rb_grupa`).
+- `POST /predavanja/start` gives `max(rb)` of the group + 1 (`PredavanjeService.sledeciRb`, `PredavanjeRepository.poslednjiRbGrupe`;
+  1 for a group without lectures). The group row is locked first (`GrupaRepository.findByIdForUpdate`) and the method runs in
+  READ COMMITTED, so two starts at once get N+1 and N+2 (in REPEATABLE READ the max would come from the snapshot before the lock).
+  The dashboard suggestion (`PregledService`) uses the same rule.
+- `PUT /predavanja/{id}` with a changed `rb`: 1-999 (`PredavanjeService.MAX_RB`, same as the front form), and a number another lecture of
+  the same group already has is 400 `Grupa <naziv> već ima predavanje broj N. Izaberi drugi broj.` (a lecture without a group is not checked).
+- Both save with `saveAndFlush`: a UNIQUE violation that slips past the check (a race) becomes the same 400, never a 500.
+- Tests: `PredavanjeRedniBrojDbTest` (real MySQL: per-group numbering, duplicate 400, 4 parallel starts).
+
 ## Raspored i najava odsustva (timetable, absence announcements)
 
 Spec `docs/superpowers/specs/2026-10-29-najava-odsustva-design.md` (deploy repo; decisions in section 11), plan next to it. Packages
@@ -1025,7 +1043,7 @@ Spec `docs/superpowers/specs/2026-10-29-najava-odsustva-design.md` (deploy repo;
 - **Dashboard:** `KontrolnaTablaInfo.raspored` (last field) = `{pokrivaDanas, naredni}` (termini today .. today + 6 with counts, cancellation and
   lecture id); `SledecePredavanjeInfo` ends with `termin` and `izvor` (`POSLEDNJE` | `RASPORED_DANAS` | `RASPORED_SLEDECI`): when a period covers
   today, the first of today's termini that is not cancelled, has no lecture and has not ended, else the first non-cancelled termin within 60 days,
-  else the old heuristic; `rb` from the timetable is the global max + 1 (as `POST /predavanja/start`). **Known limitation:** `Predavanje` has only a
+  else the old heuristic; `rb` is the largest `rb` of that group + 1 (as `POST /predavanja/start`, see "Lecture number"). **Known limitation:** `Predavanje` has only a
   date (no start time), so with two blocks of the same predmet and grupa on one day, a lecture started for the first block also counts as the lecture
   of the second and the suggestion skips it.
 - **REST:** `RasporedRest` `/rasporedi` (ADMIN): `GET`, `POST` (201), `GET|PUT|DELETE {id}`, `GET termini?od=&dana=`, `POST termini/otkazi`,
@@ -1257,7 +1275,7 @@ no correct answer. Package `anketa` in `entity`, `repository`, `service`, `rest`
 ## Online testovi (faze 1 i 2)
 
 Branch `feature/online-testovi` in all three repos. Spec: deploy repo `docs/superpowers/specs/2026-11-28-online-testovi-design.md`, plan and API
-contract `docs/superpowers/plans/2026-11-28-online-testovi-faze-1-2.md` (binding for paths, DTO shapes and messages). Flyway **`V29__online_testovi.sql`**.
+contract `docs/superpowers/plans/2026-11-28-online-testovi-faze-1-2.md` (binding for paths, DTO shapes and messages). Flyway **`V30__online_testovi.sql`**.
 A test (`testovi.nacin = ONLINE`) is built from a template whose items draw variants from the **TEST** bank of the subject; students take it on the
 phone or a lab computer, it is graded automatically into `Polaganje` (still the only source of points), the teacher reviews, corrects the key and
 publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for it too.
@@ -1303,10 +1321,10 @@ publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for
   računaru.`). A RACUNAR session lasts `gfs.nalog.racunar-trajanje` (PT4H) from login and is never extended; `POST /public/nalog/prijava` with
   `racunar: true` makes one too; `GET /public/nalog/ja` carries `nacin`. `PristupMatrica.Pravilo` got an optional `osim` pattern so
   `/public/nalog/racunar/{token}` (STUDENT) excludes `/public/nalog/racunar/zahtev` (ANONIMNO). `CiscenjePrijave` deletes requests older than 1 day.
-- **Migration V29 (additive, idempotent):** new tables `sabloni_testa`, `sablon_stavke`, `sablon_stavka_izvori`, `test_stavke`, `test_smene`,
+- **Migration V30 (additive, idempotent):** new tables `sabloni_testa`, `sablon_stavke`, `sablon_stavka_izvori`, `test_stavke`, `test_smene`,
   `test_izbor`, `test_primerci`, `test_primerak_zadaci`, `test_dogadjaji`, `test_ispravke`, `prijave_racunara`; columns `testovi.nacin` (default PAPIR),
   `sablon_id`, `rezim`, `trajanje_min`, `seme`, `objavljeno`, `objava_tacni`, and `grupe_zadataka.bodovanje` / `konacno_priznaje_korake`.
-  **Rollback across V29:** an older image ignores the new tables and columns, but it cannot read a `studentski_uredjaji` row with `nacin = 'RACUNAR'`
+  **Rollback across V30:** an older image ignores the new tables and columns, but it cannot read a `studentski_uredjaji` row with `nacin = 'RACUNAR'`
   (unknown enum) and it would count unreviewed online tests in grades. First run
   `delete from studentski_uredjaji where nacin = 'RACUNAR'; delete from pokusaji where vrsta in ('RACUNAR_ZAHTEV', 'TEST_ULAZNI_KOD');`, and do not roll
   back while an online test exists that is not `pregledan` (or delete its `polaganja`).
@@ -1394,8 +1412,9 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   `V27MigracijaDbTest.PRE_ANKETE`): tables `ankete_folderi`, `ankete_sabloni`, `ankete`, `ankete_glasovi`, `podesavanja_studenta.push_ankete`;
   idempotent and additive (rollback: delete the `ANKETA`/`ANKETA_CAS` bell rows first, see that section). `V28` = drawing during a run
   (`V28__crtanje.sql`, branch `feature/crtanje-uzivo`: tables `crtezi_izvodjenja` and `table_predavanja`, nullable `izvodjenja.bela_slajd_id`;
-  additive, see "Crtanje u izvođenju").
-  `V29` = online testovi (`V29__online_testovi.sql`, see "Online testovi (faze 1 i 2)"). **Next free version: `V30`.**
+  additive, see "Crtanje u izvođenju"). `V29` = round that does not count (`V29__runda_ne_racuna_se.sql`, branch `feat/runda-ne-racuna`:
+  `pitanje_runde.ne_racuna_se bit(1) NOT NULL DEFAULT b'0'`; additive, an older image counts every round again; see "Rang tačnosti").
+  `V30` = online testovi (`V30__online_testovi.sql`, see "Online testovi (faze 1 i 2)"). **Next free version: `V31`.**
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose

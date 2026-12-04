@@ -148,6 +148,23 @@ class IzvodjenjeRestTest {
     }
 
     @Test
+    void rundaNeRacunaSe() throws Exception {
+        IzvodjenjeRezultati rez = new IzvodjenjeRezultati(INFO, false, List.of(), List.of());
+        when(service.neRacunaSe(5L, 101L, true)).thenReturn(rez);
+        mvc.perform(put("/izvodjenja/5/runde/101/ne-racuna-se").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"neRacunaSe\":true}"))
+           .andExpect(status().isOk())
+           .andExpect(jsonPath("$.izvodjenje.id").value(5));
+        verify(service).neRacunaSe(5L, 101L, true);
+        for (String telo : List.of("{}", "{\"neRacunaSe\":null}", "{\"neRacunaSe\":\"da\"}",
+                "{\"neRacunaSe\":true,\"x\":1}")) {
+            mvc.perform(put("/izvodjenja/5/runde/101/ne-racuna-se").contentType(MediaType.APPLICATION_JSON).content(telo))
+               .andExpect(status().isBadRequest());
+        }
+        verify(service, times(1)).neRacunaSe(anyLong(), anyLong(), anyBoolean());
+    }
+
+    @Test
     void rezultatiIBrisanje() throws Exception {
         when(service.rezultati(5L)).thenReturn(new IzvodjenjeRezultati(INFO, true, List.of(), List.of()));
         mvc.perform(get("/izvodjenja/5/rezultati"))

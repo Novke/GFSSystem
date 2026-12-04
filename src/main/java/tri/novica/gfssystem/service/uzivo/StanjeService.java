@@ -628,6 +628,7 @@ public class StanjeService {
         }
 
         Set<Long> stariji = ucesnikRepository.findStariji(izvodjenjeId);
+        Set<Long> poslednje = poslednjeRunde(p);
         List<RezultatPitanja> pitanja = new ArrayList<>();
         for (PitanjeRunda r : p.runde()) {
             SnimakRunde snimak = snimak(r);
@@ -642,7 +643,8 @@ public class StanjeService {
                     ? pregledZadatka(zs, p.ucesnici(), dodelePoRundi.getOrDefault(r.getId(), Map.of()), odgovori, stariji) : null;
             pitanja.add(new RezultatPitanja(r.getId(), r.getSlajdId(),
                     r.getSlajdId() == null ? null : rbSlajda.get(r.getSlajdId()), r.getRedniBroj(), pitanje,
-                    rezultat(snimak, odgovori, false, true), odgovori.size(), procenat, zadatak));
+                    rezultat(snimak, odgovori, false, true), odgovori.size(), procenat, zadatak,
+                    poslednje.contains(r.getId()), r.isNeRacunaSe()));
         }
         return new IzvodjenjeRezultati(info(p), p.iz().isTakmicenje(), pitanja, RangLista.izracunaj(p.ucesnici(), bodovniOdgovori(p)));
     }
@@ -711,14 +713,15 @@ public class StanjeService {
                 : zadaci.za(iz.getPrezentacija().getPredmet().getId(), zadaciSlajdovi);
     }
 
-    /** Odgovori koji nose poene: samo iz poslednje runde svakog slajda (po rundama izvođenja, ne po odgovorima). */
+    /**
+     * Odgovori koji nose poene: samo iz poslednje runde svakog slajda (po rundama izvođenja, ne po odgovorima), osim kad
+     * je nastavnik tu rundu isključio iz računice ({@code neRacunaSe}).
+     */
     List<Odgovor> bodovniOdgovori(Podaci p) {
-        Map<Object, PitanjeRunda> poslednja = new HashMap<>();
-        for (PitanjeRunda r : p.runde()) {
-            poslednja.merge(kljucSlajda(r), r, (a, b) -> b.getRedniBroj() > a.getRedniBroj() ? b : a);
-        }
+        Set<Long> poslednje = poslednjeRunde(p);
         Set<Long> vazece = new HashSet<>();
-        poslednja.values().forEach(r -> vazece.add(r.getId()));
+        p.runde().stream().filter(r -> !r.isNeRacunaSe() && poslednje.contains(r.getId()))
+                .forEach(r -> vazece.add(r.getId()));
         return p.odgovori().stream().filter(o -> vazece.contains(o.getRunda().getId())).toList();
     }
 
@@ -732,6 +735,17 @@ public class StanjeService {
         Long trenutna = p.iz().getTrenutnaRundaId();
         if (trenutna == null || tacanVidljiv(p.iz())) return bodovni;
         return bodovni.stream().filter(o -> !trenutna.equals(o.getRunda().getId())).toList();
+    }
+
+    /** Id-jevi poslednje runde svakog slajda (po {@code redniBroj}), isključene ili ne. */
+    private Set<Long> poslednjeRunde(Podaci p) {
+        Map<Object, PitanjeRunda> poslednja = new HashMap<>();
+        for (PitanjeRunda r : p.runde()) {
+            poslednja.merge(kljucSlajda(r), r, (a, b) -> b.getRedniBroj() > a.getRedniBroj() ? b : a);
+        }
+        Set<Long> ids = new HashSet<>();
+        poslednja.values().forEach(r -> ids.add(r.getId()));
+        return ids;
     }
 
     /** Slajd runde; posle brisanja slajda ({@code slajdId = null}) slajd iz snimka, pa runde istog slajda ostaju zajedno. */
