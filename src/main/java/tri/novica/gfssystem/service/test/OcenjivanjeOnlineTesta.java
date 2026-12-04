@@ -27,6 +27,7 @@ public class OcenjivanjeOnlineTesta {
     private final TestPrimerakZadatakRepository zadatakRepository;
     private final TestIspravkaRepository ispravkaRepository;
     private final PolaganjeRepository polaganjeRepository;
+    private final PotvrdaIdentiteta potvrda;
 
     /** Važeće ispravke testa po varijanti; poslednja KLJUC ispravka polja pobeđuje. */
     public Map<Long, BodovanjeZadatka.Ispravke> ispravke(Long testId) {
@@ -103,8 +104,15 @@ public class OcenjivanjeOnlineTesta {
         upisiPolaganje(test, p);
     }
 
-    /** Polaganje primerka: novo ili osveženo (grupa testa, poeni, prepisivao). */
+    /**
+     * Polaganje primerka: novo ili osveženo (grupa testa, poeni, prepisivao). Kad test traži potvrdu identiteta, a primerak
+     * nije potvrđen (ni nasleđeno), polaganja nema: primerak je ocenjen, ali ne ulazi u ocenu (spec 24.3).
+     */
     public void upisiPolaganje(Test test, TestPrimerak p) {
+        if (!potvrda.potvrdjen(test, p)) {
+            obrisiPolaganje(test, p);
+            return;
+        }
         Polaganje pol = polaganjeRepository.findByTestIdAndStudentId(test.getId(), p.getStudent().getId())
                 .orElseGet(() -> Polaganje.defaultPolaganje(test, p.getStudent()));
         pol.setGrupa(p.getGrupaTesta());

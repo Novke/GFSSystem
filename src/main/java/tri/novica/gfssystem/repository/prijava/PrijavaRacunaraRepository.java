@@ -23,4 +23,13 @@ public interface PrijavaRacunaraRepository extends JpaRepository<PrijavaRacunara
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from PrijavaRacunara p where p.tajnaHes = :hes order by p.id desc limit 1")
     Optional<PrijavaRacunara> zaTajnuForUpdate(@Param("hes") String tajnaHes);
+
+    /**
+     * Zahtevi sa brojem {@code broj} koje još niko nije odobrio ni preuzeo i koji nisu istekli, pod ključem: nastavnik
+     * prijavljuje računar umesto studenta (spec online testova 24.3).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from PrijavaRacunara p where p.broj = :broj and p.odobreno is null and p.preuzeto is null "
+            + "and p.istice > :sada order by p.id")
+    java.util.List<PrijavaRacunara> slobodniPoBrojuForUpdate(@Param("broj") String broj, @Param("sada") java.time.LocalDateTime sada);
 }

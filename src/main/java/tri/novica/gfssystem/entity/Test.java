@@ -8,6 +8,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import tri.novica.gfssystem.entity.converter.TestGrupaConverter;
 import tri.novica.gfssystem.entity.test.NacinTesta;
+import tri.novica.gfssystem.entity.test.PrikazPoena;
 import tri.novica.gfssystem.entity.test.RezimTesta;
 
 import java.time.LocalDate;
@@ -61,6 +62,18 @@ public class Test {
     /** Uz objavu: student vidi i tačne vrednosti i sliku rešenja. */
     @Column(nullable = false)
     private boolean objavaTacni;
+    /** Online test se otvara samo iz sesije RACUNAR (spec 24.2); nastavnik ga gasi u nuždi. */
+    @Column(nullable = false)
+    private boolean samoRacunar = true;
+    /** Bez potvrđenog identiteta nema polaganja ni rezultata (spec 24.3). */
+    @Column(nullable = false)
+    private boolean potvrdaIdentiteta = true;
+    /** Kada student vidi zbir poena (spec 24.4). */
+    @Enumerated(EnumType.STRING) @JdbcTypeCode(SqlTypes.VARCHAR) @Column(nullable = false, length = 20)
+    private PrikazPoena prikazPoena = PrikazPoena.ODMAH;
+    /** Student vidi poene po zadatku i šta mu je netačno, bez tačnih odgovora (spec 24.4). */
+    @Column(nullable = false)
+    private boolean prikazNetacnih = true;
 
     public boolean isOnline() {
         return nacin == NacinTesta.ONLINE;

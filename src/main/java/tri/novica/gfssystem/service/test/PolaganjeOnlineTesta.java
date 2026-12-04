@@ -28,6 +28,8 @@ import tri.novica.gfssystem.repository.test.TestSmenaRepository;
 import tri.novica.gfssystem.service.portal.KontekstStudenta;
 import tri.novica.gfssystem.service.prijava.PokusajiServis;
 import tri.novica.gfssystem.utility.Prolaz;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -56,6 +58,7 @@ public class PolaganjeOnlineTesta {
     public static final String ISTEKLO = "Vreme je isteklo.";
     public static final String PREDAT = "Test je predat.";
     public static final String NIJE_U_TOKU = "Test nije u toku.";
+    public static final String SAMO_RACUNAR = "Test se radi na računaru u učionici.";
     /** Najviše znakova u jednom tekstualnom ili brojčanom polju. */
     public static final int MAX_TEKST = 200;
     private static final int MAX_POGRESNIH_KODOVA = 10;
@@ -73,6 +76,8 @@ public class PolaganjeOnlineTesta {
     private final OnlineTestService online;
     private final KontekstStudenta kontekst;
     private final PokusajiServis pokusaji;
+    private final PotvrdaIdentiteta potvrda;
+    private final NamedParameterJdbcTemplate jdbc;
     private final Clock clock;
 
     // ---------------------------------------------------------------- spisak i stanje
@@ -88,7 +93,7 @@ public class PolaganjeOnlineTesta {
             if (s == null || s.getUlazOtvoren() == null || s.getZatvorena() != null) continue;
             rezultat.add(new TestNaNalogu(t.getId(), t.getTipTesta().getNaziv(), t.getPredmet().getNaziv(), t.getDatum(),
                     t.getTrajanjeMin() == null ? 0 : t.getTrajanjeMin(), StanjeTesta.faza(s, p),
-                    s.getUlazniKod() != null && p.getStanje() == StanjePrimerka.DODELJEN));
+                    s.getUlazniKod() != null && p.getStanje() == StanjePrimerka.DODELJEN, t.isSamoRacunar()));
         }
         rezultat.sort(Comparator.comparing(TestNaNalogu::datum).thenComparing(TestNaNalogu::testId));
         return rezultat;
@@ -102,6 +107,7 @@ public class PolaganjeOnlineTesta {
         if (k.smena().getZatvorena() != null || !StanjeTesta.otvoren(p)) {
             return stanje(k, uredjajId);
         }
+        proveriRacunar(k, uredjajId);
         boolean preuzmi = cmd != null && Boolean.TRUE.equals(cmd.preuzmi());
         if (p.getStanje() == StanjePrimerka.DODELJEN) {
             String kod = k.smena().getUlazniKod();
@@ -135,6 +141,8 @@ public class PolaganjeOnlineTesta {
         Kontekst k = zakljucaj(studentId, testId);
         istek(k, LocalDateTime.now(clock));
         TestPrimerak p = k.primerak();
+        FazaTesta faza = StanjeTesta.faza(k.smena(), p);
+        if (faza != FazaTesta.PREDATO && faza != FazaTesta.ZAVRSEN) proveriRacunar(k, uredjajId);
         if (p.getStanje() == StanjePrimerka.U_TOKU && k.smena().getZatvorena() == null
                 && !Objects.equals(p.getAktivniUredjajId(), uredjajId)) {
             throw new SystemException(DRUGI_UREDJAJ, HttpStatus.CONFLICT);
@@ -172,6 +180,7 @@ public class PolaganjeOnlineTesta {
         if (istek(k, sada)) {
             return stanje(k, uredjajId);
         }
+        proveriRacunar(k, uredjajId);
         if (p.getStanje() != StanjePrimerka.U_TOKU || k.smena().getPokrenuta() == null || k.smena().getZatvorena() != null) {
             throw new SystemException(NIJE_U_TOKU, HttpStatus.CONFLICT);
         }
@@ -204,8 +213,18 @@ public class PolaganjeOnlineTesta {
     @Transactional(readOnly = true)
     public List<RezultatTestaKratko> rezultatiPredmeta(long studentId, Long predmetId) {
         List<Polaganje> objavljena = polaganjeRepository.objavljenaZaStudentaIPredmet(studentId, predmetId);
+        // neobjavljen sopstveni rezultat online testa kad je dozvoljen (spec 24.4: „privremeno“ do objave)
+        List<RezultatTestaKratko> privremeni = new ArrayList<>();
+        for (TestPrimerak p : primerakRepository.zaStudenta(studentId)) {
+            if (p.getStanje() != StanjePrimerka.PREDAT) continue;
+            Test t = testRepository.findById(p.getTestId()).orElse(null);
+            if (t == null || !t.isOnline() || t.getObjavljeno() != null || !t.getPredmet().getId().equals(predmetId)) continue;
+            if (!rezultatDozvoljen(t, p)) continue;
+            privremeni.add(new RezultatTestaKratko(t.getId(), t.getDatum(), t.getTipTesta().getNaziv(), p.getPoeni(),
+                    t.getMaxPoena() == null ? 0 : t.getMaxPoena(), null, false, true, true));
+        }
         // predmet koji student sluša (predavanje grupe) ili na kome ima objavljen test; inače 404 kao tuđ predmet
-        if (objavljena.isEmpty()) kontekst.zaPredmet(studentId, predmetId);
+        if (objavljena.isEmpty() && privremeni.isEmpty()) kontekst.zaPredmet(studentId, predmetId);
         boolean max = koeficijentiRepository.findByPredmetId(predmetId)
                 .map(k -> Boolean.TRUE.equals(k.getKoristiMaxRezultat())).orElse(false);
         List<Polaganje> sva = polaganjeRepository.findAllByStudentAndPredmet(studentId, predmetId).stream()
@@ -233,8 +252,9 @@ public class PolaganjeOnlineTesta {
             rezultat.add(new RezultatTestaKratko(t.getId(), t.getDatum(), tip.getNaziv(), p.getOstvareniPoeni(),
                     t.getMaxPoena() == null ? 0 : t.getMaxPoena(),
                     Prolaz.polozenoIliNull(p.getOstvareniPoeni(), t.getPragProlaza(), p.getPrepisivao()),
-                    p.getId().equals(racunaSe.get(tip.getId())), t.isOnline()));
+                    p.getId().equals(racunaSe.get(tip.getId())), t.isOnline(), false));
         }
+        rezultat.addAll(privremeni);
         return rezultat;
     }
 
@@ -245,37 +265,52 @@ public class PolaganjeOnlineTesta {
         return c > 0 || (c == 0 && a.getTest().getId() > b.getTest().getId());
     }
 
-    /** Rezultat jednog testa (404 dok nije objavljen); tačne vrednosti i rešenja samo uz objavu sa tačnim odgovorima. */
+    /**
+     * Rezultat jednog testa (spec 24.4). Test na papiru: tek uz objavu, bez zadataka. Online test: čim je dozvoljen
+     * ({@link #rezultatDozvoljen}); do objave je „privremeno“. Poeni po zadatku i ✓ / ✗ po polju ({@code detaljiVidljivi})
+     * tek kad se smena zatvori i uz „Vidi šta mu je netačno“, ili uz objavu sa tačnim odgovorima; tačne vrednosti i
+     * rešenje samo uz objavu sa „Pokaži tačne odgovore“. Inače 404 {@code Nije pronađeno.}.
+     */
     @Transactional(readOnly = true)
     public RezultatTestaStudenta rezultat(long studentId, Long testId) {
         Test t = testRepository.findById(testId).orElseThrow(KontekstStudenta::nema);
-        if (t.getObjavljeno() == null) throw KontekstStudenta.nema();
-        Polaganje pol = polaganjeRepository.findByTestIdAndStudentId(t.getId(), studentId).orElseThrow(KontekstStudenta::nema);
-        boolean tacni = t.isObjavaTacni();
-        List<ZadatakRezultataStudenta> zadaci = new ArrayList<>();
-        if (t.isOnline()) {
-            TestPrimerak p = primerakRepository.findByTestIdAndStudentId(t.getId(), studentId).orElse(null);
-            if (p != null && p.getStanje() == StanjePrimerka.PREDAT) {
-                for (TestPrimerakZadatak z : zadatakRepository.findByPrimerakIdOrderByRb(p.getId())) {
-                    SnimakZadatkaTesta sn = TestJson.snimak(z.getSnimak());
-                    Map<String, Object> uneto = TestJson.uneto(z.getOdgovori());
-                    Map<String, OcenaPoljaNastavnik> ocena = TestJson.ocena(z.getOcena());
-                    List<PoljeRezultata> polja = new ArrayList<>();
-                    for (Polje polje : sn.poljaZaUnos()) {
-                        OcenaPoljaNastavnik o = ocena.get(polje.kljuc());
-                        OdgovorPolja tacno = tacni ? sn.odgovori().get(polje.kljuc()) : null;
-                        polja.add(new PoljeRezultata(polje.kljuc(), polje.oznaka(), polje.tip(), polje.opcije(), polje.jedinica(),
-                                uneto == null ? null : uneto.get(polje.kljuc()), o == null ? 0 : o.udeo(), tacno));
-                    }
-                    Double poeni = z.getRucniPoeni() != null ? z.getRucniPoeni() : z.getPoeni();
-                    zadaci.add(new ZadatakRezultataStudenta(z.getRb(), sn.stavka(), sn.svgId(), tacni ? sn.resenjeSvgId() : null,
-                            poeni, z.getMaxPoena(), List.copyOf(polja)));
-                }
-            }
+        if (!t.isOnline()) {
+            if (t.getObjavljeno() == null) throw KontekstStudenta.nema();
+            Polaganje pol = polaganjeRepository.findByTestIdAndStudentId(t.getId(), studentId).orElseThrow(KontekstStudenta::nema);
+            return new RezultatTestaStudenta(t.getId(), t.getTipTesta().getNaziv(), t.getPredmet().getNaziv(), t.getDatum(),
+                    pol.getOstvareniPoeni(), t.getMaxPoena() == null ? 0 : t.getMaxPoena(),
+                    Prolaz.polozenoIliNull(pol.getOstvareniPoeni(), t.getPragProlaza(), pol.getPrepisivao()), t.isObjavaTacni(),
+                    List.of(), false, 0, false);
         }
+        TestPrimerak p = primerakRepository.findByTestIdAndStudentId(t.getId(), studentId).orElseThrow(KontekstStudenta::nema);
+        if (!rezultatDozvoljen(t, p)) throw KontekstStudenta.nema();
+        TestSmena smena = smenaRepository.findById(p.getSmenaId()).orElseThrow(KontekstStudenta::nema);
+        boolean objavljeno = t.getObjavljeno() != null;
+        boolean tacni = objavljeno && t.isObjavaTacni();
+        boolean detalji = tacni || (t.isPrikazNetacnih() && (objavljeno || smena.getZatvorena() != null));
+        List<ZadatakRezultataStudenta> zadaci = new ArrayList<>();
+        double cekaPregled = 0;
+        for (TestPrimerakZadatak z : zadatakRepository.findByPrimerakIdOrderByRb(p.getId())) {
+            SnimakZadatkaTesta sn = TestJson.snimak(z.getSnimak());
+            if (sn.rucno() && z.getRucniPoeni() == null) cekaPregled += z.getMaxPoena();
+            if (!detalji) continue;
+            Map<String, Object> uneto = TestJson.uneto(z.getOdgovori());
+            Map<String, OcenaPoljaNastavnik> ocena = TestJson.ocena(z.getOcena());
+            List<PoljeRezultata> polja = new ArrayList<>();
+            for (Polje polje : sn.poljaZaUnos()) {
+                OcenaPoljaNastavnik o = ocena.get(polje.kljuc());
+                OdgovorPolja tacno = tacni ? sn.odgovori().get(polje.kljuc()) : null;
+                polja.add(new PoljeRezultata(polje.kljuc(), polje.oznaka(), polje.tip(), polje.opcije(), polje.jedinica(),
+                        uneto == null ? null : uneto.get(polje.kljuc()), o == null ? 0 : o.udeo(), tacno));
+            }
+            Double poeni = z.getRucniPoeni() != null ? z.getRucniPoeni() : z.getPoeni();
+            zadaci.add(new ZadatakRezultataStudenta(z.getRb(), sn.stavka(), sn.svgId(), tacni ? sn.resenjeSvgId() : null,
+                    poeni, z.getMaxPoena(), List.copyOf(polja)));
+        }
+        Boolean polozio = objavljeno ? Prolaz.polozenoIliNull(p.getPoeni(), t.getPragProlaza(), p.isPrepisivao()) : null;
         return new RezultatTestaStudenta(t.getId(), t.getTipTesta().getNaziv(), t.getPredmet().getNaziv(), t.getDatum(),
-                pol.getOstvareniPoeni(), t.getMaxPoena() == null ? 0 : t.getMaxPoena(),
-                Prolaz.polozenoIliNull(pol.getOstvareniPoeni(), t.getPragProlaza(), pol.getPrepisivao()), tacni, List.copyOf(zadaci));
+                p.getPoeni(), t.getMaxPoena() == null ? 0 : t.getMaxPoena(), polozio, tacni, List.copyOf(zadaci), !objavljeno,
+                BodovanjeZadatka.zaokruzi(cekaPregled), detalji);
     }
 
     // ---------------------------------------------------------------- pomoćno
@@ -307,8 +342,47 @@ public class PolaganjeOnlineTesta {
         return false;
     }
 
+    /** „Samo računar“ (spec 24.2): ulaz, zadaci, čuvanje i predaja samo iz sesije RACUNAR; inače 403. */
+    private void proveriRacunar(Kontekst k, Long uredjajId) {
+        if (k.test().isSamoRacunar() && !naRacunaru(uredjajId)) throw new SystemException(SAMO_RACUNAR, HttpStatus.FORBIDDEN);
+    }
+
+    private boolean naRacunaru(Long uredjajId) {
+        return uredjajId != null && uredjajRepository.findById(uredjajId)
+                .map(u -> u.getNacin() == NacinPrijave.RACUNAR).orElse(false);
+    }
+
+    /**
+     * Da li student sme da vidi rezultat (spec 24.4): predao je, identitet je potvrđen kad test to traži, i poeni se
+     * prikazuju odmah ili su rezultati objavljeni.
+     */
+    boolean rezultatDozvoljen(Test t, TestPrimerak p) {
+        if (p.getStanje() != StanjePrimerka.PREDAT) return false;
+        if (!potvrda.potvrdjen(t, p)) return false;
+        return t.getObjavljeno() != null || t.getPrikazPoena() == PrikazPoena.ODMAH;
+    }
+
+    /**
+     * Drugi online test istog dana na kome student ima primerak koji još nije predat, a smena nije zatvorena (spec 24.14
+     * tačka 2); najmanji id kad ih ima više.
+     */
+    SledeciTest sledeci(Test t, TestPrimerak p) {
+        if (t.getDatum() == null) return null;
+        List<SledeciTest> l = jdbc.query("""
+                SELECT t.id, tt.naziv, sm.ulaz_otvoren FROM test_primerci q
+                  JOIN testovi t ON t.id = q.test_id AND t.nacin = 'ONLINE' AND t.datum = :datum AND t.id <> :test
+                  JOIN tipovi_testa tt ON tt.id = t.tip_testa_id
+                  JOIN test_smene sm ON sm.id = q.smena_id AND sm.zatvorena IS NULL
+                WHERE q.student_id = :student AND q.stanje IN ('DODELJEN', 'U_TOKU')
+                ORDER BY t.id LIMIT 1""", new MapSqlParameterSource("datum", t.getDatum()).addValue("test", t.getId())
+                        .addValue("student", p.getStudent().getId()),
+                (rs, i) -> new SledeciTest(rs.getLong(1), rs.getString(2), rs.getTimestamp(3) != null));
+        return l.isEmpty() ? null : l.get(0);
+    }
+
     private void proveriIzmenu(Kontekst k, Long uredjajId) {
         TestPrimerak p = k.primerak();
+        proveriRacunar(k, uredjajId);
         if (p.getStanje() == StanjePrimerka.PREDAT || p.getStanje() == StanjePrimerka.PONISTEN) {
             throw new SystemException(PREDAT, HttpStatus.CONFLICT);
         }
@@ -392,11 +466,14 @@ public class PolaganjeOnlineTesta {
                         TestJson.uneto(z.getOdgovori()), z.getRev(), z.getSacuvano()));
             }
         }
-        boolean racunar = uredjajId != null && uredjajRepository.findById(uredjajId)
-                .map(u -> u.getNacin() == NacinPrijave.RACUNAR).orElse(false);
+        boolean racunar = naRacunaru(uredjajId);
         LocalDateTime rok = StanjeTesta.rok(s, p);
+        boolean potvrdjen = potvrda.vreme(p) != null;
+        boolean dostupan = faza == FazaTesta.PREDATO && rezultatDozvoljen(t, p);
+        SledeciTest sledeci = faza == FazaTesta.PREDATO && p.getStanje() == StanjePrimerka.PREDAT ? sledeci(t, p) : null;
         return new PolaganjeStudenta(t.getId(), t.getTipTesta().getNaziv(), t.getPredmet().getNaziv(), faza, st.getIme(),
                 st.getPrezime(), st.getIndeks(), p.getGrupaTesta(), StanjeTesta.ms(rok, clock), clock.millis(),
-                t.getMaxPoena() == null ? 0 : t.getMaxPoena(), zadaci == null ? null : List.copyOf(zadaci), p.getPredato(), racunar);
+                t.getMaxPoena() == null ? 0 : t.getMaxPoena(), zadaci == null ? null : List.copyOf(zadaci), p.getPredato(), racunar,
+                t.isPotvrdaIdentiteta(), potvrdjen, dostupan, sledeci);
     }
 }

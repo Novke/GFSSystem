@@ -85,7 +85,7 @@ public class RezultatiOnlineTesta {
             }
             studenti.add(new StudentRezultata(p.getId(), s.getId(), s.getIme(), s.getPrezime(), s.getIndeks(), p.getGrupaTesta(),
                     StanjeTesta.konzola(smena, p), p.getStanje() == StanjePrimerka.PREDAT ? p.getPoeni() : null, List.copyOf(zr),
-                    p.isPrepisivao(), List.copyOf(z)));
+                    p.isPrepisivao(), List.copyOf(z), k == null ? null : k.identitetPotvrdjen()));
         }
         List<StavkaRezultata> stavke = new ArrayList<>();
         nazivRb.forEach((rb, naziv) -> {

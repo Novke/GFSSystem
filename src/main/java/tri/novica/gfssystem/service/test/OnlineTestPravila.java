@@ -32,6 +32,7 @@ public class OnlineTestPravila {
     private final TestSmenaRepository smenaRepository;
     private final TestPrimerakRepository primerakRepository;
     private final TestPrimerakZadatakRepository zadatakRepository;
+    private final PotvrdaIdentiteta potvrda;
 
     /** Stanje online testova po id-ju (testovi na papiru se preskaču). */
     public Map<Long, StanjeOnline> stanja(Collection<Long> testIds) {
@@ -63,17 +64,35 @@ public class OnlineTestPravila {
         if (s == StanjeOnline.ULAZ || s == StanjeOnline.U_TOKU) throw new SystemException(U_TOKU, HttpStatus.CONFLICT);
     }
 
-    /** „Završi evidentiranje“ online testa: tek kad je završen i kad svaki ručni zadatak predatih radova ima poene. */
+    /**
+     * „Završi evidentiranje“ online testa: tek kad je završen, kad svaki ručni zadatak predatih radova ima poene i kad
+     * svaki predat primerak ima potvrđen identitet (kad test to traži, spec 24.3).
+     */
     public void proveriZavrsiEvidentiranje(Test t) {
         if (!t.isOnline()) return;
         if (stanje(t) != StanjeOnline.ZAVRSEN) throw new SystemException(NIJE_ZAVRSEN, HttpStatus.CONFLICT);
-        List<Long> predati = primerakRepository.zaTest(t.getId()).stream()
-                .filter(p -> p.getStanje() == StanjePrimerka.PREDAT).map(TestPrimerak::getId).toList();
-        if (predati.isEmpty()) return;
+        List<TestPrimerak> predatiPrimerci = primerakRepository.zaTest(t.getId()).stream()
+                .filter(p -> p.getStanje() == StanjePrimerka.PREDAT).toList();
+        if (predatiPrimerci.isEmpty()) return;
+        if (t.isPotvrdaIdentiteta()) {
+            Map<Long, java.time.LocalDateTime> potvrdjeni = potvrda.vremena(predatiPrimerci);
+            long bez = predatiPrimerci.stream().filter(p -> !potvrdjeni.containsKey(p.getId())).count();
+            if (bez > 0) throw new SystemException(bezPotvrde(bez), HttpStatus.CONFLICT);
+        }
+        List<Long> predati = predatiPrimerci.stream().map(TestPrimerak::getId).toList();
         for (TestPrimerakZadatak z : zadatakRepository.zaPrimerke(predati)) {
             if (z.getRucniPoeni() == null && TestJson.snimak(z.getSnimak()).rucno()) {
                 throw new SystemException(RUCNI_BEZ_POENA, HttpStatus.CONFLICT);
             }
         }
+    }
+
+    /** „N predatih primeraka nema potvrđen identitet: potvrdi ih ili poništi.“ (spec 24.3), sa padežom po broju. */
+    static String bezPotvrde(long n) {
+        long d = n % 100;
+        long j = n % 10;
+        String deo = (j == 1 && d != 11) ? "predat primerak nema"
+                : (j >= 2 && j <= 4 && (d < 12 || d > 14)) ? "predata primerka nemaju" : "predatih primeraka nema";
+        return n + " " + deo + " potvrđen identitet: potvrdi ih ili poništi.";
     }
 }

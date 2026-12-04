@@ -9,6 +9,7 @@ import tri.novica.gfssystem.dto.test.online.*;
 import tri.novica.gfssystem.entity.Predmet;
 import tri.novica.gfssystem.entity.TipTesta;
 import tri.novica.gfssystem.entity.test.SablonStavka;
+import tri.novica.gfssystem.entity.test.PrikazPoena;
 import tri.novica.gfssystem.entity.test.SablonTesta;
 import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.repository.PredmetRepository;
@@ -85,6 +86,9 @@ public class SablonTestaService {
         s.setRezim(izvor.getRezim());
         s.setBrojGrupa(izvor.getBrojGrupa());
         s.setPragProlaza(izvor.getPragProlaza());
+        s.setPotvrdaIdentiteta(izvor.isPotvrdaIdentiteta());
+        s.setPrikazPoena(izvor.getPrikazPoena());
+        s.setPrikazNetacnih(izvor.isPrikazNetacnih());
         LocalDateTime sada = LocalDateTime.now(clock);
         s.setKreirano(sada);
         s.setIzmenjeno(sada);
@@ -193,6 +197,9 @@ public class SablonTestaService {
         s.setRezim(cmd.rezim());
         s.setBrojGrupa(brojGrupa);
         s.setPragProlaza(cmd.pragProlaza());
+        s.setPotvrdaIdentiteta(cmd.potvrdaIdentiteta() == null || cmd.potvrdaIdentiteta());
+        s.setPrikazPoena(cmd.prikazPoena() == null ? PrikazPoena.ODMAH : cmd.prikazPoena());
+        s.setPrikazNetacnih(cmd.prikazNetacnih() == null || cmd.prikazNetacnih());
         s.getStavke().clear();
         s.getStavke().addAll(nove);
     }
@@ -254,7 +261,7 @@ public class SablonTestaService {
         return new SablonDetails(s.getId(), s.getPredmet().getId(), s.getTipTesta() == null ? null : s.getTipTesta().getId(),
                 s.getTipTesta() == null ? null : s.getTipTesta().getNaziv(), s.getNaziv(), s.getTrajanjeMin(), s.getRezim(),
                 s.getBrojGrupa(), maxPoena(s), s.isArhiviran(), s.getIzmenjeno(), s.getOpis(), s.getPragProlaza(),
-                List.copyOf(stavke), List.copyOf(upozorenja));
+                List.copyOf(stavke), List.copyOf(upozorenja), s.isPotvrdaIdentiteta(), s.getPrikazPoena(), s.isPrikazNetacnih());
     }
 
     static int maxPoena(SablonTesta s) {

@@ -40,6 +40,13 @@ public class SablonTesta {
     private Integer pragProlaza;
     @Column(nullable = false)
     private boolean arhiviran;
+    /** Podrazumevane vrednosti novog testa za „Šta student vidi“ i potvrdu identiteta (spec 24.3, 24.4). */
+    @Column(nullable = false)
+    private boolean potvrdaIdentiteta = true;
+    @Enumerated(EnumType.STRING) @JdbcTypeCode(SqlTypes.VARCHAR) @Column(nullable = false, length = 20)
+    private PrikazPoena prikazPoena = PrikazPoena.ODMAH;
+    @Column(nullable = false)
+    private boolean prikazNetacnih = true;
     @Column(nullable = false)
     private LocalDateTime kreirano;
     @Column(nullable = false)

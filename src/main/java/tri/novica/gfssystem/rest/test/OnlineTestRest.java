@@ -102,6 +102,27 @@ public class OnlineTestRest {
         return service.prepisivao(id, pid, cmd);
     }
 
+    /** Potvrda ili povlačenje potvrde identiteta (spec 24.3). */
+    @PostMapping("/{id}/online/primerci/{pid}/identitet")
+    @ResponseStatus(HttpStatus.OK)
+    public KonzolaTesta identitet(@PathVariable Long id, @PathVariable Long pid, @RequestBody IdentitetCmd cmd) {
+        return service.identitet(id, pid, cmd);
+    }
+
+    /** „Prijavi računar umesto studenta“ (spec 24.3). */
+    @PostMapping("/{id}/online/racunar")
+    @ResponseStatus(HttpStatus.OK)
+    public KonzolaTesta racunar(@PathVariable Long id, @RequestBody RacunarCmd cmd) {
+        return service.racunar(id, cmd);
+    }
+
+    /** „Šta student vidi“, potvrda identiteta i „samo računar“ (spec 24.2-24.4). */
+    @PatchMapping("/{id}/online/podesavanja")
+    @ResponseStatus(HttpStatus.OK)
+    public OnlineTest podesavanja(@PathVariable Long id, @RequestBody PodesavanjaTestaCmd cmd) {
+        return service.podesavanja(id, cmd);
+    }
+
     @GetMapping("/{id}/online/konzola")
     @ResponseStatus(HttpStatus.OK)
     public KonzolaTesta konzola(@PathVariable Long id) {

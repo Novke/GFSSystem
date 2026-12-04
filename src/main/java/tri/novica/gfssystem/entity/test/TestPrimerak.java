@@ -47,6 +47,11 @@ public class TestPrimerak {
     private String ip;
     @Column(length = 500)
     private String napomena;
+    /** Nastavnik pogledao indeks i potvrdio studenta (spec 24.3); {@code null} = nije potvrđeno. */
+    private LocalDateTime identitetPotvrdjen;
+    /** Napomena uz potvrdu (obavezna kad se potvrđuje posle zatvaranja smene). */
+    @Column(length = 200)
+    private String identitetNapomena;
 
     @Override
     public boolean equals(Object o) {

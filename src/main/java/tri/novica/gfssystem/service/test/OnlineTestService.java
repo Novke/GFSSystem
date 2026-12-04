@@ -21,6 +21,7 @@ import tri.novica.gfssystem.repository.TipTestaRepository;
 import tri.novica.gfssystem.repository.banka.VarijantaRepository;
 import tri.novica.gfssystem.repository.prijava.StudentskiUredjajRepository;
 import tri.novica.gfssystem.repository.test.*;
+import tri.novica.gfssystem.service.prijava.PrijavaRacunaraService;
 import tri.novica.gfssystem.service.banka.KandidatiZadatka.StabloPredavanja;
 import tri.novica.gfssystem.service.test.IzvlacenjeTesta.Kandidat;
 import tri.novica.gfssystem.service.test.IzvlacenjeTesta.Mesto;
@@ -77,6 +78,8 @@ public class OnlineTestService {
     private final SablonTestaService sablonService;
     private final KandidatiTesta kandidatiTesta;
     private final OcenjivanjeOnlineTesta ocenjivanje;
+    private final PotvrdaIdentiteta potvrda;
+    private final PrijavaRacunaraService prijavaRacunara;
     private final NamedParameterJdbcTemplate jdbc;
     private final Clock clock;
     private final Random random;
@@ -161,6 +164,10 @@ public class OnlineTestService {
         t.setRezim(rezim);
         t.setTrajanjeMin(trajanje);
         t.setSeme(random.nextLong());
+        t.setSamoRacunar(cmd.samoRacunar() == null || cmd.samoRacunar());
+        t.setPotvrdaIdentiteta(cmd.potvrdaIdentiteta() == null ? sablon.isPotvrdaIdentiteta() : cmd.potvrdaIdentiteta());
+        t.setPrikazPoena(cmd.prikazPoena() == null ? sablon.getPrikazPoena() : cmd.prikazPoena());
+        t.setPrikazNetacnih(cmd.prikazNetacnih() == null ? sablon.isPrikazNetacnih() : cmd.prikazNetacnih());
         if (rezim == RezimTesta.GRUPE) t.generisiGrupe(brojGrupa);
         else t.setGrupe(new LinkedHashSet<>());
         t = testRepository.saveAndFlush(t);
@@ -684,11 +691,141 @@ public class OnlineTestService {
         }
         smena.setZatvorena(sada);
         smenaRepository.save(smena);
-        List<Long> studenti = primerci.stream().map(p -> p.getStudent().getId()).toList();
+        List<Long> studenti = new ArrayList<>(primerci.stream().map(p -> p.getStudent().getId()).toList());
+        // sesija računara preživi prvi test kad istog dana sledi drugi (spec 24.14 tačka 1)
+        studenti.removeAll(cekajuDrugiTest(test, studenti));
         if (!studenti.isEmpty()) {
             uredjajRepository.skratiVazenje(studenti, NacinPrijave.RACUNAR, sada.plusMinutes(5));
         }
         log.info("Online test: smena zatvorena, test={}", test.getId());
+    }
+
+    /**
+     * Studenti koji istog dana imaju još jedan online test koji nije završen (smena nije zatvorena) i na kome još nisu
+     * predali: njihova sesija računara se pri zatvaranju ovog testa ne skraćuje (spec 24.14 tačka 1).
+     */
+    Set<Long> cekajuDrugiTest(Test test, Collection<Long> studenti) {
+        if (studenti.isEmpty() || test.getDatum() == null) return Set.of();
+        return new HashSet<>(jdbc.queryForList("""
+                SELECT DISTINCT q.student_id FROM test_primerci q
+                  JOIN testovi t ON t.id = q.test_id AND t.nacin = 'ONLINE' AND t.datum = :datum AND t.id <> :test
+                  JOIN test_smene sm ON sm.id = q.smena_id AND sm.zatvorena IS NULL
+                WHERE q.student_id IN (:studenti) AND q.stanje IN ('DODELJEN', 'U_TOKU')""",
+                new MapSqlParameterSource("datum", test.getDatum()).addValue("test", test.getId())
+                        .addValue("studenti", studenti), Long.class));
+    }
+
+    // ================================================================ potvrda identiteta i podešavanja (spec 24.2-24.4)
+
+    public static final String POTVRDA_NAPOMENA = "Potvrda posle završetka testa traži napomenu.";
+    public static final String NIJE_USAO = "Student još nije ušao u test.";
+
+    /**
+     * „Potvrdi“ / „Povuci“ identitet (spec 24.3): od ulaska u čekaonicu do „Završi evidentiranje“; posle zatvaranja smene
+     * potvrda traži napomenu. Povlačenje važi i za primerke istog studenta sa istog računara istog dana (24.14 tačka 3)
+     * i briše njihova polaganja; potvrda upisuje polaganja predatih (i nasleđenih) primeraka.
+     */
+    public KonzolaTesta identitet(Long testId, Long primerakId, IdentitetCmd cmd) {
+        if (cmd == null || cmd.potvrdjen() == null) throw bad("Polje potvrdjen je obavezno.");
+        String napomena = cmd.napomena() == null || cmd.napomena().isBlank() ? null : cmd.napomena().strip();
+        if (napomena != null && napomena.length() > 200) throw bad("Napomena je predugačka.");
+        Test test = zakljucaj(testId);
+        TestSmena smena = smena(test);
+        obradiIstek(test, smena);
+        if (Boolean.TRUE.equals(test.getPregledan())) throw conflict("Evidentiranje je završeno.");
+        TestPrimerak p = primerak(test, primerakId);
+        if (p.getStanje() == StanjePrimerka.PONISTEN) throw conflict("Primerak je poništen.");
+        LocalDateTime sada = LocalDateTime.now(clock);
+        List<TestPrimerak> povezani = zakljucajPovezane(p);
+        if (cmd.potvrdjen()) {
+            if (p.getStanje() == StanjePrimerka.DODELJEN) throw conflict(NIJE_USAO);
+            if (smena.getZatvorena() != null && napomena == null) throw bad(POTVRDA_NAPOMENA);
+            p.setIdentitetPotvrdjen(sada);
+            p.setIdentitetNapomena(napomena);
+            primerakRepository.save(p);
+            dogadjaj(p, "IDENTITET_POTVRDJEN", napomena, sada);
+        } else {
+            for (TestPrimerak q : povezani) {
+                if (q.getIdentitetPotvrdjen() == null) continue;
+                q.setIdentitetPotvrdjen(null);
+                q.setIdentitetNapomena(null);
+                primerakRepository.save(q);
+                dogadjaj(q, "IDENTITET_POVUCEN", napomena, sada);
+            }
+            dogadjaj(p, "IDENTITET_POVUCEN", napomena, sada);
+            p.setIdentitetPotvrdjen(null);
+            p.setIdentitetNapomena(null);
+            primerakRepository.save(p);
+        }
+        primerakRepository.flush();
+        osveziPolaganja(test, p, povezani);
+        return konzola(test, smena);
+    }
+
+    /**
+     * „Prijavi računar umesto studenta“ (spec 24.3): zahtev sa brojem sa strane /r odobrava se za studenta ovog testa;
+     * uz {@code identitet} (podrazumevano da) identitet je odmah potvrđen.
+     */
+    public KonzolaTesta racunar(Long testId, RacunarCmd cmd) {
+        if (cmd == null || cmd.studentId() == null) throw bad("Student je obavezan.");
+        String broj = cmd.broj() == null ? "" : cmd.broj().strip();
+        if (!broj.matches("\\d{4}")) throw bad("Broj računara ima četiri cifre.");
+        Test test = zakljucaj(testId);
+        TestSmena smena = smena(test);
+        obradiIstek(test, smena);
+        if (StanjeTesta.stanje(smena) == StanjeOnline.ZAVRSEN) throw conflict(TEST_ZAVRSEN);
+        TestPrimerak p = primerakRepository.zaTestIStudentaForUpdate(test.getId(), cmd.studentId())
+                .orElseThrow(() -> new SystemException("Student nije na testu.", HttpStatus.NOT_FOUND));
+        if (p.getStanje() == StanjePrimerka.PONISTEN) throw conflict("Primerak je poništen.");
+        prijavaRacunara.odobriOdNastavnika(broj, cmd.studentId());
+        LocalDateTime sada = LocalDateTime.now(clock);
+        dogadjaj(p, "RACUNAR_OD_NASTAVNIKA", broj, sada);
+        if (cmd.identitet() == null || cmd.identitet()) {
+            p.setIdentitetPotvrdjen(sada);
+            p.setIdentitetNapomena(null);
+            primerakRepository.save(p);
+            dogadjaj(p, "IDENTITET_POTVRDJEN", "nastavnik prijavio računar", sada);
+            primerakRepository.flush();
+            osveziPolaganja(test, p, List.of());
+        }
+        log.info("Online test: nastavnik prijavio računar, test={}, primerak={}", test.getId(), p.getId());
+        return konzola(test, smena);
+    }
+
+    /** „Šta student vidi“, potvrda identiteta i „samo računar“ (spec 24.2-24.4); važi odmah, i posle testa. */
+    public OnlineTest podesavanja(Long testId, PodesavanjaTestaCmd cmd) {
+        if (cmd == null) throw bad("Podešavanja su obavezna.");
+        Test test = zakljucaj(testId);
+        boolean potvrdaPre = test.isPotvrdaIdentiteta();
+        if (cmd.samoRacunar() != null) test.setSamoRacunar(cmd.samoRacunar());
+        if (cmd.potvrdaIdentiteta() != null) test.setPotvrdaIdentiteta(cmd.potvrdaIdentiteta());
+        if (cmd.prikazPoena() != null) test.setPrikazPoena(cmd.prikazPoena());
+        if (cmd.prikazNetacnih() != null) test.setPrikazNetacnih(cmd.prikazNetacnih());
+        testRepository.save(test);
+        if (potvrdaPre != test.isPotvrdaIdentiteta()) {
+            for (TestPrimerak p : primerakRepository.zaTestForUpdate(test.getId())) {
+                if (p.getStanje() == StanjePrimerka.PREDAT) ocenjivanje.upisiPolaganje(test, p);
+            }
+        }
+        log.info("Online test: podešavanja, test={}, samoRacunar={}, potvrda={}, prikaz={}, netacni={}", test.getId(),
+                test.isSamoRacunar(), test.isPotvrdaIdentiteta(), test.getPrikazPoena(), test.isPrikazNetacnih());
+        return online(test);
+    }
+
+    /** Povezani primerci (isti student, drugi online test istog dana, isti računar) pod ključem, redom po id-ju. */
+    private List<TestPrimerak> zakljucajPovezane(TestPrimerak p) {
+        List<TestPrimerak> l = new ArrayList<>();
+        for (Long id : potvrda.povezani(p)) primerakRepository.findByIdForUpdate(id).ifPresent(l::add);
+        return l;
+    }
+
+    /** Polaganje primerka i povezanih predatih primeraka posle promene potvrde (svaki sa svojim testom). */
+    private void osveziPolaganja(Test test, TestPrimerak p, List<TestPrimerak> povezani) {
+        if (p.getStanje() == StanjePrimerka.PREDAT) ocenjivanje.upisiPolaganje(test, p);
+        for (TestPrimerak q : povezani) {
+            if (q.getStanje() != StanjePrimerka.PREDAT) continue;
+            testRepository.findById(q.getTestId()).ifPresent(t -> ocenjivanje.upisiPolaganje(t, q));
+        }
     }
 
     /** Predaja primerka (pozivalac drži ključ primerka) i ocena u polaganje. */
@@ -818,7 +955,8 @@ public class OnlineTestService {
                 test.getMaxPoena() == null ? 0 : test.getMaxPoena(), test.getPragProlaza(), Boolean.TRUE.equals(test.getPregledan()),
                 test.getObjavljeno(), test.isObjavaTacni(), test.getSablonId(), smenaDto(smena),
                 clock.millis(), List.copyOf(stavkeDto), List.copyOf(izborDto),
-                aktivni.size(), List.copyOf(upozorenja));
+                aktivni.size(), List.copyOf(upozorenja), test.isSamoRacunar(), test.isPotvrdaIdentiteta(), test.getPrikazPoena(),
+                test.isPrikazNetacnih());
     }
 
     KonzolaTesta konzola(Test test, TestSmena smena) {
@@ -832,6 +970,8 @@ public class OnlineTestService {
         Set<Long> racunari = uredjaji.isEmpty() ? Set.of() : uredjajRepository.findAllById(uredjaji).stream()
                 .filter(u -> u.getNacin() == NacinPrijave.RACUNAR).map(StudentskiUredjaj::getId).collect(Collectors.toSet());
         Set<Long> drugaMreza = drugaMreza(primerci);
+        Map<Long, LocalDateTime> potvrdjeni = potvrda.vremena(primerci);
+        int cekajuPotvrdu = 0;
         List<StudentKonzole> studenti = new ArrayList<>();
         int usli = 0;
         int predalo = 0;
@@ -853,13 +993,19 @@ public class OnlineTestService {
             int promena = (int) d.stream().filter(x -> "PREUZEO".equals(x.getVrsta())).count();
             if (p.getUsao() != null) usli++;
             if (p.getStanje() == StanjePrimerka.PREDAT) predalo++;
+            if (test.isPotvrdaIdentiteta() && p.getStanje() != StanjePrimerka.PONISTEN && p.getUsao() != null
+                    && !potvrdjeni.containsKey(p.getId())) {
+                cekajuPotvrdu++;
+            }
             studenti.add(new StudentKonzole(p.getId(), s.getId(), s.getIme(), s.getPrezime(), s.getIndeks(), p.getGrupaTesta(),
                     StanjeTesta.konzola(smena, p), popunjeno, ukupno, StanjeTesta.ms(StanjeTesta.rok(smena, p), clock),
                     p.getProduzenjeMin(), p.getPredato(), p.getAktivniUredjajId() != null && racunari.contains(p.getAktivniUredjajId()),
-                    promena, napustanja, (int) (ms / 1000), drugaMreza.contains(p.getId()), p.isPrepisivao(), p.getPoeni()));
+                    promena, napustanja, (int) (ms / 1000), drugaMreza.contains(p.getId()), p.isPrepisivao(), p.getPoeni(),
+                    potvrdjeni.get(p.getId())));
         }
         return new KonzolaTesta(test.getId(), StanjeTesta.stanje(smena), smenaDto(smena), clock.millis(),
-                test.getMaxPoena() == null ? 0 : test.getMaxPoena(), usli, predalo, primerci.size(), List.copyOf(studenti));
+                test.getMaxPoena() == null ? 0 : test.getMaxPoena(), usli, predalo, primerci.size(), List.copyOf(studenti),
+                test.isPotvrdaIdentiteta(), cekajuPotvrdu);
     }
 
     /** Primerci čija se mreža razlikuje od većine u smeni (tek kad ima bar pet učesnika sa adresom). */

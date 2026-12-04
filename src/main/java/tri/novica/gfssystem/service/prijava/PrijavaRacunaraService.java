@@ -26,6 +26,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -41,6 +42,8 @@ public class PrijavaRacunaraService {
     public static final String KOLACIC = "gfs_racunar";
     public static final String ISTEKLA = "Prijava je istekla. Osveži stranu na računaru.";
     public static final String SA_TELEFONA = "Računar se odobrava sa telefona.";
+    public static final String NEMA_RACUNARA = "Nema računara sa tim brojem. Osveži stranu /r na računaru.";
+    public static final String DVA_RACUNARA = "Dva računara imaju isti broj. Osveži stranu /r na jednom.";
     static final Duration VAZI = Duration.ofMinutes(2);
     /** Posle odobrenja računar ima još ovoliko da preuzme sesiju, i kad je odobreno u poslednjoj sekundi. */
     static final Duration PREUZIMANJE = Duration.ofMinutes(1);
@@ -127,6 +130,25 @@ public class PrijavaRacunaraService {
         if (p.getIstice().isBefore(sada.plus(PREUZIMANJE))) p.setIstice(sada.plus(PREUZIMANJE));
         repository.save(p);
         log.info("Prijava računara odobrena, zahtev={}, student={}", p.getId(), studentId);
+    }
+
+    /**
+     * Nastavnik prijavljuje računar umesto studenta (spec online testova 24.3): zahtev sa brojem sa strane /r se odobrava
+     * kao da ga je odobrio telefon tog studenta; računar pri sledećem čitanju dobija sesiju RACUNAR. 404 kad takvog
+     * zahteva nema, 409 kad dva računara imaju isti broj.
+     */
+    @Transactional
+    public void odobriOdNastavnika(String broj, long studentId) {
+        LocalDateTime sada = LocalDateTime.now(clock);
+        List<PrijavaRacunara> l = repository.slobodniPoBrojuForUpdate(broj, sada);
+        if (l.isEmpty()) throw new SystemException(NEMA_RACUNARA, HttpStatus.NOT_FOUND);
+        if (l.size() > 1) throw new SystemException(DVA_RACUNARA, HttpStatus.CONFLICT);
+        PrijavaRacunara p = l.get(0);
+        p.setStudentId(studentId);
+        p.setOdobreno(sada);
+        if (p.getIstice().isBefore(sada.plus(PREUZIMANJE))) p.setIstice(sada.plus(PREUZIMANJE));
+        repository.save(p);
+        log.info("Prijavu računara odobrio nastavnik, zahtev={}, student={}", p.getId(), studentId);
     }
 
     private PrijavaRacunara vazeci(String token, boolean zakljucaj) {

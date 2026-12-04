@@ -13,6 +13,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.http.Cookie;
 import tri.novica.gfssystem.dto.test.online.*;
+import tri.novica.gfssystem.entity.test.PrikazPoena;
 import tri.novica.gfssystem.entity.test.RezimTesta;
 import tri.novica.gfssystem.entity.test.VrstaIspravke;
 import tri.novica.gfssystem.exceptions.SystemException;
@@ -65,6 +66,8 @@ class OnlineTestDbTest {
     String oznaka;
     /** Uređaji (KOD) studenata: aktivni uređaj primerka je FK na studentski_uredjaji. */
     long uA, uB, uB2, uC;
+    /** Uređaji RACUNAR (dorada 4.12.: test se radi samo na računaru). */
+    long rA, rA2, rB;
 
     @BeforeEach
     void setUp() {
@@ -80,11 +83,14 @@ class OnlineTestDbTest {
         uB = uredjaj(studenti.get(1), "KOD");
         uB2 = uredjaj(studenti.get(1), "KOD");
         uC = uredjaj(studenti.get(2), "KOD");
+        rA = uredjaj(studenti.get(0), "RACUNAR");
+        rA2 = uredjaj(studenti.get(0), "RACUNAR");
+        rB = uredjaj(studenti.get(1), "RACUNAR");
         koren = grupa(null, "Koren", "[]");
         list = grupa(koren, "Sabiranje", SEMA);
         for (int n = 1; n <= 4; n++) varijanta(list, "V" + n, 10.0 * n);
         sablon = sabloni.kreiraj(new SablonCmd(predmet, tip, "Šablon " + oznaka, null, 45, RezimTesta.POJEDINACNO, 1, 5,
-                List.of(new StavkaSablonaCmd("Zadatak 1", 10, 1, List.of(2), false, false, List.of(list))))).id();
+                List.of(new StavkaSablonaCmd("Zadatak 1", 10, 1, List.of(2), false, false, List.of(list))), null, null, null)).id();
     }
 
     @AfterEach
@@ -294,6 +300,238 @@ class OnlineTestDbTest {
         greska(400, null, () -> rezultati.rucniPoeni(t.testId(), z, new RucniPoeniCmd(11.0, null)));
     }
 
+    // ---------------------------------------------------------------- dorada 4.12. (spec 24.2-24.4, 24.14)
+
+    @Test
+    void samoRacunar() {
+        OnlineTest t = napraviPodrazumevano(LocalDate.now());
+        assertTrue(t.samoRacunar());
+        assertTrue(t.potvrdaIdentiteta());
+        assertEquals(PrikazPoena.ODMAH, t.prikazPoena());
+        assertTrue(t.prikazNetacnih());
+        online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        long ana = studenti.get(0);
+        assertTrue(polaganje.spisak(ana).get(0).samoRacunar());
+        // iz sesije KOD (telefon): ulaz, zadaci, čuvanje i predaja su 403
+        greska(403, PolaganjeOnlineTesta.SAMO_RACUNAR, () -> polaganje.ulaz(ana, uA, t.testId(), new UlazCmd(null, false), "1.1.1.1"));
+        polaganje.ulaz(ana, rA, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.pokreni(t.testId());
+        greska(403, PolaganjeOnlineTesta.SAMO_RACUNAR, () -> polaganje.stanje(ana, uA, t.testId()));
+        Long z = polaganje.stanje(ana, rA, t.testId()).zadaci().get(0).zadatakId();
+        greska(403, PolaganjeOnlineTesta.SAMO_RACUNAR,
+                () -> polaganje.sacuvaj(ana, uA, t.testId(), z, new CuvanjeCmd(0, Map.of("a", "1"))));
+        greska(403, PolaganjeOnlineTesta.SAMO_RACUNAR, () -> polaganje.predaj(ana, uA, t.testId()));
+        polaganje.sacuvaj(ana, rA, t.testId(), z, new CuvanjeCmd(0, Map.of("a", "1")));
+        // nastavnik isključi „samo računar“ (izlaz u nuždi): telefon prolazi
+        OnlineTest bez = online.podesavanja(t.testId(), new PodesavanjaTestaCmd(false, null, null, null));
+        assertFalse(bez.samoRacunar());
+        assertTrue(bez.potvrdaIdentiteta(), "ostala podešavanja se ne menjaju");
+        PolaganjeStudenta telefon = polaganje.ulaz(ana, uA, t.testId(), new UlazCmd(null, true), "1.1.1.1");
+        assertEquals(FazaTesta.U_TOKU, telefon.faza());
+        assertFalse(telefon.racunar());
+    }
+
+    @Test
+    void potvrdaIdentitetaPolaganjeIRezultatPreObjave() throws Exception {
+        OnlineTest t = napraviPodrazumevano(LocalDate.now());
+        online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        long ana = studenti.get(0);
+        StudentKonzole pre = red(online.konzola(t.testId()), ana);
+        greska(409, OnlineTestService.NIJE_USAO, () -> online.identitet(t.testId(), pre.primerakId(), new IdentitetCmd(true, null)));
+        polaganje.ulaz(ana, rA, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.pokreni(t.testId());
+        KonzolaTesta k = online.konzola(t.testId());
+        assertTrue(k.potvrdaIdentiteta());
+        assertEquals(1, k.cekajuPotvrdu());
+        Long z = polaganje.stanje(ana, rA, t.testId()).zadaci().get(0).zadatakId();
+        polaganje.sacuvaj(ana, rA, t.testId(), z, new CuvanjeCmd(0, Map.of("a", broj(tacnoZa(t.testId(), ana)))));
+        PolaganjeStudenta predato = polaganje.predaj(ana, rA, t.testId());
+        assertEquals(FazaTesta.PREDATO, predato.faza());
+        assertTrue(predato.potvrdaIdentiteta());
+        assertFalse(predato.identitetPotvrdjen());
+        assertFalse(predato.rezultatDostupan());
+        assertNull(predato.sledeci());
+        // bez potvrde: ocenjeno, ali nema polaganja ni rezultata
+        assertTrue(polaganjeRepository.findByTestIdAndStudentId(t.testId(), ana).isEmpty());
+        greska(404, NEMA, () -> polaganje.rezultat(ana, t.testId()));
+        // predmet bez predavanja i bez rezultata je za studenta tuđ
+        greska(404, NEMA, () -> polaganje.rezultatiPredmeta(ana, predmet));
+
+        long pid = red(k, ana).primerakId();
+        KonzolaTesta potvrdjeno = online.identitet(t.testId(), pid, new IdentitetCmd(true, null));
+        assertNotNull(red(potvrdjeno, ana).identitetPotvrdjen());
+        assertEquals(0, potvrdjeno.cekajuPotvrdu());
+        assertEquals(10.0, poeni(t.testId(), ana));
+        // rezultat se čita iz svake sesije (i telefona), zbir odmah, privremeno; detalji tek kad se smena zatvori
+        PolaganjeStudenta telefon = polaganje.stanje(ana, uA, t.testId());
+        assertTrue(telefon.identitetPotvrdjen());
+        assertTrue(telefon.rezultatDostupan());
+        RezultatTestaStudenta r = polaganje.rezultat(ana, t.testId());
+        assertEquals(10.0, r.poeni());
+        assertTrue(r.privremeno());
+        assertFalse(r.detaljiVidljivi());
+        assertTrue(r.zadaci().isEmpty());
+        assertNull(r.polozio());
+        kljuceviBezTacnih(r);
+        List<RezultatTestaKratko> kratko = polaganje.rezultatiPredmeta(ana, predmet);
+        assertEquals(1, kratko.size());
+        assertTrue(kratko.get(0).privremeno());
+        assertFalse(kratko.get(0).racunaSe());
+
+        // povlačenje briše polaganje i rezultat
+        online.identitet(t.testId(), pid, new IdentitetCmd(false, null));
+        assertTrue(polaganjeRepository.findByTestIdAndStudentId(t.testId(), ana).isEmpty());
+        greska(404, NEMA, () -> polaganje.rezultat(ana, t.testId()));
+
+        // posle zatvaranja smene: potvrda traži napomenu, „Završi evidentiranje“ čeka potvrde; bez drugog testa istog dana
+        // sesija računara se gasi 5 minuta posle zatvaranja
+        online.zavrsi(t.testId());
+        assertTrue(jdbc.queryForObject("select istice from studentski_uredjaji where id = ?", LocalDateTime.class, rA)
+                .isBefore(LocalDateTime.now().plusMinutes(6)));
+        greska(409, "1 predat primerak nema potvrđen identitet: potvrdi ih ili poništi.",
+                () -> testService.zavrsiEvidentiranje(t.testId()));
+        greska(400, OnlineTestService.POTVRDA_NAPOMENA, () -> online.identitet(t.testId(), pid, new IdentitetCmd(true, " ")));
+        online.identitet(t.testId(), pid, new IdentitetCmd(true, "otišao pre provere, indeks pokazao posle"));
+        RezultatTestaStudenta detalji = polaganje.rezultat(ana, t.testId());
+        assertTrue(detalji.detaljiVidljivi());
+        assertEquals(1, detalji.zadaci().size());
+        assertEquals(1.0, detalji.zadaci().get(0).polja().get(0).udeo());
+        assertNotNull(detalji.zadaci().get(0).polja().get(0).uneto());
+        kljuceviBezTacnih(detalji);
+        // bez „vidi netačno“ samo zbir
+        online.podesavanja(t.testId(), new PodesavanjaTestaCmd(null, null, null, false));
+        assertTrue(polaganje.rezultat(ana, t.testId()).zadaci().isEmpty());
+        // NA_OBJAVI: ništa do objave
+        online.podesavanja(t.testId(), new PodesavanjaTestaCmd(null, null, PrikazPoena.NA_OBJAVI, true));
+        greska(404, NEMA, () -> polaganje.rezultat(ana, t.testId()));
+        testService.zavrsiEvidentiranje(t.testId());
+        greska(409, "Evidentiranje je završeno.", () -> online.identitet(t.testId(), pid, new IdentitetCmd(false, null)));
+        rezultati.objavi(t.testId(), new ObjavaCmd(false));
+        RezultatTestaStudenta objavljeno = polaganje.rezultat(ana, t.testId());
+        assertFalse(objavljeno.privremeno());
+        kljuceviBezTacnih(objavljeno);
+        rezultati.objavi(t.testId(), new ObjavaCmd(true));
+        String telo = json.writeValueAsString(polaganje.rezultat(ana, t.testId()));
+        assertTrue(telo.contains("\"tacno\"") && telo.contains("\"resenjeSvgId\""), telo);
+    }
+
+    @Test
+    void nastavnikPrijavljujeRacunar() {
+        OnlineTest t = napraviPodrazumevano(LocalDate.now());
+        online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        long ana = studenti.get(0);
+        greska(404, PrijavaRacunaraService.NEMA_RACUNARA,
+                () -> online.racunar(t.testId(), new RacunarCmd(ana, "0000", true)));
+        greska(400, null, () -> online.racunar(t.testId(), new RacunarCmd(ana, "12a4", true)));
+        // dva računara sa istim brojem
+        ZahtevRacunara prvi = racunar.zahtev("test-" + oznaka, new MockHttpServletRequest(), new MockHttpServletResponse());
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        ZahtevRacunara drugi = racunar.zahtev("test-" + oznaka, new MockHttpServletRequest(), res);
+        String broj = "4321";
+        jdbc.update("update prijave_racunara set broj = ? where token_hes in (?, ?)", broj, TokenHash.od(prvi.token()),
+                TokenHash.od(drugi.token()));
+        greska(409, PrijavaRacunaraService.DVA_RACUNARA, () -> online.racunar(t.testId(), new RacunarCmd(ana, broj, true)));
+        jdbc.update("update prijave_racunara set broj = '9998' where token_hes = ?", TokenHash.od(prvi.token()));
+        // student koji nije na testu
+        long tudji = insert("studenti", Map.of("ime", "Dejan", "prezime", "Online" + oznaka, "godina", 2026,
+                "indeks", "GD9" + oznaka.substring(0, 3), "grupa_id", grupa));
+        studenti.add(tudji);
+        greska(404, "Student nije na testu.", () -> online.racunar(t.testId(), new RacunarCmd(tudji, broj, true)));
+
+        KonzolaTesta k = online.racunar(t.testId(), new RacunarCmd(ana, broj, true));
+        assertNotNull(red(k, ana).identitetPotvrdjen(), "„Indeks proveren“ odmah potvrđuje identitet");
+        // računar pri sledećem čitanju dobija sesiju RACUNAR tog studenta
+        MockHttpServletRequest citaj = new MockHttpServletRequest();
+        citaj.setCookies(res.getCookie(PrijavaRacunaraService.KOLACIC));
+        MockHttpServletResponse preuzeto = new MockHttpServletResponse();
+        assertEquals("ODOBREN", racunar.stanje(null, citaj, preuzeto).stanje());
+        assertNotNull(preuzeto.getCookie("gfs_student"));
+        assertEquals("RACUNAR", jdbc.queryForObject(
+                "select nacin from studentski_uredjaji where student_id = ? order by id desc limit 1", String.class, ana));
+        assertEquals(1, jdbc.queryForObject("select count(*) from test_dogadjaji d join test_primerci p on p.id = d.primerak_id "
+                + "where p.test_id = ? and d.vrsta = 'RACUNAR_OD_NASTAVNIKA'", Integer.class, t.testId()));
+        // potrošen zahtev se više ne nalazi
+        greska(404, PrijavaRacunaraService.NEMA_RACUNARA, () -> online.racunar(t.testId(), new RacunarCmd(ana, broj, true)));
+    }
+
+    @Test
+    void dvaTestaZaredom() {
+        LocalDate danas = LocalDate.now();
+        OnlineTest prvi = napraviPodrazumevano(danas);
+        OnlineTest drugi = napraviPodrazumevano(danas);
+        long ana = studenti.get(0);
+        long bora = studenti.get(1);
+        online.otvoriUlaz(prvi.testId(), new OtvoriUlazCmd(false));
+        polaganje.ulaz(ana, rA, prvi.testId(), new UlazCmd(null, false), "1.1.1.1");
+        polaganje.ulaz(bora, rB, prvi.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.pokreni(prvi.testId());
+        PolaganjeStudenta predato = polaganje.predaj(ana, rA, prvi.testId());
+        // „Sledi: …“ posle predaje, ulaz drugog još nije otvoren
+        assertNotNull(predato.sledeci());
+        assertEquals(drugi.testId(), predato.sledeci().testId());
+        assertFalse(predato.sledeci().ulazOtvoren());
+        long pid = red(online.konzola(prvi.testId()), ana).primerakId();
+        online.identitet(prvi.testId(), pid, new IdentitetCmd(true, null));
+
+        // zatvaranje prvog ne skraćuje sesiju računara dok drugi čeka
+        online.zavrsi(prvi.testId());
+        assertTrue(jdbc.queryForObject("select istice from studentski_uredjaji where id = ?", LocalDateTime.class, rA)
+                .isAfter(LocalDateTime.now().plusHours(12)), "sesija računara preživi prvi test");
+        online.otvoriUlaz(drugi.testId(), new OtvoriUlazCmd(false));
+        assertTrue(polaganje.stanje(ana, rA, prvi.testId()).sledeci().ulazOtvoren());
+
+        // potvrda se prenosi uz isti uređaj i isti dan
+        polaganje.ulaz(ana, rA, drugi.testId(), new UlazCmd(null, false), "1.1.1.1");
+        polaganje.ulaz(bora, rB, drugi.testId(), new UlazCmd(null, false), "1.1.1.1");
+        KonzolaTesta k2 = online.konzola(drugi.testId());
+        assertNotNull(red(k2, ana).identitetPotvrdjen(), "Ana je već „Indeks proveren“");
+        assertNull(red(k2, bora).identitetPotvrdjen(), "Bora nije potvrđen na prvom");
+        assertEquals(1, k2.cekajuPotvrdu());
+        online.pokreni(drugi.testId());
+        PolaganjeStudenta drugoPredato = polaganje.predaj(ana, rA, drugi.testId());
+        assertTrue(drugoPredato.identitetPotvrdjen());
+        assertTrue(drugoPredato.rezultatDostupan());
+        assertNull(drugoPredato.sledeci());
+        assertTrue(polaganjeRepository.findByTestIdAndStudentId(drugi.testId(), ana).isPresent());
+
+        // povlačenje na drugom važi i za prvi
+        online.identitet(drugi.testId(), red(online.konzola(drugi.testId()), ana).primerakId(), new IdentitetCmd(false, null));
+        assertTrue(polaganjeRepository.findByTestIdAndStudentId(prvi.testId(), ana).isEmpty());
+        assertTrue(polaganjeRepository.findByTestIdAndStudentId(drugi.testId(), ana).isEmpty());
+        // potvrda na prvom (posle zatvaranja, sa napomenom) vraća polaganje i drugom
+        online.identitet(prvi.testId(), pid, new IdentitetCmd(true, "provereno na kraju"));
+        assertTrue(polaganjeRepository.findByTestIdAndStudentId(drugi.testId(), ana).isPresent());
+    }
+
+    @Test
+    void potvrdaSeNePrenosiSaDrugogUredjajaNiDana() {
+        LocalDate danas = LocalDate.now();
+        OnlineTest prvi = napraviPodrazumevano(danas);
+        OnlineTest drugi = napraviPodrazumevano(danas);
+        OnlineTest sutra = napraviPodrazumevano(danas.plusDays(1));
+        long ana = studenti.get(0);
+        for (OnlineTest t : List.of(prvi, drugi, sutra)) online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        polaganje.ulaz(ana, rA, prvi.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.identitet(prvi.testId(), red(online.konzola(prvi.testId()), ana).primerakId(), new IdentitetCmd(true, null));
+        // drugi računar (nova prijava) traži novu potvrdu
+        polaganje.ulaz(ana, rA2, drugi.testId(), new UlazCmd(null, false), "1.1.1.1");
+        assertNull(red(online.konzola(drugi.testId()), ana).identitetPotvrdjen());
+        // isti računar, drugi dan: nova potvrda
+        polaganje.ulaz(ana, rA, sutra.testId(), new UlazCmd(null, false), "1.1.1.1");
+        assertNull(red(online.konzola(sutra.testId()), ana).identitetPotvrdjen());
+    }
+
+    void kljuceviBezTacnih(RezultatTestaStudenta r) throws Exception {
+        String telo = json.writeValueAsString(r);
+        for (String kljuc : List.of("\"tacno\"", "\"resenjeSvgId\"", "\"odgovori\"")) {
+            assertFalse(telo.contains(kljuc), "pre objave sa tačnim odgovorima student ne sme dobiti " + kljuc + ": " + telo);
+        }
+    }
+
+    static StudentKonzole red(KonzolaTesta k, long studentId) {
+        return k.studenti().stream().filter(x -> x.studentId() == studentId).findFirst().orElseThrow();
+    }
+
     // ---------------------------------------------------------------- banka
 
     @Test
@@ -344,8 +582,21 @@ class OnlineTestDbTest {
 
     // ---------------------------------------------------------------- pomoćno
 
+    /**
+     * Test kao u planu faza 1 i 2 (pre dorade 4.12.): i telefon, bez potvrde identiteta, poeni tek uz objavu. Testovi toka
+     * koji su postojali pre dorade rade nad njim; dorada ima svoje testove nad podrazumevanim podešavanjima.
+     */
     OnlineTest napravi() {
-        OnlineTest t = online.kreiraj(new NoviOnlineTestCmd(sablon, grupa, tip, LocalDate.now(), 30, null, null, studenti.subList(0, 3)));
+        OnlineTest t = online.kreiraj(new NoviOnlineTestCmd(sablon, grupa, tip, LocalDate.now(), 30, null, null, studenti.subList(0, 3),
+                false, false, PrikazPoena.NA_OBJAVI, true));
+        testovi.add(t.testId());
+        return t;
+    }
+
+    /** Test sa podrazumevanim podešavanjima (samo računar, potvrda identiteta, poeni odmah, vidi netačno). */
+    OnlineTest napraviPodrazumevano(LocalDate datum) {
+        OnlineTest t = online.kreiraj(new NoviOnlineTestCmd(sablon, grupa, tip, datum, 30, null, null, studenti.subList(0, 3),
+                null, null, null, null));
         testovi.add(t.testId());
         return t;
     }

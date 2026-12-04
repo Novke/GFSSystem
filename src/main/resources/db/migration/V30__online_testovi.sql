@@ -4,7 +4,9 @@
 --
 -- grupe_zadataka + bodovanje (PO_POLJIMA | SVE_ILI_NISTA), konacno_priznaje_korake: kako test boduje zadatak tog tipa
 --   (Uživo i vežbanje ih ne čitaju). Poeni i "konačno" po polju žive u JSON šemi polja (bez migracije).
--- testovi + nacin (PAPIR podrazumevano | ONLINE), sablon_id (SET NULL), rezim, trajanje_min, seme, objavljeno, objava_tacni.
+-- testovi + nacin (PAPIR podrazumevano | ONLINE), sablon_id (SET NULL), rezim, trajanje_min, seme, objavljeno, objava_tacni;
+--   dorada 4.12.: samo_racunar, potvrda_identiteta, prikaz_poena (ODMAH | NA_OBJAVI), prikaz_netacnih (čita ih samo online test;
+--   iste poslednje tri ima sabloni_testa kao podrazumevane vrednosti novog testa). test_primerci + identitet_potvrdjen, identitet_napomena.
 -- sabloni_testa, sablon_stavke, sablon_stavka_izvori: šablon (recept) testa; brisanje čvora banke briše red izvora.
 -- test_stavke: prepis stavki šablona na testu (izvori kao JSON lista id-jeva, izabrani nivo za ceo test).
 -- test_smene: u fazi 1 tačno jedna smena po testu (ulazni kod, ulaz, pokretanje, zajednički rok, zatvaranje).
@@ -42,6 +44,9 @@ CREATE TABLE IF NOT EXISTS `sabloni_testa` (
   `broj_grupa` int NOT NULL,
   `prag_prolaza` int DEFAULT NULL,
   `arhiviran` bit(1) NOT NULL DEFAULT b'0',
+  `potvrda_identiteta` bit(1) NOT NULL DEFAULT b'1',
+  `prikaz_poena` varchar(20) NOT NULL DEFAULT 'ODMAH',
+  `prikaz_netacnih` bit(1) NOT NULL DEFAULT b'1',
   `kreirano` datetime(6) NOT NULL,
   `izmenjeno` datetime(6) NOT NULL,
   PRIMARY KEY (`id`),
@@ -110,6 +115,27 @@ PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
 SET @ima := (SELECT COUNT(*) FROM information_schema.COLUMNS
              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'testovi' AND COLUMN_NAME = 'objava_tacni');
 SET @sql := IF(@ima = 0, 'ALTER TABLE `testovi` ADD COLUMN `objava_tacni` bit(1) NOT NULL DEFAULT b''0''', 'DO 0');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+
+-- dorada 4.12. (spec 24.2-24.4): samo računar, potvrda identiteta, šta student vidi posle predaje
+SET @ima := (SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'testovi' AND COLUMN_NAME = 'samo_racunar');
+SET @sql := IF(@ima = 0, 'ALTER TABLE `testovi` ADD COLUMN `samo_racunar` bit(1) NOT NULL DEFAULT b''1''', 'DO 0');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+
+SET @ima := (SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'testovi' AND COLUMN_NAME = 'potvrda_identiteta');
+SET @sql := IF(@ima = 0, 'ALTER TABLE `testovi` ADD COLUMN `potvrda_identiteta` bit(1) NOT NULL DEFAULT b''1''', 'DO 0');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+
+SET @ima := (SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'testovi' AND COLUMN_NAME = 'prikaz_poena');
+SET @sql := IF(@ima = 0, 'ALTER TABLE `testovi` ADD COLUMN `prikaz_poena` varchar(20) NOT NULL DEFAULT ''ODMAH''', 'DO 0');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+
+SET @ima := (SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'testovi' AND COLUMN_NAME = 'prikaz_netacnih');
+SET @sql := IF(@ima = 0, 'ALTER TABLE `testovi` ADD COLUMN `prikaz_netacnih` bit(1) NOT NULL DEFAULT b''1''', 'DO 0');
 PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
 
 SET @ima := (SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
@@ -189,6 +215,8 @@ CREATE TABLE IF NOT EXISTS `test_primerci` (
   `aktivni_uredjaj_id` bigint DEFAULT NULL,
   `ip` varchar(64) DEFAULT NULL,
   `napomena` varchar(500) DEFAULT NULL,
+  `identitet_potvrdjen` datetime(6) DEFAULT NULL,
+  `identitet_napomena` varchar(200) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_test_primerci_student` (`test_id`, `student_id`),
   KEY `idx_test_primerci_student` (`student_id`),
