@@ -1308,7 +1308,8 @@ publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for
   sends `preuzmi: true` (event `PREUZEO`). `PUT .../zadaci/{id}` carries `rev` (409 `Zastarela izmena.`), body at most 8 KB read by hand (413
   `Odgovor je predugačak.`), only keys of the field schema (BROJ/TEKST strings up to 200 chars, JEDAN_TACAN an option id, VISE_TACNIH distinct ids,
   stored sorted). Soft signals (`dogadjaj`: NAPUSTIO/VRATIO) never block, at most 500 per primerak. **No student JSON carries `odgovori`, the key,
-  `resenjeSvgId` or `tacno` before a publish with `tacni`** (`OnlineTestDbTest` checks the keys); results only after `POST /test/{id}/objava`.
+  `resenjeSvgId` or `tacno` before a publish with `tacni`** (`OnlineTestDbTest` checks the keys; `PoljeRezultata.tacno` and
+  `ZadatakRezultataStudenta.resenjeSvgId` are `@JsonInclude(NON_NULL)`, so the keys are absent, not null). When results show: see "Dorada 4.12.".
 - **Grades:** `PolaganjeRepository` max/last/max-points queries count an online test only when `pregledan` ("Završi evidentiranje"), which for an
   online test needs state ZAVRSEN and manual points on every manual task (409 `Test još nije završen.` / `Upiši poene za ručne zadatke.`). Paper-only
   endpoints of `TestService` (PUT, ispitanici, evidentiranje) are 409 `Online test se menja kroz online tok.` for an online test; deleting it is 409
@@ -1328,8 +1329,35 @@ publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for
   (unknown enum) and it would count unreviewed online tests in grades. First run
   `delete from studentski_uredjaji where nacin = 'RACUNAR'; delete from pokusaji where vrsta in ('RACUNAR_ZAHTEV', 'TEST_ULAZNI_KOD');`, and do not roll
   back while an online test exists that is not `pregledan` (or delete its `polaganja`).
+- **Dorada 4.12. (spec section 24, plan section "Dorada 4.12."):** columns in V30: `testovi.samo_racunar` (default 1),
+  `potvrda_identiteta` (1), `prikaz_poena` (`ODMAH` | `NA_OBJAVI`, enum `PrikazPoena`), `prikaz_netacnih` (1); the last three also on
+  `sabloni_testa` (defaults of a new test); `test_primerci.identitet_potvrdjen`, `identitet_napomena`.
+  - **Samo računar (24.2):** `PolaganjeOnlineTesta.proveriRacunar`: with `samoRacunar` entry, reading tasks, saving and submitting from a non-RACUNAR
+    session are 403 `Test se radi na računaru u učionici.` (reading state after PREDATO/ZAVRSEN and the result are allowed from any session).
+  - **Potvrda identiteta (24.3):** `PotvrdaIdentiteta` (one place): a primerak is confirmed when its own `identitet_potvrdjen` is set or, computed
+    on demand (24.14.3), a non-cancelled primerak of the same student on another ONLINE test of the same `datum` with the same `aktivni_uredjaj_id`
+    of way RACUNAR is. `OcenjivanjeOnlineTesta.upisiPolaganje` writes no `Polaganje` (and deletes an existing one) while unconfirmed.
+    `POST /test/{id}/online/primerci/{pid}/identitet` (`IdentitetCmd {potvrdjen, napomena}`, ADMIN): confirm needs an entered primerak (409 `Student još
+    nije ušao u test.`), after the smena closed a napomena (400 `Potvrda posle završetka testa traži napomenu.`), not `pregledan` / not PONISTEN (409);
+    withdrawing clears the linked primerci too (locked in id order); events `IDENTITET_POTVRDJEN` / `IDENTITET_POVUCEN`. `POST /test/{id}/online/racunar`
+    (`RacunarCmd {studentId, broj, identitet}`, ADMIN) approves an open `prijave_racunara` request by its 4 digits (`PrijavaRacunaraService.odobriOdNastavnika`,
+    404 `Nema računara sa tim brojem. Osveži stranu /r na računaru.`, 409 `Dva računara imaju isti broj. Osveži stranu /r na jednom.`), event
+    `RACUNAR_OD_NASTAVNIKA`, and with `identitet` (default true) confirms at once. "Završi evidentiranje" is 409 `N predatih primeraka nema potvrđen
+    identitet: potvrdi ih ili poništi.` (`OnlineTestPravila`). Console: `KonzolaTesta.potvrdaIdentiteta`, `cekajuPotvrdu`; `StudentKonzole` and
+    `StudentRezultata.identitetPotvrdjen` (effective time).
+  - **What the student sees (24.4):** `PATCH /test/{id}/online/podesavanja` (`PodesavanjaTestaCmd`, nulls ignored, ADMIN) changes the four settings any
+    time; changing `potvrdaIdentiteta` re-writes the polaganja. `GET /public/nalog/testovi/{id}/rezultat` is 404 until the primerak is PREDAT, confirmed and
+    (`ODMAH` or published); before publish `privremeno`, `polozio` null, `cekaPregled` = max points of manual tasks without manual points; per-task points
+    and fields only when `detaljiVidljivi` (published with `tacni`, or `prikazNetacnih` and (published or smena closed)); `tacno`/`resenjeSvgId` only with a
+    publish with `tacni`. `PolaganjeStudenta` carries `potvrdaIdentiteta`, `identitetPotvrdjen`, `rezultatDostupan`, `sledeci`; the subject list adds an
+    unpublished allowed result as `privremeno: true, racunaSe: false`.
+  - **Two tests in a row (24.14):** `OnlineTestService.zavrsi` does not shorten the RACUNAR session of a student who still has a DODELJEN/U_TOKU primerak
+    on another ONLINE test of the same day whose smena is not closed; `PolaganjeStudenta.sledeci` (PREDATO only) is the smallest such test with
+    `ulazOtvoren`.
 - **Tests:** `BodovanjeZadatkaTest`, `IzvlacenjeTestaTest` (pure), `OnlineTestDbTest` (flow to publish, JSON keys, two devices, expiry with
-  tolerance, parallel double submit, key correction vs manual points, bank 409, computer login), `PristupMatricaKlasaTest` and the snapshot.
+  tolerance, parallel double submit, key correction vs manual points, bank 409, computer login; dorada: samo računar, identity and result before
+  publish with JSON keys, teacher computer login 404/409/success, two tests in a row and identity inheritance only on the same device and day; its
+  `napravi()` uses the pre-dorada settings so older cases stay as they were), `PristupMatricaKlasaTest` and the snapshot.
 
 ## Build & Run
 
