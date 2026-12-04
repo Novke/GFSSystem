@@ -304,7 +304,7 @@ public class RangTacnostiService {
         for (PodaciIzvodjenja p : podaci.values()) {
             Map<Long, Zbir> zbir = p.zbir(null);
             String cas = kljucCasa(p.iz());
-            boolean imaRunde = p.runde().stream().anyMatch(r -> r.zadatak() || r.pitanjeSaTacnim());
+            boolean imaRunde = RangTacnosti.poslednje(p.runde()).stream().anyMatch(Runda::boduje);
             if (imaRunde) casovi.add(cas);
             for (Ucesnik u : p.ucesnici()) {
                 if (u.getStudent() == null) continue;
@@ -367,7 +367,7 @@ public class RangTacnostiService {
         Map<Long, Set<Long>> vazece = new HashMap<>();
         runde.forEach((izId, lista) -> {
             Set<Long> s = new HashSet<>();
-            RangTacnosti.poslednje(lista).forEach(r -> s.add(r.id()));
+            RangTacnosti.poslednje(lista).stream().filter(r -> !r.neRacunaSe()).forEach(r -> s.add(r.id()));
             vazece.put(izId, s);
         });
         for (Object[] red : odgovorRepository.findZaRang(ids)) {
@@ -422,6 +422,6 @@ public class RangTacnostiService {
             }
         }
         return new Runda(r.getId(), kljuc, r.getRedniBroj(), r.getZatvoreno(), s.imaTacanOdgovor() && varijante == null,
-                varijante);
+                varijante, r.isNeRacunaSe());
     }
 }

@@ -124,7 +124,8 @@ class NastavnickoStanjeTest {
                 ucesnikRepository, org.mockito.Mockito.mock(tri.novica.gfssystem.repository.uzivo.OznakaPonasanjaRepository.class), dodelaRepository, povezanost, jsonMapper, new PlatnoJson(), zadaci,
                 org.mockito.Mockito.mock(tri.novica.gfssystem.repository.cas.CekiranjeRepository.class),
                 org.mockito.Mockito.mock(RangTacnostiService.class), new RangPrikazRegistar(),
-                org.mockito.Mockito.mock(tri.novica.gfssystem.service.fajlovi.FajloviStanja.class), clock);
+                org.mockito.Mockito.mock(tri.novica.gfssystem.service.fajlovi.FajloviStanja.class),
+                org.mockito.Mockito.mock(CrtanjeService.class), clock);
     }
 
     Slajd pitanje(Long id, int rb, TipPitanja tip) {
@@ -452,7 +453,7 @@ class NastavnickoStanjeTest {
         IzvodjenjeRezultati rez = service.rezultati(IZ);
         assertEquals(50, rez.pitanja().get(1).procenatTacnih());
         assertEquals(50, rez.pitanja().get(0).procenatTacnih());
-        // red bez udela i bez ocene (nemoguće posle V27, ali čitač ne puca): udeo iz snimka i izbora
+        // red bez udela i bez ocene (nemoguće posle V30, ali čitač ne puca): udeo iz snimka i izbora
         bojanR2.setUdeo(null);
         bojanR2.setTacno(null);
         assertEquals(0.5, service.nastavnicko(IZ).ucesnici().get(1).udeo());

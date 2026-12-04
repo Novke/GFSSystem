@@ -18,6 +18,7 @@ import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.repository.GrupaRepository;
 import tri.novica.gfssystem.repository.PredavanjeRepository;
 import tri.novica.gfssystem.repository.fajlovi.SlajdoviIzvodjenjaRepository;
+import tri.novica.gfssystem.service.fajlovi.FajloviStanja;
 import tri.novica.gfssystem.service.fajlovi.KodoviFajlova;
 import tri.novica.gfssystem.repository.uzivo.*;
 import tri.novica.gfssystem.security.IdentitetStudenta;
@@ -97,6 +98,7 @@ public class IzvodjenjeService {
     private final TemeZaVezbanje temeZaVezbanje;
     private final SlajdoviIzvodjenjaRepository slajdoviIzvodjenja;
     private final KodoviFajlova kodoviFajlova;
+    private final FajloviStanja fajloviStanja;
     private final RangTacnostiService rangTacnosti;
     private final RangPrikazRegistar rangPrikazi;
     private final ImenaUcesnika imenaUcesnika;
@@ -237,6 +239,7 @@ public class IzvodjenjeService {
     private void prihvatiKomandu(Izvodjenje iz, List<Slajd> sl, KomandaCmd cmd) {
         switch (cmd.tip()) {
             case SLEDECI -> sledeci(iz, sl);
+            case PRESKOCI -> preskoci(iz, sl);
             case PRETHODNI -> prethodni(iz, sl);
             case IDI_NA -> idiNaKomanda(iz, sl, cmd.vrednost());
             case OTVORI_ZATVORI -> otvoriZatvori(iz, sl);
@@ -252,13 +255,14 @@ public class IzvodjenjeService {
                     iz.getTelefonPrikaz() == TelefonPrikaz.PITANJE ? TelefonPrikaz.DUGMAD : TelefonPrikaz.PITANJE);
             case DETALJI -> iz.setDetaljiDozvoljeni(!iz.isDetaljiDozvoljeni());
             case EKRAN_CRN -> iz.setEkran(iz.getEkran() == Ekran.CRN ? Ekran.NORMALAN : Ekran.CRN);
-            case EKRAN_BEO -> iz.setEkran(iz.getEkran() == Ekran.BEO ? Ekran.NORMALAN : Ekran.BEO);
+            case EKRAN_BEO -> ekranBeo(iz);
             case QR -> iz.setQrPrikazan(!iz.isQrPrikazan());
             case ZAVRSI -> zavrsi(iz);
             case RESENJE -> resenjePrikaz(iz, sl);
             case BROJ_VARIJANTI -> brojVarijantiKomanda(iz, sl, cmd.vrednost());
             case NIVO -> nivoKomanda(iz, sl, cmd.vrednost());
             case RANG_BROJ -> rangBroj(iz, cmd.vrednost());
+            case FAJLOVI -> fajloviStanja.prebaciTablu(iz, TokIzvodjenja.trenutni(iz, sl), TokIzvodjenja.indeks(iz, sl));
         }
     }
 
@@ -322,6 +326,21 @@ public class IzvodjenjeService {
         }
     }
 
+    /**
+     * Shift+→ : sledeći slajd odmah, bez otvaranja pitanja ili zadatka i bez preostalih koraka (preskakanje zadatka
+     * kad nema vremena: ne nastaje runda, pa ništa ne ulazi u računicu); otvoreno pitanje se zatvara kao kod svakog
+     * prelaska. Na kraju ništa.
+     */
+    private void preskoci(Izvodjenje iz, List<Slajd> sl) {
+        int n = sl.size();
+        int i = TokIzvodjenja.indeks(iz, sl);
+        if (i >= n) {
+            if (iz.getPrikaz() != Prikaz.KRAJ) idiNa(iz, sl, n, true);   // trenutni slajd je obrisan
+            return;
+        }
+        idiNa(iz, sl, Math.max(i, -1) + 1, true);
+    }
+
     /** ← : uvek korak nazad; otvoreno pitanje se prvo zatvori. */
     private void prethodni(Izvodjenje iz, List<Slajd> sl) {
         int n = sl.size();
@@ -339,6 +358,20 @@ public class IzvodjenjeService {
         } else {
             idiNa(iz, sl, i - 1, false);
         }
+    }
+
+    /**
+     * Beli ekran ({@code W}) uključi ili isključi. Uključivanje pamti slajd na platnu: bela strana crteža je
+     * ({@code belaSlajdId}, BELA) i ostaje ista dok se lista (spec crtanja 5.3); na prijavi slajda nema ({@link #idiNa}
+     * upiše prvi slajd do kog se stigne). Isključivanje ga ne briše.
+     */
+    private static void ekranBeo(Izvodjenje iz) {
+        if (iz.getEkran() == Ekran.BEO) {
+            iz.setEkran(Ekran.NORMALAN);
+            return;
+        }
+        iz.setEkran(Ekran.BEO);
+        iz.setBelaSlajdId(iz.getPrikaz() == Prikaz.SLAJD ? iz.getTrenutniSlajdId() : null);
     }
 
     private void idiNaKomanda(Izvodjenje iz, List<Slajd> sl, Integer vrednost) {
@@ -363,6 +396,7 @@ public class IzvodjenjeService {
         if (iz.getFaza() == Faza.OTVORENO) {
             zatvori(iz);
         }
+        fajloviStanja.zaboravi(iz.getId());   // taster K važi samo za slajd na kom je pritisnut
         iz.setRezultatiPrikazani(false);
         iz.setTacanPrikazan(false);
         iz.setResenjePrikazano(false);
@@ -385,6 +419,9 @@ public class IzvodjenjeService {
         Slajd s = sl.get(j);
         iz.setPrikaz(Prikaz.SLAJD);
         iz.setTrenutniSlajdId(s.getId());
+        if (iz.getEkran() == Ekran.BEO && iz.getBelaSlajdId() == null) {
+            iz.setBelaSlajdId(s.getId());   // beli ekran uključen na prijavi: bela strana je prvog slajda (spec crtanja 5.3)
+        }
         temeZaVezbanje.prikazan(iz, s.getId());   // studentski pregled: slajd vidljiv grupi posle kraja izvođenja
         slajdoviIzvodjenja.upisiPrikaz(iz.getId(), s.getId(), sada());   // fajlovi na času: slajd je prikazan (svako izvođenje)
         if (!TokIzvodjenja.saRundama(s)) {
@@ -660,6 +697,7 @@ public class IzvodjenjeService {
         iz.setStatus(StatusIzvodjenja.ZAVRSENO);
         iz.setAktivanKod(null);
         rangPrikazi.zavrsi(iz.getId());
+        fajloviStanja.zaboravi(iz.getId());
         iz.setKraj(sada());
         // pre brisanja rundi kod "Ne čuvaj": izvučeni tipovi se otvaraju grupi za vežbanje tek sada (spec studentskog dela 5.3)
         temeZaVezbanje.krajIzvodjenja(iz);
@@ -765,6 +803,29 @@ public class IzvodjenjeService {
         }
         log.info("Učesnik utišan: izvodjenje={}, ucesnik={}, utisan={}", iz.getId(), u.getId(), utisan);
         return objavi(iz);
+    }
+
+    /**
+     * Isključuje rundu iz računice ({@code true}: rang tačnosti, tačnost na telefonu i poeni je preskaču kad je poslednja
+     * runda svog slajda) ili je vraća ({@code false}); runda i odgovori ostaju. Važi i za završeno izvođenje (naknadna
+     * ispravka, npr. zadatak preskočen na času); aktivno izvođenje objavljuje novo stanje, pa telefoni odmah vide novu
+     * tačnost. Ista vrednost je bez izmene; 404 za rundu drugog izvođenja. Vraća pregled izvođenja.
+     */
+    public IzvodjenjeRezultati neRacunaSe(Long id, Long rundaId, boolean neRacunaSe) {
+        Izvodjenje iz = nadjiZaIzmenu(id);
+        PitanjeRunda r = rundaRepository.findByIdAndIzvodjenjeId(rundaId, iz.getId())
+                .orElseThrow(() -> new SystemException(RUNDA_NIJE_PRONADJENA, HttpStatus.NOT_FOUND));
+        if (r.isNeRacunaSe() != neRacunaSe) {
+            r.setNeRacunaSe(neRacunaSe);
+            log.info("Runda {} računicu: izvodjenje={}, runda={}", neRacunaSe ? "isključena iz" : "vraćena u",
+                    iz.getId(), r.getId());
+            if (iz.getStatus() == StatusIzvodjenja.AKTIVNO) {
+                promenjeno(iz);
+            } else {
+                rundaRepository.flush();
+            }
+        }
+        return stanjeService.rezultati(iz.getId());
     }
 
     /**

@@ -143,7 +143,8 @@ class IzvodjenjeServiceTest {
                 odgovorRepository, ucesnikRepository, predavanjeRepository, grupaRepository, kodGenerator, rokPlaner,
                 stanjeService, zadatakDodelaService, temeZaVezbanje,
                 org.mockito.Mockito.mock(tri.novica.gfssystem.repository.fajlovi.SlajdoviIzvodjenjaRepository.class),
-                org.mockito.Mockito.mock(tri.novica.gfssystem.service.fajlovi.KodoviFajlova.class), rangTacnosti,
+                org.mockito.Mockito.mock(tri.novica.gfssystem.service.fajlovi.KodoviFajlova.class),
+                org.mockito.Mockito.mock(tri.novica.gfssystem.service.fajlovi.FajloviStanja.class), rangTacnosti,
                 rangPrikazi, imenaUcesnika, identitet, oznake, oznakaPonasanjaRepository, publisher, jsonMapper, clock);
     }
 
@@ -544,6 +545,25 @@ class IzvodjenjeServiceTest {
         stanje(Prikaz.KRAJ, null, 0, null);
         assertEquals(++v, iz.getVerzija());
         assertEquals(2, runde.size());
+    }
+
+    @Test
+    void preskociIdeNaSledeciSlajdBezRunde() {
+        k(TipKomande.PRESKOCI);
+        stanje(Prikaz.SLAJD, 11L, 0, null);
+        k(TipKomande.PRESKOCI);   // preostali koraci INFO-a se preskaču
+        stanje(Prikaz.SLAJD, 12L, 0, Faza.CEKA);
+        k(TipKomande.PRESKOCI);   // pitanje se ne otvara
+        stanje(Prikaz.SLAJD, 13L, 0, Faza.CEKA);
+        assertTrue(runde.isEmpty());
+        k(TipKomande.SLEDECI);    // otvoreno pitanje: Shift+→ ga zatvara i ide dalje
+        stanje(Prikaz.SLAJD, 13L, 0, Faza.OTVORENO);
+        k(TipKomande.PRESKOCI);
+        stanje(Prikaz.KRAJ, null, 0, null);
+        assertNotNull(runde.values().iterator().next().getZatvoreno());
+        k(TipKomande.PRESKOCI);   // na kraju ništa
+        stanje(Prikaz.KRAJ, null, 0, null);
+        assertEquals(1, runde.size());
     }
 
     @Test

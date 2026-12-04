@@ -3,7 +3,6 @@ package tri.novica.gfssystem.service.uzivo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import tri.novica.gfssystem.dto.fajlovi.FajloviSlajda;
 import tri.novica.gfssystem.service.fajlovi.FajloviStanja;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
@@ -58,6 +57,7 @@ public class StanjeService {
     private final RangTacnostiService rangTacnosti;
     private final RangPrikazRegistar rangPrikazi;
     private final FajloviStanja fajloviStanja;
+    private final CrtanjeService crtanje;
     private final Clock clock;
 
     /**
@@ -95,20 +95,21 @@ public class StanjeService {
 
     public Snimci snimci(Long izvodjenjeId) {
         Podaci p = ucitaj(izvodjenjeId);
-        Optional<FajloviSlajda> fajlovi = fajlovi(p);   // jednom za oba snimka
+        Optional<FajloviStanja.Trenutno> fajlovi = fajlovi(p);   // jednom za oba snimka
         return new Snimci(javno(p, fajlovi), licnaZaSve(p), nastavnicko(p, fajlovi));
     }
 
-    /** Fajlovi trenutnog slajda uz važeći kod ({@link FajloviStanja}), jedan jeftin upit. */
-    private Optional<FajloviSlajda> fajlovi(Podaci p) {
-        return fajloviStanja.zaSlajd(p.iz(), TokIzvodjenja.trenutni(p.iz(), p.slajdovi()));
+    /** Fajlovi trenutnog mesta uz važeći kod i traka na projektoru ({@link FajloviStanja}), najviše dva jeftina upita. */
+    private Optional<FajloviStanja.Trenutno> fajlovi(Podaci p) {
+        return fajloviStanja.trenutno(p.iz(), TokIzvodjenja.trenutni(p.iz(), p.slajdovi()),
+                TokIzvodjenja.indeks(p.iz(), p.slajdovi()));
     }
 
     NastavnickoStanje nastavnicko(Podaci p) {
         return nastavnicko(p, fajlovi(p));
     }
 
-    private NastavnickoStanje nastavnicko(Podaci p, Optional<FajloviSlajda> fajlovi) {
+    private NastavnickoStanje nastavnicko(Podaci p, Optional<FajloviStanja.Trenutno> fajlovi) {
         Izvodjenje iz = p.iz();
         List<Slajd> sl = p.slajdovi();
         int indeks = TokIzvodjenja.indeks(iz, sl);
@@ -165,7 +166,9 @@ public class StanjeService {
                 javniRezultat(p), javnaRangLista(p), iz.getPrezentacija().getTema(),
                 iz.getPocetak().atZone(clock.getZone()).toInstant().toEpochMilli(), nastavnickiZadatak(p, trenutni, zr),
                 brojOcekivanih(p, naCasu), naCasu == null ? null : naCasu.size(), javniRangTacnosti, rangPrikaz,
-                rangTacnosti.imaRangPredavanja(iz), rangPrikazi.broj(iz.getId()), fajlovi.orElse(null));
+                rangTacnosti.imaRangPredavanja(iz), rangPrikazi.broj(iz.getId()),
+                fajlovi.map(FajloviStanja.Trenutno::fajlovi).orElse(null),
+                fajlovi.map(FajloviStanja.Trenutno::naTabli).orElse(false), crtanje.trenutni(iz));
     }
 
     private static final long[] BEZ_OZNAKA = {0, 0};
@@ -388,7 +391,7 @@ public class StanjeService {
         return javno(p, fajlovi(p));
     }
 
-    private JavnoStanje javno(Podaci p, Optional<FajloviSlajda> fajlovi) {
+    private JavnoStanje javno(Podaci p, Optional<FajloviStanja.Trenutno> fajlovi) {
         Izvodjenje iz = p.iz();
         Slajd trenutni = TokIzvodjenja.trenutni(iz, p.slajdovi());
         JavnoPitanje pitanje = null;
@@ -409,7 +412,7 @@ public class StanjeService {
                 trenutni == null ? null : trenutni.getTip(), iz.getEkran(), iz.isTakmicenje(), iz.getTelefonPrikaz(),
                 iz.isDetaljiDozvoljeni(), p.ucesnici().size(), pitanje, rezultatZaTelefon(iz, javniRezultat(p)),
                 javnaRangLista(p), javniZadatak(p, trenutni),
-                fajlovi.map(FajloviSlajda::fajlovi).orElse(List.of()));
+                fajlovi.map(t -> t.fajlovi().fajlovi()).orElse(List.of()));
     }
 
     /**
@@ -632,6 +635,7 @@ public class StanjeService {
         }
 
         Set<Long> stariji = ucesnikRepository.findStariji(izvodjenjeId);
+        Set<Long> poslednje = poslednjeRunde(p);
         List<RezultatPitanja> pitanja = new ArrayList<>();
         for (PitanjeRunda r : p.runde()) {
             SnimakRunde snimak = snimak(r);
@@ -649,7 +653,8 @@ public class StanjeService {
                     ? pregledZadatka(zs, p.ucesnici(), dodelePoRundi.getOrDefault(r.getId(), Map.of()), odgovori, stariji) : null;
             pitanja.add(new RezultatPitanja(r.getId(), r.getSlajdId(),
                     r.getSlajdId() == null ? null : rbSlajda.get(r.getSlajdId()), r.getRedniBroj(), pitanje,
-                    rezultat(snimak, odgovori, false, true), odgovori.size(), procenat, zadatak));
+                    rezultat(snimak, odgovori, false, true), odgovori.size(), procenat, zadatak,
+                    poslednje.contains(r.getId()), r.isNeRacunaSe()));
         }
         return new IzvodjenjeRezultati(info(p), p.iz().isTakmicenje(), pitanja, RangLista.izracunaj(p.ucesnici(), bodovniOdgovori(p)));
     }
@@ -718,14 +723,15 @@ public class StanjeService {
                 : zadaci.za(iz.getPrezentacija().getPredmet().getId(), zadaciSlajdovi);
     }
 
-    /** Odgovori koji nose poene: samo iz poslednje runde svakog slajda (po rundama izvođenja, ne po odgovorima). */
+    /**
+     * Odgovori koji nose poene: samo iz poslednje runde svakog slajda (po rundama izvođenja, ne po odgovorima), osim kad
+     * je nastavnik tu rundu isključio iz računice ({@code neRacunaSe}).
+     */
     List<Odgovor> bodovniOdgovori(Podaci p) {
-        Map<Object, PitanjeRunda> poslednja = new HashMap<>();
-        for (PitanjeRunda r : p.runde()) {
-            poslednja.merge(kljucSlajda(r), r, (a, b) -> b.getRedniBroj() > a.getRedniBroj() ? b : a);
-        }
+        Set<Long> poslednje = poslednjeRunde(p);
         Set<Long> vazece = new HashSet<>();
-        poslednja.values().forEach(r -> vazece.add(r.getId()));
+        p.runde().stream().filter(r -> !r.isNeRacunaSe() && poslednje.contains(r.getId()))
+                .forEach(r -> vazece.add(r.getId()));
         return p.odgovori().stream().filter(o -> vazece.contains(o.getRunda().getId())).toList();
     }
 
@@ -739,6 +745,17 @@ public class StanjeService {
         Long trenutna = p.iz().getTrenutnaRundaId();
         if (trenutna == null || tacanVidljiv(p.iz())) return bodovni;
         return bodovni.stream().filter(o -> !trenutna.equals(o.getRunda().getId())).toList();
+    }
+
+    /** Id-jevi poslednje runde svakog slajda (po {@code redniBroj}), isključene ili ne. */
+    private Set<Long> poslednjeRunde(Podaci p) {
+        Map<Object, PitanjeRunda> poslednja = new HashMap<>();
+        for (PitanjeRunda r : p.runde()) {
+            poslednja.merge(kljucSlajda(r), r, (a, b) -> b.getRedniBroj() > a.getRedniBroj() ? b : a);
+        }
+        Set<Long> ids = new HashSet<>();
+        poslednja.values().forEach(r -> ids.add(r.getId()));
+        return ids;
     }
 
     /** Slajd runde; posle brisanja slajda ({@code slajdId = null}) slajd iz snimka, pa runde istog slajda ostaju zajedno. */

@@ -43,8 +43,15 @@ public interface PredavanjeRepository extends JpaRepository<Predavanje, Long>, J
     @Query("select p.cekiranjeTajna from Predavanje p where p.id = :id and p.cekiranjeTajna is not null")
     Optional<String> tajna(@Param("id") Long id);
 
-    @Query("select max(p.rb) from Predavanje p")
-    Integer findPoslednjiRB();
+    /**
+     * Najveći redni broj predavanja grupe (svih predmeta: jedinstveni ključ je {@code (rb, grupa_id)}); null kad grupa još
+     * nema predavanje. Sledeće predavanje grupe dobija ovaj broj + 1.
+     */
+    @Query("select max(p.rb) from Predavanje p where p.grupa.id = :grupaId")
+    Integer poslednjiRbGrupe(@Param("grupaId") Long grupaId);
+
+    /** Da li grupa već ima predavanje sa tim rednim brojem, osim predavanja {@code osimId}. */
+    boolean existsByGrupaIdAndRbAndIdNot(Long grupaId, int rb, Long osimId);
     List<Predavanje> findAllByGrupaIdAndPredmetIdOrderByDatumAsc(Long grupaId, Long predmetId);
 
     /** Poslednje predavanje po (datum, id); predlog sledećeg na kontrolnoj tabli. */

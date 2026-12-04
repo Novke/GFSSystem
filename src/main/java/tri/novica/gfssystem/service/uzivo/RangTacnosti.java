@@ -13,8 +13,9 @@ import java.util.function.BiFunction;
  * <p><b>Bodovana runda:</b> poslednja runda svakog slajda (po rundama, kao {@code StanjeService.bodovniOdgovori}), PITANJE
  * sa tačnim odgovorom, ili ZADATAK za učesnika čija dodeljena varijanta ima polja (rad na papiru ne ulazi).
  * <b>Duguje</b> je učesnik koji je odgovorio, ili koji nije a ušao je pre zatvaranja runde; otvorena runda se ne duguje
- * dok se ne zatvori. Propušteno pitanje je netačno. ★: PITANJE udeo odgovora (1 tačno, delimično tačno kod "više tačnih"
- * deo), ZADATAK udeo (sve ili ništa) puta nivo varijante (bez nivoa 2); tačnih je zbir udela.
+ * dok se ne zatvori. Propušteno pitanje je netačno. Runda koju je nastavnik isključio ({@code neRacunaSe}) se ne računa.
+ * ★: PITANJE udeo odgovora (1 tačno, delimično tačno kod "više tačnih" deo), ZADATAK udeo (sve ili ništa) puta nivo
+ * varijante (bez nivoa 2); tačnih je zbir udela.
  *
  * <p><b>Redosled:</b> više ★, pa prosečno vreme rastuće (bez odgovora iza), pa ime. Tačnost je samo podatak u redu (ne
  * rangira). Isto mesto dele redovi sa istim ★ (zaokruženim na 0,01, kako se prikazuju) i istim prosekom na 100 ms.
@@ -33,10 +34,22 @@ public final class RangTacnosti {
     /**
      * Runda za rang. {@code kljucSlajda}: slajd (ili zamena kad je slajd obrisan), poslednja runda po {@code redniBroj}
      * važi; {@code zatvoreno}: {@code null} dok je otvorena. {@code varijante}: {@code null} za PITANJE, a za ZADATAK
-     * izvučene varijante po id-ju; {@code pitanjeSaTacnim} važi samo za PITANJE.
+     * izvučene varijante po id-ju; {@code pitanjeSaTacnim} važi samo za PITANJE. {@code neRacunaSe}: nastavnik je rundu
+     * isključio; kad je ona poslednja runda slajda, slajd se ne računa nikome (ranija runda ne preuzima njeno mesto).
      */
     public record Runda(Long id, Object kljucSlajda, int redniBroj, LocalDateTime zatvoreno, boolean pitanjeSaTacnim,
-                        Map<Long, Varijanta> varijante) {
+                        Map<Long, Varijanta> varijante, boolean neRacunaSe) {
+
+        public Runda(Long id, Object kljucSlajda, int redniBroj, LocalDateTime zatvoreno, boolean pitanjeSaTacnim,
+                     Map<Long, Varijanta> varijante) {
+            this(id, kljucSlajda, redniBroj, zatvoreno, pitanjeSaTacnim, varijante, false);
+        }
+
+        /** Da li runda ulazi u računicu po svojoj vrsti (pitanje sa tačnim ili zadatak) i nije isključena. */
+        boolean boduje() {
+            return !neRacunaSe && (zadatak() || pitanjeSaTacnim);
+        }
+
         boolean zadatak() {
             return varijante != null;
         }
@@ -47,7 +60,7 @@ public final class RangTacnosti {
     }
 
     /**
-     * Odgovor (učesnik je neizbačen); {@code varijantaId} samo za ZADATAK. {@code udeo} 0..1 (V27); {@code null} (red
+     * Odgovor (učesnik je neizbačen); {@code varijantaId} samo za ZADATAK. {@code udeo} 0..1 (V30); {@code null} (red
      * starijeg imidža) pada na {@code tacno} 1/0, kao {@code COALESCE(udeo, tacno)} u upitima.
      */
     public record Odg(Long rundaId, Long ucesnikId, Boolean tacno, Double udeo, long vremeMs, Long varijantaId) {
@@ -103,7 +116,7 @@ public final class RangTacnosti {
         }
         for (Runda r : poslednje(runde)) {
             if (r.id().equals(izuzetaRunda)) continue;
-            if (!r.zadatak() && !r.pitanjeSaTacnim()) continue;
+            if (!r.boduje()) continue;
             Map<Long, Odg> odg = poRundi.getOrDefault(r.id(), Map.of());
             Map<Long, Long> dodeleRunde = dodele.getOrDefault(r.id(), Map.of());
             for (Clan c : ucesnici) {

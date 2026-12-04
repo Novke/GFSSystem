@@ -330,6 +330,56 @@ class RangTacnostiDbTest {
         assertTrue(rangService.zaIzvodjenje(i.id()).getFirst().poeni() > 0);
     }
 
+    @Test
+    void rundaKojaSeNeRacunaIspadaIzRangaTacnostiIPoena() {
+        PrezentacijaDetails p = prezentacija("Preskočeno", 2);
+        jdbc.update("update prezentacije set takmicenje = 1 where id = ?", p.id());
+        IzvodjenjeInfo i = izvodjenjeService.pokreni(p.id(), new PokreniCmd(true, null, predavanjeId));
+        Long u = ucesnikService.prijavi(i.kod(), "Zoki").info().ucesnikId();
+        Long r1 = otvoriSledece(i.id());
+        odgovori(i.id(), u, r1, opcija(p, 0, 0));
+        k(i.id(), TipKomande.OTVORI_ZATVORI);
+        Long r2 = otvoriSledece(i.id());   // "preskočen": otvoren pa zatvoren bez odgovora
+        k(i.id(), TipKomande.OTVORI_ZATVORI);
+        assertEquals(2, rangService.zaIzvodjenje(i.id()).getFirst().dugovanih());
+        assertEquals(1, stanjeService.licno(i.id(), u).dugovanih(), "telefon: trenutna runda tek posle TACAN");
+        k(i.id(), TipKomande.TACAN);
+        assertEquals(2, stanjeService.licno(i.id(), u).dugovanih());
+
+        // u toku: isključenje odmah menja rang i tačnost na telefonu, i objavljuje novo stanje
+        long verzija = stanjeService.nastavnicko(i.id()).verzija();
+        IzvodjenjeRezultati rez = izvodjenjeService.neRacunaSe(i.id(), r2, true);
+        assertTrue(stanjeService.nastavnicko(i.id()).verzija() > verzija);
+        assertEquals(List.of(false, true), rez.pitanja().stream().map(RezultatPitanja::neRacunaSe).toList());
+        assertEquals(List.of(true, true), rez.pitanja().stream().map(RezultatPitanja::poslednjaRunda).toList());
+        RangTacnostiStavka zoki = rangService.zaIzvodjenje(i.id()).getFirst();
+        assertEquals(1, zoki.dugovanih());
+        assertEquals(100, zoki.procenat());
+        assertEquals(1, stanjeService.licno(i.id(), u).dugovanih());
+        int poeni = zoki.poeni();
+
+        // isključena je i runda sa odgovorom: ni poeni ni tačnost ne ostaju
+        izvodjenjeService.neRacunaSe(i.id(), r1, true);
+        assertTrue(rangService.zaIzvodjenje(i.id()).isEmpty(), "niko više ne duguje ništa");
+        assertEquals(0, izvodjenjeService.rezultati(i.id()).rangLista().getFirst().poeni());
+        izvodjenjeService.neRacunaSe(i.id(), r1, false);
+        assertEquals(poeni, (int) rangService.zaIzvodjenje(i.id()).getFirst().poeni());
+
+        // naknadno, posle kraja: važi i za rang predavanja
+        k(i.id(), TipKomande.ZAVRSI);
+        assertEquals(1, poImenu(rangService.zaPredavanje(predavanjeId).rang()).get("Zoki").dugovanih());
+        izvodjenjeService.neRacunaSe(i.id(), r2, false);
+        assertEquals(2, poImenu(rangService.zaPredavanje(predavanjeId).rang()).get("Zoki").dugovanih());
+
+        // runda drugog izvođenja je 404
+        SystemException e = assertThrows(SystemException.class, () -> izvodjenjeService.neRacunaSe(i.id() + 100_000, r2, true));
+        assertEquals(404, e.getCode());
+        PrezentacijaDetails drugo = prezentacija("Drugo", 1);
+        IzvodjenjeInfo i2 = izvodjenjeService.pokreni(drugo.id(), new PokreniCmd(true, null, null));
+        e = assertThrows(SystemException.class, () -> izvodjenjeService.neRacunaSe(i2.id(), r2, true));
+        assertEquals(404, e.getCode());
+    }
+
     static Map<String, RangTacnostiStavka> poImenu(List<RangTacnostiStavka> rang) {
         Map<String, RangTacnostiStavka> m = new HashMap<>();
         rang.forEach(r -> m.put(r.ime(), r));
