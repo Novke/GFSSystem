@@ -133,7 +133,8 @@ public class PolaganjeOnlineTesta {
             p.setIp(ip);
             online.dogadjaj(p, "PREUZEO", null, sada);
         }
-        primerakRepository.save(p);
+        // flush: nasleđenu potvrdu identiteta (PotvrdaIdentiteta, JDBC) računa upit koji mora da vidi novi aktivni uređaj
+        primerakRepository.saveAndFlush(p);
         return stanje(k, uredjajId);
     }
 

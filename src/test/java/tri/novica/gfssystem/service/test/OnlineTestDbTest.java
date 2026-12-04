@@ -480,8 +480,8 @@ class OnlineTestDbTest {
         online.otvoriUlaz(drugi.testId(), new OtvoriUlazCmd(false));
         assertTrue(polaganje.stanje(ana, rA, prvi.testId()).sledeci().ulazOtvoren());
 
-        // potvrda se prenosi uz isti uređaj i isti dan
-        polaganje.ulaz(ana, rA, drugi.testId(), new UlazCmd(null, false), "1.1.1.1");
+        // potvrda se prenosi uz isti uređaj i isti dan, već u odgovoru na ulaz (strana ne čeka sledeće osvežavanje)
+        assertTrue(polaganje.ulaz(ana, rA, drugi.testId(), new UlazCmd(null, false), "1.1.1.1").identitetPotvrdjen());
         polaganje.ulaz(bora, rB, drugi.testId(), new UlazCmd(null, false), "1.1.1.1");
         KonzolaTesta k2 = online.konzola(drugi.testId());
         assertNotNull(red(k2, ana).identitetPotvrdjen(), "Ana je već „Indeks proveren“");
