@@ -1337,6 +1337,8 @@ publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for
   - **Potvrda identiteta (24.3):** `PotvrdaIdentiteta` (one place): a primerak is confirmed when its own `identitet_potvrdjen` is set or, computed
     on demand (24.14.3), a non-cancelled primerak of the same student on another ONLINE test of the same `datum` with the same `aktivni_uredjaj_id`
     of way RACUNAR is. `OcenjivanjeOnlineTesta.upisiPolaganje` writes no `Polaganje` (and deletes an existing one) while unconfirmed.
+    The inheritance query is plain JDBC, so whoever changes `aktivni_uredjaj_id` must flush before reading it (`ulaz` uses `saveAndFlush`;
+    without it the answer to entering the second test said "not confirmed" until the next poll).
     `POST /test/{id}/online/primerci/{pid}/identitet` (`IdentitetCmd {potvrdjen, napomena}`, ADMIN): confirm needs an entered primerak (409 `Student još
     nije ušao u test.`), after the smena closed a napomena (400 `Potvrda posle završetka testa traži napomenu.`), not `pregledan` / not PONISTEN (409);
     withdrawing clears the linked primerci too (locked in id order); events `IDENTITET_POTVRDJEN` / `IDENTITET_POVUCEN`. `POST /test/{id}/online/racunar`
