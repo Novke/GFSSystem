@@ -1197,7 +1197,7 @@ nullable `rasporedi.podsetnik_vreme` filled with 18:00 for existing periods). Pa
 
 ## Fajlovi uz prezentaciju
 
-Files for students (DOCX, XLSX, PPTX, PDF, ZIP; medium kind `FAJL_PREZENTACIJE`) attached to a presentation, optionally to one slide. Tables `fajlovi_prezentacije`,
+Files for students (DOCX, XLSX, PPTX, PDF, ZIP, HTML; medium kind `FAJL_PREZENTACIJE`) attached to a presentation, optionally to one slide. Tables `fajlovi_prezentacije`,
 `kodovi_fajlova`, `slajdovi_izvodjenja` (Flyway V26). Foundation: `KodoviFajlova` (codes), `PristupFajlovima` (who may see what), `FajlMapper`, `Preuzimanje`
 (download headers), `MedijService.sacuvajFajl`. Spec: `docs/superpowers/specs/` ("fajlovi uz prezentaciju"). Pravilo "ko sme da preuzme" je samo u `service/fajlovi/PristupFajlovima` (kod, nalog, mejl).
 
@@ -1233,6 +1233,25 @@ Files for students (DOCX, XLSX, PPTX, PDF, ZIP; medium kind `FAJL_PREZENTACIJE`)
 - **Mejl (`MejlFajlova`):** dozvoljen kad važi pravilo naloga **ili** je fajl na važećem kodu (`naVazecemKodu`, uživo na času), inače 404. Redom: 404, 409 `U GFS-u nemaš upisan mejl. Javi se nastavniku.`, 503 `Slanje mejla trenutno ne radi.` (nema SMTP-a), 429 `Već si poslao dosta fajlova. Pokušaj ponovo za sat.` (10 na sat ili 20 dnevno po studentu, `VrstaPokusaja.MEJL_FAJLA`, ključ `s<id>`), 429 `Danas je poslato previše fajlova mejlom. Preuzmi fajl na računaru.` (150 dnevno ukupno, ključ `*`). Dva pokušaja (student i ukupno) se upisuju u istoj kratkoj transakciji pre slanja (neuspeh slanja ne vraća kvotu); greške 409/503 ništa ne troše. Posle commit-a zadatak ide na `mejlStudentimaIzvrsilac` (ne `mejlIzvrsilac`); pun red je 503. **Bajtovi se čitaju tek u izvršiocu** (`MedijService.bajtovi`), da red od 500 poruka ne drži do 5 GB u memoriji; obrisan fajl je samo zapis u logu. Mejl ide samo na `studenti.email` tog studenta; ništa što je student ukucao ne ulazi u tekst.
 - **Mejl sa prilogom:** `MejlPoruka(za, naslov, telo, html, prilozi)` (`MejlPoruka.Prilog(naziv, mime, sadrzaj)`; stari konstruktori ostaju, `toString` ne ispisuje adresu, telo ni priloge). `SmtpMejlServis` sa prilozima pravi `multipart/mixed` (telo = tekst ili `multipart/alternative`, pa prilozi sa `Content-Disposition: attachment` i imenom po RFC 2231); bez priloga je poruka nepromenjena. Tekst: `MejlPoruke.fajl` (naslov konstantan "Fajl sa časa", u telu ime fajla, predmet i prezentacija).
 - Testovi: `NalogFajloviIT` (MockMvc, `LazniMejlServis`, `PomerljivSatConfig`), `SmtpMejlServisTest` (MIME), `PristupMatricaTest`.
+
+### HTML materijali (prikaz u pregledaču)
+Spec: deploy repo `docs/superpowers/specs/2026-12-05-html-materijali-design.md`. **No migration:** HTML is one more kind of `FAJL_PREZENTACIJE`, the kind is still derived from the extension and the bytes.
+- **Recognition (`MedijService.tipFajla`, `jeHtmlDokument`):** extension `.html`/`.htm` **and** content: strict UTF-8 (optional BOM), no C0 control other than whitespace and no DEL, and after leading whitespace
+  `<!doctype html` or `<html` (any case) followed by `>` or whitespace (so `<htmlx>` is not HTML). Anything else with that extension, and HTML bytes under any other extension, is the usual 400
+  (`Dozvoljeni fajlovi: DOCX, XLSX, PPTX, PDF, ZIP i HTML.`). MIME is the constant `MedijService.MIME_HTML` (`text/html; charset=utf-8`), `vrstaFajla` gives `HTML`. The multipart path reads the
+  whole file only for `.html`/`.htm` (the others still check 12 header bytes); the limit stays 10 MB. `MedijService.jeHtml(Fajl)` = kind `FAJL_PREZENTACIJE` and MIME `MIME_HTML`.
+- **Download is unchanged** (`Preuzimanje.odgovor`: `attachment`, `nosniff`, `CSP: sandbox`, `no-store`), also on `/f/<kod>` and for mail to self. `/public/mediji/{uuid}` stays 404 for every `FAJL_PREZENTACIJE`.
+- **Prikaz (inline), two paths, both only for HTML (another kind is 404 `Nije pronađeno.`):** STUDENT `GET /public/nalog/fajlovi/{id}/prikaz` (same rule as the download, `NalogFajlovi.zaPreuzimanje`)
+  and ADMIN `GET /fajlovi-prezentacije/{id}/prikaz` (teacher looks before students do). Headers are set in one place, `Preuzimanje.prikaz`: `Content-Type: text/html; charset=utf-8` (Tomcat writes it without the space),
+  `Content-Disposition: inline` (same name encoding as the download), `nosniff`, `Content-Security-Policy` = `Preuzimanje.CSP_PRIKAZA`
+  (`sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`;
+  `frame-ancestors 'self'` is an addition to the spec: only a GFS page may frame the material, and browsers then skip the host nginx `X-Frame-Options: SAMEORIGIN`, which the HTML standard compares with the sandbox's opaque origin),
+  `Referrer-Policy: no-referrer`, `Cache-Control: private, no-store`. Why it is safe: `sandbox` without `allow-same-origin` gives the document an opaque origin (in the front's iframe and when opened
+  alone in a tab), so its scripts see no cookies, no `localStorage` and not the page around it; `/api/*` from an opaque origin carries no `SameSite=Lax` cookie, CORS does not release the answer and
+  `ProveraPoreklaFilter` refuses writes (Origin `null`); `default-src 'none'` blocks every external resource and every network request. The protection is the header, not trust in the author.
+  **Never** add `allow-same-origin`, `allow-forms`, `allow-popups` or `allow-top-navigation` to `CSP_PRIKAZA`, and never serve `FAJL_PREZENTACIJE` inline by any other path.
+- Tests: `MedijServiceFajlTest` (recognition), `PreuzimanjeTest` (exact headers), `PublicMedijRestTest` (HTML stays 404 on `/public/mediji`), `NalogFajloviIT` (both prikaz paths: headers, foreign/non-HTML/
+  missing/run in progress 404, anonymous 401, student on the teacher path 403), `PristupMatricaTest` snapshot.
 
 ## Brza anketa (quick class poll)
 

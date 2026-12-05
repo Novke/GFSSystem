@@ -107,6 +107,9 @@ public final class PristupMatrica {
             new Pravilo(GET, "/public/nalog/prezentacije/{id}"),
             new Pravilo(GET, "/public/nalog/predmeti/{id}/fajlovi"),
             new Pravilo(GET, "/public/nalog/fajlovi/{id}"),
+            // HTML materijal u okviru naloga (spec HTML materijala 4): isto pravilo kao preuzimanje; nastavnikov
+            // GET /fajlovi-prezentacije/{id}/prikaz je ADMIN (nije nabrojan)
+            new Pravilo(GET, "/public/nalog/fajlovi/{id}/prikaz"),
             new Pravilo(POST, "/public/nalog/fajlovi/{id}/mejl"),
             new Pravilo(POST, "/public/nalog/vezbanje"),
             new Pravilo(POST, "/public/nalog/vezbanje/{pokusajId}/provera"),

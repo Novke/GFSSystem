@@ -18,11 +18,17 @@ import tri.novica.gfssystem.repository.uzivo.MedijRepository;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -47,7 +53,9 @@ public class MedijService {
 
     public static final String NEDOZVOLJEN_TIP = "Dozvoljene su samo slike PNG, JPEG, GIF i WebP.";
     public static final String NEDOZVOLJEN_PRILOG = "Dozvoljeni prilozi: PNG, JPEG i PDF.";
-    public static final String NEDOZVOLJEN_FAJL = "Dozvoljeni fajlovi: DOCX, XLSX, PPTX, PDF i ZIP.";
+    public static final String NEDOZVOLJEN_FAJL = "Dozvoljeni fajlovi: DOCX, XLSX, PPTX, PDF, ZIP i HTML.";
+    /** MIME HTML fajla uz prezentaciju (u bazi i pri prikazu); sadržaj je proveren kao ispravan UTF-8. */
+    public static final String MIME_HTML = "text/html; charset=utf-8";
     public static final String PRAZAN_NAZIV = "Naziv fajla je obavezan.";
     public static final String PREDUG_NAZIV = "Naziv fajla može imati najviše 200 znakova.";
     public static final String PRAZAN_FAJL = "Fajl je prazan.";
@@ -140,12 +148,17 @@ public class MedijService {
     }
 
     /**
-     * Fajl uz prezentaciju (DOCX, XLSX, PPTX, PDF, ZIP; vrsta {@code FAJL_PREZENTACIJE}, nikad javni): tip se prepoznaje po
-     * prvim bajtovima <b>i</b> ekstenziji imena, moraju da se slože (vidi {@link #vrstaFajla}); MIME je iz ekstenzije.
-     * Makro formati (.docm, .xlsm) i sve ostalo je 400 {@value #NEDOZVOLJEN_FAJL}.
+     * Fajl uz prezentaciju (DOCX, XLSX, PPTX, PDF, ZIP, HTML; vrsta {@code FAJL_PREZENTACIJE}, nikad javni): tip se prepoznaje
+     * po sadržaju <b>i</b> ekstenziji imena, moraju da se slože (vidi {@link #vrstaFajla}); MIME je iz ekstenzije (HTML uvek
+     * {@value #MIME_HTML}). Za
+     * {@code .html}/{@code .htm} se čita ceo sadržaj (do 10 MB, granica multipart-a), jer se proverava ceo UTF-8 (vidi
+     * {@link #jeHtmlDokument}). Makro formati (.docm, .xlsm) i sve ostalo je 400 {@value #NEDOZVOLJEN_FAJL}.
      */
     public MedijInfo sacuvajFajl(MultipartFile fajl) {
         String original = fajl == null ? null : imeBezPutanje(fajl.getOriginalFilename());
+        if (jeHtmlEkstenzija(original) && !fajl.isEmpty()) {
+            return sacuvajFajl(sviBajtovi(fajl), original);
+        }
         return sacuvaj(fajl, b -> tipFajla(b, original), NEDOZVOLJEN_FAJL, imeBezPutanje(original));
     }
 
@@ -155,13 +168,66 @@ public class MedijService {
         return sacuvaj(sadrzaj, ime, b -> tipFajla(b, ime), NEDOZVOLJEN_FAJL);
     }
 
-    /** Vrsta fajla uz prezentaciju iz ekstenzije imena: {@code DOCX|XLSX|PPTX|PDF|ZIP}, {@code null} ako nije dozvoljena. */
+    /**
+     * Vrsta fajla uz prezentaciju iz ekstenzije imena: {@code DOCX|XLSX|PPTX|PDF|ZIP|HTML} ({@code .htm} je takođe
+     * {@code HTML}), {@code null} ako nije dozvoljena.
+     */
     public static String vrstaFajla(String naziv) {
         String e = ekstenzija(naziv);
         return switch (e) {
-            case "docx", "xlsx", "pptx", "pdf", "zip" -> e.toUpperCase(java.util.Locale.ROOT);
+            case "docx", "xlsx", "pptx", "pdf", "zip" -> e.toUpperCase(Locale.ROOT);
+            case "html", "htm" -> "HTML";
             default -> null;
         };
+    }
+
+    /**
+     * Da li je sačuvan fajl HTML materijal za prikaz u pregledaču: vrsta {@code FAJL_PREZENTACIJE} i MIME {@value #MIME_HTML}
+     * (upisuje ga samo {@link #sacuvajFajl} posle provere sadržaja). Ekstenzija imena se ovde ne gleda: ime nastavnik menja.
+     */
+    public static boolean jeHtml(Fajl fajl) {
+        return fajl != null && fajl.vrsta() == VrstaMedija.FAJL_PREZENTACIJE && MIME_HTML.equals(fajl.mime());
+    }
+
+    /**
+     * Samostalan HTML materijal (spec HTML materijala, odluka 2): ceo sadržaj je ispravan UTF-8 (BOM na početku je dozvoljen),
+     * bez NUL-a, DEL-a i kontrolnih znakova osim tab-a, novog reda, CR-a i form feed-a (binarni sadržaj), a posle praznina
+     * počinje sa {@code <!doctype html} ili {@code <html} (velika i mala slova svejedno), iza kojih sledi praznina ili {@code >}.
+     */
+    static boolean jeHtmlDokument(byte[] b) {
+        if (b == null || b.length == 0) return false;
+        int od = pocinje(b, 0, 0xEF, 0xBB, 0xBF) ? 3 : 0;
+        CharBuffer tekst;
+        try {
+            tekst = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(b, od, b.length - od));
+        } catch (CharacterCodingException e) {
+            return false;
+        }
+        int pocetak = -1;
+        for (int i = 0; i < tekst.length(); i++) {
+            char c = tekst.charAt(i);
+            boolean praznina = c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+            if ((c < 0x20 && !praznina) || c == 0x7F) return false;
+            if (pocetak < 0 && !praznina) pocetak = i;
+        }
+        if (pocetak < 0) return false;
+        String glava = tekst.subSequence(pocetak, Math.min(tekst.length(), pocetak + 16)).toString().toLowerCase(Locale.ROOT);
+        return pocinjeOznakom(glava, "<!doctype html") || pocinjeOznakom(glava, "<html");
+    }
+
+    /** {@code s} počinje oznakom iza koje je praznina ili {@code >} (ne npr. {@code <htmlx}, ni sama oznaka bez kraja). */
+    private static boolean pocinjeOznakom(String s, String oznaka) {
+        if (!s.startsWith(oznaka) || s.length() == oznaka.length()) return false;
+        char c = s.charAt(oznaka.length());
+        return c == '>' || c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+    }
+
+    private static boolean jeHtmlEkstenzija(String naziv) {
+        String e = ekstenzija(naziv);
+        return e.equals("html") || e.equals("htm");
     }
 
     /**
@@ -178,7 +244,7 @@ public class MedijService {
         }
         int tacka = original == null ? -1 : original.lastIndexOf('.');
         String ext = tacka < 0 ? "" : original.substring(tacka);
-        if (!ext.isEmpty() && !ime.toLowerCase(java.util.Locale.ROOT).endsWith(ext.toLowerCase(java.util.Locale.ROOT))) {
+        if (!ext.isEmpty() && !ime.toLowerCase(Locale.ROOT).endsWith(ext.toLowerCase(Locale.ROOT))) {
             ime = ime + ext;
         }
         if (ime.equalsIgnoreCase(ext)) {   // samo ekstenzija, bez imena
@@ -208,7 +274,7 @@ public class MedijService {
     private static String ekstenzija(String naziv) {
         if (naziv == null) return "";
         int tacka = naziv.lastIndexOf('.');
-        return tacka < 0 ? "" : naziv.substring(tacka + 1).toLowerCase(java.util.Locale.ROOT);
+        return tacka < 0 ? "" : naziv.substring(tacka + 1).toLowerCase(Locale.ROOT);
     }
 
     private static String imeBezPutanje(String naziv) {
@@ -217,8 +283,14 @@ public class MedijService {
         return kraj < 0 ? naziv : naziv.substring(kraj + 1);
     }
 
-    /** Fajl po magic bajtovima i ekstenziji (moraju da se slože) ili {@code null}. */
+    /**
+     * Fajl po sadržaju i ekstenziji (moraju da se slože) ili {@code null}. Za HTML {@code b} mora biti ceo sadržaj (vidi
+     * {@link #sacuvajFajl(MultipartFile)}); za ostale vrste dovoljno je prvih 12 bajtova.
+     */
     private static Tip tipFajla(byte[] b, String naziv) {
+        if (jeHtmlEkstenzija(naziv)) {
+            return jeHtmlDokument(b) ? new Tip(MIME_HTML, VrstaMedija.FAJL_PREZENTACIJE) : null;
+        }
         String e = ekstenzija(naziv);
         boolean pk = pocinje(b, 0, 0x50, 0x4B, 0x03, 0x04);
         String mime = null;
@@ -382,6 +454,14 @@ public class MedijService {
 
     private static SystemException nijePronadjena() {
         return new SystemException(NIJE_PRONADJENA, HttpStatus.NOT_FOUND);
+    }
+
+    private static byte[] sviBajtovi(MultipartFile fajl) {
+        try {
+            return fajl.getBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static byte[] zaglavlje(MultipartFile fajl) {

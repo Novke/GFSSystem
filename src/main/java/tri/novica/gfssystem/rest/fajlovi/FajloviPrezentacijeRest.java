@@ -62,4 +62,11 @@ public class FajloviPrezentacijeRest {
         FajloviPrezentacijeServis.Sadrzaj s = fajlovi.sadrzaj(id);
         return Preuzimanje.odgovor(s.naziv(), s.fajl());
     }
+
+    /** Nastavnik gleda HTML materijal pre nego što ga studenti vide (nova kartica); ne-HTML je 404. Zaglavlja: {@link Preuzimanje#prikaz}. */
+    @GetMapping("/fajlovi-prezentacije/{id}/prikaz")
+    public ResponseEntity<Resource> prikaz(@PathVariable Long id) {
+        FajloviPrezentacijeServis.Sadrzaj s = fajlovi.sadrzaj(id);
+        return Preuzimanje.prikaz(s.naziv(), s.fajl());
+    }
 }
