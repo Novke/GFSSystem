@@ -43,7 +43,7 @@ public class McpUploadRest {
 
     /**
      * Po {@code namena}: {@code prilog} (podrazumevano) je prilog zadatka banke (PNG, JPEG, PDF) za {@code prilozi}
-     * varijante; {@code fajl} je fajl za studente uz prezentaciju (DOCX, XLSX, PPTX, PDF, ZIP; vrsta
+     * varijante; {@code fajl} je fajl za studente uz prezentaciju (DOCX, XLSX, PPTX, PDF, ZIP, HTML; vrsta
      * {@code FAJL_PREZENTACIJE}), pa ga {@code dodaj_fajl} veže za prezentaciju. Nijedan nije javan. Ista putanja, bez nove
      * MCP putanje; nepoznata namena je 400.
      */

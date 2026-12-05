@@ -39,9 +39,19 @@ public final class FajloviPodaci {
                 null, null, null, null), null).id();
     }
 
+    /** Samostalan HTML materijal (spec HTML materijala) sa skriptom: koraci na klik. */
+    static final byte[] HTML = ("<!doctype html>\n<html lang=\"sr\"><head><meta charset=\"utf-8\"><title>Kako se radi</title></head>"
+            + "<body><h1>Konverzije – korak po korak</h1><button onclick=\"this.nextElementSibling.hidden=false\">Dalje</button>"
+            + "<p hidden>Korak 2</p></body></html>\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
     /** Fajl uz prezentaciju ({@code slajdId} null = uz celu). */
     public Long fajl(Long prezentacijaId, Long slajdId, String naziv) {
-        String medij = medijService.sacuvajFajl(PK, naziv).id();
+        return fajl(prezentacijaId, slajdId, naziv, PK);
+    }
+
+    /** Fajl sa zadatim sadržajem (prepoznavanje kao pri otpremanju: {@code MedijService.sacuvajFajl}). */
+    public Long fajl(Long prezentacijaId, Long slajdId, String naziv, byte[] sadrzaj) {
+        String medij = medijService.sacuvajFajl(sadrzaj, naziv).id();
         mediji.add(medij);
         LocalDateTime sada = LocalDateTime.now();
         jdbc.update("insert into fajlovi_prezentacije (prezentacija_id, slajd_id, medij_id, naziv, rb, kreirano, izmenjeno) "

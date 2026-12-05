@@ -40,6 +40,16 @@ public class NalogFajloviRest {
         return Preuzimanje.odgovor(f.naziv(), medijService.ucitaj(f.medijId()));
     }
 
+    /**
+     * HTML materijal otvoren u nalogu (okvir sa {@code sandbox="allow-scripts"}, spec HTML materijala, odluka 4): isto pravilo
+     * kao preuzimanje; tuđe, nepostojeće i fajl koji nije HTML je 404 {@code Nije pronađeno.}. Zaglavlja su u {@link Preuzimanje#prikaz}.
+     */
+    @GetMapping("fajlovi/{id}/prikaz")
+    public ResponseEntity<Resource> prikaz(@PathVariable Long id) {
+        NalogFajlovi.ZaPreuzimanje f = nalog.zaPreuzimanje(student(), id);
+        return Preuzimanje.prikaz(f.naziv(), medijService.ucitaj(f.medijId()));
+    }
+
     @PostMapping("fajlovi/{id}/mejl")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public MejlFajlaOdgovor posaljiMejlom(@PathVariable Long id) {

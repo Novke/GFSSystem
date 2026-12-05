@@ -26,13 +26,20 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-/** Fajlovi uz prezentaciju: prepoznavanje (bajtovi i ekstenzija moraju da se slože), pomoćne za vrstu i ime. */
+/**
+ * Fajlovi uz prezentaciju: prepoznavanje (bajtovi i ekstenzija moraju da se slože), pomoćne za vrstu i ime. HTML (spec HTML
+ * materijala, odluka 2): ceo sadržaj ispravan UTF-8 (BOM dozvoljen), bez binarnog sadržaja, posle praznina počinje sa
+ * {@code <!doctype html} ili {@code <html}.
+ */
 @ExtendWith(MockitoExtension.class)
 class MedijServiceFajlTest {
 
     static final byte[] PK = {0x50, 0x4B, 0x03, 0x04, 0x14, 0, 6, 0, 8, 0};
     static final byte[] PDF = "%PDF-1.7\n1 0 obj\n<<>>\nendobj\n".getBytes(StandardCharsets.ISO_8859_1);
-    static final String POREKA = "Dozvoljeni fajlovi: DOCX, XLSX, PPTX, PDF i ZIP.";
+    static final String POREKA = "Dozvoljeni fajlovi: DOCX, XLSX, PPTX, PDF, ZIP i HTML.";
+    static final String HTML = "<!DOCTYPE html>\n<html lang=\"sr\"><head><meta charset=\"utf-8\"><title>Kako se radi</title></head>"
+            + "<body><h1>Č ć đ š ž</h1><button onclick=\"this.nextElementSibling.hidden=false\">Dalje</button><p hidden>Korak 2</p>"
+            + "</body></html>\n";
 
     @TempDir Path tmp;
     @Mock MedijRepository medijRepository;
@@ -104,6 +111,125 @@ class MedijServiceFajlTest {
         verify(medijRepository, never()).save(any());
     }
 
+    // ---------------------------------------------------------------- HTML
+
+    static byte[] utf8(String s) {
+        return s.getBytes(StandardCharsets.UTF_8);
+    }
+
+    MedijInfo otpremi(String naziv, byte[] sadrzaj) {
+        return service.sacuvajFajl(new MockMultipartFile("fajl", naziv, "application/octet-stream", sadrzaj));
+    }
+
+    @Test
+    void ispravanHtmlSePrepoznajeSaStalnimMimeom() throws Exception {
+        MedijInfo info = otpremi("Kako se radi.html", utf8(HTML));
+        assertEquals("text/html; charset=utf-8", info.mime());
+        assertEquals("Kako se radi.html", info.naziv());
+        ArgumentCaptor<Medij> red = ArgumentCaptor.forClass(Medij.class);
+        verify(medijRepository).save(red.capture());
+        assertEquals(VrstaMedija.FAJL_PREZENTACIJE, red.getValue().getVrsta());
+        assertEquals(MedijService.MIME_HTML, red.getValue().getMime());
+        assertArrayEquals(utf8(HTML), Files.readAllBytes(tmp.resolve("mediji").resolve(info.id())));   // bajtovi bez izmene
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "skripta.html|<html lang=\"sr\"><body>x</body></html>",
+            "skripta.HTM|<!doctype html><title>x</title>",
+            "a.htm|<!DoCtYpE HtMl>",
+            "a.html|<HTML>",
+            "a.html|<!doctype html PUBLIC \"-//W3C//DTD HTML 4.01//EN\">",
+            "a.html|<html\\n  lang=\"sr\">"})   // \\n postaje novi red u testu
+    void pocetakHtmlaBezObziraNaVelikaSlova(String naziv, String sadrzaj) {
+        assertEquals(MedijService.MIME_HTML, otpremi(naziv, utf8(sadrzaj.replace("\\n", "\n"))).mime());
+    }
+
+    @Test
+    void prazninePreOznakeIDugaZaglavljaSeCitajuCela() {
+        // više od 12 bajtova praznina (zaglavlje ostalih vrsta): HTML se čita ceo
+        assertEquals(MedijService.MIME_HTML, otpremi("a.html", utf8(" \t\r\n".repeat(20) + "\f<!doctype html>\n<p>x</p>")).mime());
+    }
+
+    @Test
+    void bomNaPocetkuJeDozvoljen() {
+        byte[] bom = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+        byte[] sadrzaj = new byte[bom.length + utf8(HTML).length];
+        System.arraycopy(bom, 0, sadrzaj, 0, bom.length);
+        System.arraycopy(utf8(HTML), 0, sadrzaj, bom.length, utf8(HTML).length);
+        MedijInfo info = otpremi("a.html", sadrzaj);
+        assertEquals(MedijService.MIME_HTML, info.mime());
+        assertEquals(sadrzaj.length, info.velicina());
+    }
+
+    @Test
+    void htmlEkstenzijaSaPdfIPkBajtovimaSeOdbija() {
+        assertOdbijen("lazni.html", PDF);
+        assertOdbijen("lazni.htm", PK);
+    }
+
+    @Test
+    void binarniSadrzajSeOdbija() {
+        byte[] binarno = new byte[256];
+        for (int i = 0; i < binarno.length; i++) binarno[i] = (byte) i;
+        assertOdbijen("a.html", binarno);
+        // ispravan početak pa NUL (i drugi kontrolni znakovi) iza: binarno, ne tekst
+        assertOdbijen("a.html", utf8("<!doctype html><p>x</p>\u0000\u0001"));
+        assertOdbijen("a.html", utf8("<html>\u001B[31m</html>"));
+    }
+
+    @Test
+    void neUtf8SeOdbijaIKadJeGreskaDuboko() {
+        // č u Windows-1250 / ISO-8859-2 (0xE8) nije ispravan UTF-8
+        assertOdbijen("a.html", "<!doctype html><p>Vežbe č</p>".getBytes(java.nio.charset.Charset.forName("windows-1250")));
+        byte[] duboko = utf8("<!doctype html><p>" + "x".repeat(50_000) + "?</p>");
+        duboko[duboko.length - 6] = (byte) 0xC3;   // započet dvobajtni znak bez nastavka, iza prvih 12 bajtova
+        assertOdbijen("a.html", duboko);
+        assertOdbijen("a.html", new byte[]{'<', 'h', 't', 'm', 'l', '>', (byte) 0xED, (byte) 0xA0, (byte) 0x80});   // surogat
+    }
+
+    @Test
+    void tekstKojiNePocinjeHtmlomSeOdbija() {
+        assertOdbijen("a.html", utf8("<script>alert(1)</script>"));
+        assertOdbijen("a.html", utf8("<!-- komentar --><!doctype html>"));
+        assertOdbijen("a.html", utf8("x<html>"));
+        assertOdbijen("a.html", utf8("<htmlx>"));
+        assertOdbijen("a.html", utf8("<!doctype htmlx>"));
+        assertOdbijen("a.html", utf8("<html"));
+        assertOdbijen("a.html", utf8("   \n\t"));
+        assertOdbijen("a.html", utf8("<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>"));
+    }
+
+    @Test
+    void htmlSadrzajSaDrugomEkstenzijomSeOdbija() {
+        assertOdbijen("a.pdf", utf8(HTML));
+        assertOdbijen("a.txt", utf8(HTML));
+        assertOdbijen("a.xhtml", utf8(HTML));
+        assertOdbijen("a.svg", utf8(HTML));
+    }
+
+    @Test
+    void htmlIzMcpUploadaSePrepoznajeIsto() {
+        assertEquals(MedijService.MIME_HTML, service.sacuvajFajl(utf8(HTML), "kako-se-radi.html").mime());
+        SystemException ex = assertThrows(SystemException.class, () -> service.sacuvajFajl(PDF, "x.html"));
+        assertEquals(POREKA, ex.getMessage());
+    }
+
+    @Test
+    void prazanHtmlJePrazanFajl() {
+        SystemException ex = assertThrows(SystemException.class, () -> otpremi("a.html", new byte[0]));
+        assertEquals(MedijService.PRAZAN_FAJL, ex.getMessage());
+    }
+
+    @Test
+    void jeHtmlGledaVrstuIMimeIzBaze() {
+        org.springframework.core.io.ByteArrayResource r = new org.springframework.core.io.ByteArrayResource(utf8(HTML));
+        assertTrue(MedijService.jeHtml(new MedijService.Fajl(MedijService.MIME_HTML, 1, r, VrstaMedija.FAJL_PREZENTACIJE)));
+        assertFalse(MedijService.jeHtml(new MedijService.Fajl("application/pdf", 1, r, VrstaMedija.FAJL_PREZENTACIJE)));
+        assertFalse(MedijService.jeHtml(new MedijService.Fajl(MedijService.MIME_HTML, 1, r, VrstaMedija.SLIKA)));
+        assertFalse(MedijService.jeHtml(null));
+    }
+
     @Test
     void vrstaFajlaIzEkstenzije() {
         assertEquals("DOCX", MedijService.vrstaFajla("Vežbe 7.docx"));
@@ -111,6 +237,9 @@ class MedijServiceFajlTest {
         assertEquals("PPTX", MedijService.vrstaFajla("a.b.pptx"));
         assertEquals("PDF", MedijService.vrstaFajla("a.pdf"));
         assertEquals("ZIP", MedijService.vrstaFajla("a.zip"));
+        assertEquals("HTML", MedijService.vrstaFajla("Kako se radi.html"));
+        assertEquals("HTML", MedijService.vrstaFajla("a.HTM"));
+        assertNull(MedijService.vrstaFajla("a.xhtml"));
         assertNull(MedijService.vrstaFajla("a.docm"));
         assertNull(MedijService.vrstaFajla("docx"));
         assertNull(MedijService.vrstaFajla(null));
