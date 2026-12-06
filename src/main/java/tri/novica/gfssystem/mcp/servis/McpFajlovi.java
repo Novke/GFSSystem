@@ -63,8 +63,8 @@ public class McpFajlovi {
     }
 
     /**
-     * Fajl za studente ({@code POST /mcp/prilozi} sa {@code namena=fajl}): DOCX, XLSX, PPTX, PDF ili ZIP po prvim bajtovima i
-     * ekstenziji imena, vrsta {@code FAJL_PREZENTACIJE}. Veličina se troši iz dnevnog budžeta upload-a pre upisa.
+     * Fajl za studente ({@code POST /mcp/prilozi} sa {@code namena=fajl}): DOCX, XLSX, PPTX, PDF, ZIP ili HTML po sadržaju i
+     * ekstenziji imena ({@code MedijService.sacuvajFajl}), vrsta {@code FAJL_PREZENTACIJE}. Veličina se troši iz dnevnog budžeta upload-a pre upisa.
      */
     public McpMedij sacuvajFajl(byte[] sadrzaj, String naziv, String serija) {
         Serija.proveri(serija);

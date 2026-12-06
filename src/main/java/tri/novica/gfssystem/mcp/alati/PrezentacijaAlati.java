@@ -300,8 +300,9 @@ public class PrezentacijaAlati {
     // ---------------------------------------------------------------- fajlovi za studente
 
     @McpTool(name = "fajlovi_prezentacije", description = "Fajlovi za studente uz prezentaciju redom: `id`, `naziv`, `slajdId` "
-            + "(null = uz celu prezentaciju), `velicina`, `tip`. Fajl se studentima pokazuje na času pored slajda uz koji je vezan "
-            + "(ili uz sve slajdove), preko koda sa table.",
+            + "(null = uz celu prezentaciju), `velicina`, `vrsta` (DOCX, XLSX, PPTX, PDF, ZIP ili HTML). Fajl se studentima pokazuje "
+            + "na času pored slajda uz koji je vezan (ili uz sve slajdove), preko koda sa table; HTML student posle časa i otvara "
+            + "u nalogu (čita ga bez preuzimanja).",
             annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true,
                     openWorldHint = false))
     public CallToolResult fajloviPrezentacije(
@@ -313,7 +314,9 @@ public class PrezentacijaAlati {
     }
 
     @McpTool(name = "dodaj_fajl", description = "Veže otpremljen fajl (`POST /mcp/prilozi` sa `namena=fajl`, preko `gfs-mcp-upload`) "
-            + "za prezentaciju, na kraj spiska: DOCX, XLSX, PPTX, PDF ili ZIP, najviše 30 po prezentaciji. `medijId` mora biti vrste "
+            + "za prezentaciju, na kraj spiska: DOCX, XLSX, PPTX, PDF, ZIP ili HTML, najviše 30 po prezentaciji. HTML je jedan "
+            + "samostalan fajl (ugrađen CSS, JS i slike kao `data:`, bez spoljnih fontova, slika i videa) koji student otvara u "
+            + "nalogu u peskovniku: JS radi (koraci na klik), mreža, kolačići i forme ne. `medijId` mora biti vrste "
             + "`FAJL_PREZENTACIJE` i još nevezan, inače 409. `slajdId` (iz iste prezentacije) ograničava fajl na taj slajd, bez njega "
             + "je uz celu prezentaciju. Prezentacija koja se izvodi sme da se menja. Vraća fajl. " + McpAlati.NE_PONAVLJAJ,
             annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = false,

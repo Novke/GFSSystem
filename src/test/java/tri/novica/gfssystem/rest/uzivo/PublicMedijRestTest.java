@@ -52,6 +52,19 @@ class PublicMedijRestTest {
     }
 
     @Test
+    void htmlMaterijalNijeJavanIJe404KaoNepoznatId() throws Exception {
+        // HTML uz prezentaciju se prikazuje samo kroz /public/nalog/fajlovi/{id}/prikaz (pravilo naloga + CSP peskovnik),
+        // nikad inline kroz /public/mediji: tu bi skripta radila u poreklu aplikacije
+        byte[] html = "<!doctype html><script>alert(document.cookie)</script>".getBytes(StandardCharsets.UTF_8);
+        when(service.ucitaj(ID)).thenReturn(new MedijService.Fajl(MedijService.MIME_HTML, html.length,
+                new ByteArrayResource(html), VrstaMedija.FAJL_PREZENTACIJE));
+        mvc.perform(get("/public/mediji/" + ID))
+           .andExpect(status().isNotFound())
+           .andExpect(jsonPath("$.reason").value("Slika nije pronađena."))
+           .andExpect(content().contentTypeCompatibleWith("application/json"));
+    }
+
+    @Test
     void slikaPrilogaNijeJavnaIJe404KaoNepoznatId() throws Exception {
         // PNG/JPEG prilog zadatka može biti deo rešenja: kao i PDF, nikad se ne servira javno
         when(service.ucitaj(ID)).thenReturn(new MedijService.Fajl("image/png", PNG.length, new ByteArrayResource(PNG), VrstaMedija.PRILOG_SLIKA));
