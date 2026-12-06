@@ -1228,11 +1228,33 @@ Files for students (DOCX, XLSX, PPTX, PDF, ZIP, HTML; medium kind `FAJL_PREZENTA
 
 ### Nalog i mejl
 - **Nalog (STUDENT, `rest/fajlovi/NalogFajloviRest`, servis `NalogFajlovi`):** `GET /public/nalog/predmeti/{id}/fajlovi` -> `List<FajloviPrezentacije>` (prezentacije koje nalog otvara i imaju fajl, od najnovije održane; predmet koji student ne sluša je 404 `Nije pronađeno.`),
-  `GET /public/nalog/fajlovi/{id}` -> preuzimanje kroz `Preuzimanje` (zaglavlja iz spec-a 5.1), `POST /public/nalog/fajlovi/{id}/mejl` -> 202 `{"poslatoNa":"a***@gmail.com"}`. Pravilo naloga: završeno izvođenje prezentacije sa nekom od studentovih grupa za predmet; tada su **svi** fajlovi prezentacije vidljivi, i oni uz slajd koji nikad nije prikazan (pravilo slajdova u `pregled` se ne menja). Strano, nepostojeće ili izvođenje u toku je isti 404.
+  `GET /public/nalog/fajlovi/{id}` -> preuzimanje kroz `Preuzimanje` (zaglavlja iz spec-a 5.1), `POST /public/nalog/fajlovi/{id}/mejl` -> 202 `{"poslatoNa":"a***@gmail.com"}`. Pravilo naloga: (a) završeno izvođenje prezentacije sa nekom od studentovih grupa za predmet **ili** (b) prezentacija je priprema za ispit (vidi "Priprema za ispit" ispod); tada su **svi** fajlovi prezentacije vidljivi, i oni uz slajd koji nikad nije prikazan (pravilo slajdova u `pregled` se ne menja). Strano, nepostojeće ili izvođenje u toku (bez oznake ispita) je isti 404.
 - `PregledPrezentacije.fajlovi` (poslednje polje, `List<FajlKratko>`): `PristupFajlovima.zaNalogPrezentacije`, prazno kad pravilo naloga ne važi.
 - **Mejl (`MejlFajlova`):** dozvoljen kad važi pravilo naloga **ili** je fajl na važećem kodu (`naVazecemKodu`, uživo na času), inače 404. Redom: 404, 409 `U GFS-u nemaš upisan mejl. Javi se nastavniku.`, 503 `Slanje mejla trenutno ne radi.` (nema SMTP-a), 429 `Već si poslao dosta fajlova. Pokušaj ponovo za sat.` (10 na sat ili 20 dnevno po studentu, `VrstaPokusaja.MEJL_FAJLA`, ključ `s<id>`), 429 `Danas je poslato previše fajlova mejlom. Preuzmi fajl na računaru.` (150 dnevno ukupno, ključ `*`). Dva pokušaja (student i ukupno) se upisuju u istoj kratkoj transakciji pre slanja (neuspeh slanja ne vraća kvotu); greške 409/503 ništa ne troše. Posle commit-a zadatak ide na `mejlStudentimaIzvrsilac` (ne `mejlIzvrsilac`); pun red je 503. **Bajtovi se čitaju tek u izvršiocu** (`MedijService.bajtovi`), da red od 500 poruka ne drži do 5 GB u memoriji; obrisan fajl je samo zapis u logu. Mejl ide samo na `studenti.email` tog studenta; ništa što je student ukucao ne ulazi u tekst.
 - **Mejl sa prilogom:** `MejlPoruka(za, naslov, telo, html, prilozi)` (`MejlPoruka.Prilog(naziv, mime, sadrzaj)`; stari konstruktori ostaju, `toString` ne ispisuje adresu, telo ni priloge). `SmtpMejlServis` sa prilozima pravi `multipart/mixed` (telo = tekst ili `multipart/alternative`, pa prilozi sa `Content-Disposition: attachment` i imenom po RFC 2231); bez priloga je poruka nepromenjena. Tekst: `MejlPoruke.fajl` (naslov konstantan "Fajl sa časa", u telu ime fajla, predmet i prezentacija).
 - Testovi: `NalogFajloviIT` (MockMvc, `LazniMejlServis`, `PomerljivSatConfig`), `SmtpMejlServisTest` (MIME), `PristupMatricaTest`.
+
+### Priprema za ispit (V31, pravilo b)
+Spec: deploy repo `docs/superpowers/specs/2026-12-07-materijali-ispiti-design.md` (odeljci 3-6; front: Materijali -> Časovi · Ispiti · Vežbanje).
+- **Model:** nullable `prezentacije.ispit` varchar(80) (naziv ispita, npr. "1. kolokvijum"; `null` = prezentacija sa časa) i `prezentacije.ispit_datum` date (samo uz `ispit`).
+  `PrezentacijaInfo`/`PrezentacijaDetails` nose `ispit`, `ispitDatum` (poslednja polja). Kopija (`dupliraj`) oznaku **ne** nosi.
+- **Nastavnik:** ADMIN `PATCH /prezentacije/{id}/ispit`, telo `IspitCmd {"ispit": "..." | null, "datum": "YYYY-MM-DD" | null}`: oba ključa obavezna; višak ključa, `ispit` koji nije
+  string (`TekstDeserializer`) i `datum` koji nije string `YYYY-MM-DD` (`DatumDeserializer`, strogo ISO, bez broja dana i niza) su 400 `Neispravan format podataka.`. Provera u
+  `utility/Ispit.proveri`: trim, 1-80 znakova (code point-a) inače 400 `Naziv ispita mora imati od 1 do 80 znakova.`; `ispit: null` uklanja oznaku, a datum tada mora biti `null`
+  (400 `Datum ispita ide samo uz naziv ispita.`); datum van 2000-2100 je 400 `Datum ispita mora biti između 2000. i 2100. godine.`. `PrezentacijaService.postaviIspit` kao
+  `postaviVezbu`: zaključava samo red prezentacije, radi i dok se izvodi, ne menja `izmenjeno`, vraća `PrezentacijaInfo`.
+- **Pravilo b (`PristupFajlovima`, jedino mesto):** student sme sve fajlove prezentacije P predmeta X kad sluša X (grupe za X neprazne) i (a) postoji završeno izvođenje P sa
+  nekom njegovom grupom ili (b) P ima `ispit`. Važi za spisak, preuzimanje, prikaz HTML-a i mejl sebi (sve kroz `smeNalog`/`zaNalog`); kod sa table (`/f/<kod>`), mejl uživo i
+  slajdovi se **ne** menjaju (`IstorijaStudenta.prezentacije`/`pregled` i dalje samo po `prikazani_slajdovi`, neodržana priprema je 404 na pregledu). Skidanje oznake odmah vraća pravilo a.
+- **Student API (bez novih putanja):** `FajloviPrezentacije` i `PrezentacijaStudenta` nose `vezba`, `ispit`, `ispitDatum` (poslednja polja); u `FajloviPrezentacije` je `odrzana`
+  `null` za pripremu koja grupama studenta još nije održana. Redosled spiska (`FajlPrezentacijeRepository.NALOG_REDOSLED`, zajednički za `zaNalog` i `otvorene`): održane od najnovije
+  (pa id opadajuće, kao pre V31), zatim neodržane pripreme po `ispit_datum` (bez datuma na kraju), pa id rastuće. `PristupFajlovima.otvoreneZaNalog` (ranije `odrzaneZaNalog`).
+- **MCP:** `izmeni_prezentaciju` prima `ispit` i `ispitDatum` (merge patch po poljima: izostavljeno ostaje, `ispit: null` skida i datum, `ispitDatum: null` briše samo datum; datum
+  se čita kroz `McpPatch.datum`, neispravan je 400 `Neispravan parametar: ispitDatum (datum, npr. 2026-12-09).`); kao ostale Klodove izmene prezentacije 409 dok se izvodi i bez
+  istorije (nema je ni za naziv/opis). `prezentacije` (lista `PrezentacijaInfo`) i `prezentacija` (`McpPrezentacijaPregled`, samo kad postoji) ih prikazuju; `vodic` `pitanja` jedna rečenica.
+- **Tests:** `IspitTest`, `PrezentacijaRestTest` (strogo telo), `PrezentacijaRedosledDbTest` (V31 idempotentno, `postaviIspit`), `PristupFajlovimaIT` i `NalogFajloviIT` (pravilo b:
+  sopstvena i dodatna grupa vide odmah, student koji predmet ne sluša i student drugog predmeta ne, skidanje oznake, redosled, preuzimanje/prikaz/mejl, slajdovi ostaju zatvoreni),
+  `PrezentacijaAlatiDbTest` (MCP), `PristupMatricaTest` snimak.
 
 ### HTML materijali (prikaz u pregledaču)
 Spec: deploy repo `docs/superpowers/specs/2026-12-05-html-materijali-design.md`. **No migration:** HTML is one more kind of `FAJL_PREZENTACIJE`, the kind is still derived from the extension and the bytes.
@@ -1401,7 +1423,11 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   `pitanje_runde.ne_racuna_se bit(1) NOT NULL DEFAULT b'0'`; additive, an older image counts every round again; see "Rang tačnosti").
   `V30` = partial credit (`V30__delimicno_tacno.sql`, branch `feature/delimicno-tacno`, PR #55: nullable `odgovori.udeo` and
   `preocene_odgovora.staro_udeo`, both DOUBLE; backfill, see "Partial credit (udeo)"; additive, an older image ignores the columns).
-  **Next free version: `V31`.**
+  `V31` = exam preparation (`V31__ispit_prezentacije.sql`, branch `feature/materijali-ispiti`; provisional: the open GFSSystem #61, online
+  testovi, claims V31 on its branch too, so whichever merges second renumbers): nullable `prezentacije.ispit` varchar(80) and
+  `prezentacije.ispit_datum` date; idempotent and additive (an older image ignores the columns, the unheld preparation's files then simply
+  disappear from the account; rollback needs no DB work). See "Priprema za ispit".
+  **Next free version: `V32`.**
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose
