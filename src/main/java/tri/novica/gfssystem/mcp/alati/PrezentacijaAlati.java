@@ -60,7 +60,8 @@ public class PrezentacijaAlati {
     // ---------------------------------------------------------------- čitanje
 
     @McpTool(name = "prezentacije", description = "Prezentacije predmeta, najnovije izmenjene prve: id, naziv, opis, broj "
-            + "slajdova i pitanja, vreme izmene, podešavanja, broj izvođenja, tema i `aktivnoIzvodjenjeId` (nije null dok se "
+            + "slajdova i pitanja, vreme izmene, podešavanja, broj izvođenja, tema, `vezba`, `ispit` i `ispitDatum` (priprema "
+            + "za ispit; null = prezentacija sa časa) i `aktivnoIzvodjenjeId` (nije null dok se "
             + "prezentacija upravo izvodi: tada je ne menjaš). Sadržaj daje `prezentacija`.",
             annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true,
                     openWorldHint = false))
@@ -72,7 +73,8 @@ public class PrezentacijaAlati {
     }
 
     @McpTool(name = "prezentacija", description = "Sažet pregled prezentacije po stranama (`strana`, `brojStrana`; strana ima "
-            + "najviše 30 slajdova, a obična vežba staje u jednu): naziv, opis, tema, `aktivnoIzvodjenjeId` dok se izvodi, "
+            + "najviše 30 slajdova, a obična vežba staje u jednu): naziv, opis, tema, `ispit` i `ispitDatum` kad je priprema "
+            + "za ispit, `aktivnoIzvodjenjeId` dok se izvodi, "
             + "`brojSlajdova`, `link` i po slajdu id, rb, tip, beleške (prvih 200 znakova), prelaz i `brojKoraka` (klikova do "
             + "kraja slajda). INFO: naslov i Markdown sadržaj (do 1 000 znakova); PITANJE: tip, tekst i opcije sa tačnim; "
             + "PLATNO: slojevi redom od najnižeg, sa id, tipom, nazivom, `okvir` `[x, y, sirina, visina]` na platnu 960 x 540, "
@@ -162,7 +164,10 @@ public class PrezentacijaAlati {
     // ---------------------------------------------------------------- izmene postojećeg
 
     @McpTool(name = "izmeni_prezentaciju", description = "Delimična izmena prezentacije (i Novicine): `naziv`, `opis`, `tema` "
-            + "(`NACRT`, `BELA`, `PAPIR`, `TAMNA`, `PONOC`, `FAKULTET`) i `vezba` (0-99); izostavljeno ostaje, `null` briše `opis` i `vezba`. "
+            + "(`NACRT`, `BELA`, `PAPIR`, `TAMNA`, `PONOC`, `FAKULTET`), `vezba` (0-99), `ispit` (naziv ispita za koji je "
+            + "prezentacija priprema, 1-80 znakova, npr. `1. kolokvijum`) i `ispitDatum` (`YYYY-MM-DD`, samo uz `ispit`); "
+            + "izostavljeno ostaje, `null` briše `opis`, `vezba`, `ispitDatum`, a `ispit: null` skida oznaku zajedno sa datumom. "
+            + "Fajlovi pripreme za ispit se odmah vide svim studentima predmeta, slajdovi tek posle izvođenja sa grupom. "
             + "Podešavanja izvođenja menja Novica. Prezentacija koja se upravo izvodi se ne menja. Vraća `{prezentacija, link}`.",
             annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = true, idempotentHint = true,
                     openWorldHint = false))
@@ -173,13 +178,18 @@ public class PrezentacijaAlati {
             @McpToolParam(description = "Nov naziv, najviše 200 znakova.", required = false) String naziv,
             @McpToolParam(description = "Nov opis, najviše 1 000 znakova; `null` briše.", required = false) String opis,
             @McpToolParam(description = "Nova tema izgleda.", required = false) Tema tema,
-            @McpToolParam(description = "Redni broj vežbe 0-99; `null` briše.", required = false) Integer vezba) {
+            @McpToolParam(description = "Redni broj vežbe 0-99; `null` briše.", required = false) Integer vezba,
+            @McpToolParam(description = "Naziv ispita za koji je prezentacija priprema, 1-80 znakova; `null` skida oznaku "
+                    + "(i datum).", required = false) String ispit,
+            @McpToolParam(description = "Datum ispita `YYYY-MM-DD`, samo uz `ispit`; `null` briše datum.", required = false)
+            String ispitDatum) {
         return McpGreske.izvrsi("izmeni_prezentaciju", serija, poziv -> {
             poziv.id("prezentacija", prezentacijaId);
             McpPatch patch = McpPatch.iz(zahtev);
             PrezentacijaInfo p = prezentacije.izmeniPrezentaciju(prezentacijaId, new PrezentacijaPatch(
                     patch.promena("naziv", String.class, false), patch.promena("opis", String.class, true),
-                    patch.promena("tema", Tema.class, false), patch.promena("vezba", Integer.class, true)), serija);
+                    patch.promena("tema", Tema.class, false), patch.promena("vezba", Integer.class, true),
+                    patch.promena("ispit", String.class, true), patch.datum("ispitDatum")), serija);
             return odgovor.json(new PrezentacijaSaLinkom(p, linkovi.prezentacija(p.id())));
         });
     }

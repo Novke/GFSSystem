@@ -141,7 +141,7 @@ public class McpPrezentacije {
         return PrezentacijaPregled.sazetak(prezentacijaService.dodajSlajdIzSerije(id, cmd, posle, serija));
     }
 
-    /** Klodova izmena naziva, opisa, teme i broja vežbe. */
+    /** Klodova izmena naziva, opisa, teme, broja vežbe i oznake ispita (priprema za ispit). */
     public PrezentacijaInfo izmeniPrezentaciju(Long id, PrezentacijaPatch patch, String serija) {
         return prezentacijaService.izmeniIzSerije(obavezan(id, "prezentacijaId"), patch, serija);
     }
@@ -217,7 +217,7 @@ public class McpPrezentacije {
         return new PrezentacijaInfo(d.id(), d.naziv(), d.opis(), d.predmet(), d.brojSlajdova(), d.brojPitanja(),
                 d.izmenjeno(), d.takmicenje(), d.telefonPrikaz(), d.detaljiDozvoljeni(), d.brojIzvodjenja(),
                 d.aktivnoIzvodjenjeId(), d.tema(), d.vezba(), d.vrsta(), d.brojZadataka(), d.kreirano(),
-                d.poslednjePustanje(), d.brojFajlova());
+                d.poslednjePustanje(), d.brojFajlova(), d.ispit(), d.ispitDatum());
     }
 
     /** Id iz argumenta alata; bez njega 400 {@code Neispravan parametar: <ime>.} (kao REST za pogrešan parametar). */
