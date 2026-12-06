@@ -31,6 +31,7 @@ import tri.novica.gfssystem.dto.uzivo.SlajdDetails;
 import tri.novica.gfssystem.dto.uzivo.platno.Platno;
 
 import java.sql.Timestamp;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -134,14 +135,17 @@ public class IstorijaStudenta {
 
     // ---------------------------------------------------------------- prezentacije
 
-    /** Prezentacije predmeta sa bar jednim slajdom vidljivim studentu, od najnovije održane. */
+    /**
+     * Prezentacije predmeta sa bar jednim slajdom vidljivim studentu, od najnovije održane. Oznaka {@code ispit} ovde ništa
+     * ne otvara (slajdovi "ni ranije"); samo se prenosi, da front održanu pripremu stavi pod Ispite.
+     */
     public List<PrezentacijaStudenta> prezentacije(long studentId, Long predmetId) {
         Kontekst k = kontekstStudenta.zaPredmet(studentId, predmetId);
         Set<Long> grupe = k.grupe(predmetId);
         if (grupe.isEmpty()) return List.of();
         MapSqlParameterSource p = new MapSqlParameterSource("g", grupe).addValue("p", predmetId);
         return jdbc.query("""
-                SELECT pz.id, pz.naziv, COUNT(DISTINCT ps.slajd_id) AS slajdova,
+                SELECT pz.id, pz.naziv, pz.vezba, pz.ispit, pz.ispit_datum, COUNT(DISTINCT ps.slajd_id) AS slajdova,
                        (SELECT MIN(i2.pocetak) FROM izvodjenja i2
                         WHERE i2.prezentacija_id = pz.id AND i2.grupa_id IN (:g) AND i2.status = 'ZAVRSENO') AS odrzana
                 FROM prikazani_slajdovi ps
@@ -149,9 +153,10 @@ public class IstorijaStudenta {
                 JOIN slajdovi s ON s.id = ps.slajd_id
                 JOIN prezentacije pz ON pz.id = s.prezentacija_id
                 WHERE ps.grupa_id IN (:g) AND pz.predmet_id = :p AND i.status = 'ZAVRSENO'
-                GROUP BY pz.id, pz.naziv
+                GROUP BY pz.id, pz.naziv, pz.vezba, pz.ispit, pz.ispit_datum
                 ORDER BY odrzana DESC, pz.id DESC""", p, (rs, i) -> new PrezentacijaStudenta(rs.getLong("id"),
-                rs.getString("naziv"), vreme(rs.getTimestamp("odrzana")), rs.getInt("slajdova")));
+                rs.getString("naziv"), vreme(rs.getTimestamp("odrzana")), rs.getInt("slajdova"),
+                rs.getObject("vezba", Integer.class), rs.getString("ispit"), rs.getObject("ispit_datum", LocalDate.class)));
     }
 
     /**

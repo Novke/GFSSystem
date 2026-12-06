@@ -21,9 +21,11 @@ import java.util.*;
  * <li><b>Čas (kod):</b> fajlovi koda su fajlovi prezentacija izvođenih na predavanju koda (odnosno tog jednog izvođenja)
  * koji su bez slajda ili im je slajd prikazan nekom od tih izvođenja ({@code slajdovi_izvodjenja}). Redosled: prezentacija po
  * prvom početku izvođenja, pa {@code rb}, pa id. Važenje samog koda proverava {@link KodoviFajlova#vazeci}.</li>
- * <li><b>Nalog:</b> student sme sve fajlove prezentacije P (predmet X) kad postoji završeno izvođenje P sa grupom iz
- * {@link Kontekst#grupe(Long)} (sopstvena + dodatne po predmetu, kao portal) i X je među {@code predmeti(k)}.
- * Strano ili nepostojeće se ovde vidi kao "ne sme" / prazan spisak; 404 baca pozivalac.</li>
+ * <li><b>Nalog:</b> student sme sve fajlove prezentacije P (predmet X) kad je X među {@code predmeti(k)} (grupe za X iz
+ * {@link Kontekst#grupe(Long)}, sopstvena + dodatne po predmetu, kao portal, nisu prazne) i (a) postoji završeno izvođenje
+ * P sa nekom od tih grupa ili (b) P ima oznaku {@code ispit} (priprema za ispit, spec materijala odeljak 5: fajlovi se
+ * vide odmah, i pre izvođenja; skidanje oznake odmah vraća pravilo a). Slajdovi se ovim ne otvaraju ("ni ranije" važi i
+ * za pripremu). Strano ili nepostojeće se ovde vidi kao "ne sme" / prazan spisak; 404 baca pozivalac.</li>
  * <li><b>Mejl:</b> pravilo naloga ili {@link #naVazecemKoduZaStudenta}: fajl je na spisku važećeg koda predavanja (odnosno
  * izvođenja) čija je grupa među grupama studenta za predmet; student druge grupe ne dobija fajl tuđeg časa mejlom.</li>
  * </ul>
@@ -76,7 +78,10 @@ public class PristupFajlovima {
         return nalogOtvaraPrezentaciju(studentId, f.getPrezentacija().getId());
     }
 
-    /** Fajlovi svih prezentacija predmeta koje nalog otvara, od najnovije održane; prazno kad student ne sluša predmet. */
+    /**
+     * Fajlovi svih prezentacija predmeta koje nalog otvara (pravila a i b), redom
+     * {@link FajlPrezentacijeRepository#NALOG_REDOSLED}; prazno kad student ne sluša predmet.
+     */
     public List<FajlPrezentacije> zaNalog(long studentId, Long predmetId) {
         Set<Long> grupe = grupeZaPredmet(studentId, predmetId);
         return grupe.isEmpty() ? List.of() : inicijalizuj(fajlovi.zaNalog(predmetId, grupe));
@@ -90,12 +95,15 @@ public class PristupFajlovima {
         return inicijalizuj(fajlovi.findAllByPrezentacijaIdOrderByRbAscIdAsc(prezentacijaId));
     }
 
-    /** Prezentacije predmeta sa fajlom koje nalog otvara: id -> kad je održana, od najnovije (pomoć za {@code FajloviPrezentacije}). */
-    public LinkedHashMap<Long, LocalDateTime> odrzaneZaNalog(long studentId, Long predmetId) {
+    /**
+     * Prezentacije predmeta sa fajlom koje nalog otvara: id -> kad je održana grupama studenta ({@code null} za neodržanu
+     * pripremu za ispit), redom kao {@link #zaNalog} (pomoć za {@code FajloviPrezentacije}).
+     */
+    public LinkedHashMap<Long, LocalDateTime> otvoreneZaNalog(long studentId, Long predmetId) {
         LinkedHashMap<Long, LocalDateTime> rez = new LinkedHashMap<>();
         Set<Long> grupe = grupeZaPredmet(studentId, predmetId);
         if (!grupe.isEmpty()) {
-            for (FajlPrezentacijeRepository.Odrzana o : fajlovi.odrzane(predmetId, grupe)) {
+            for (FajlPrezentacijeRepository.Otvorena o : fajlovi.otvorene(predmetId, grupe)) {
                 rez.put(o.getPrezentacijaId(), o.getOdrzana());
             }
         }
@@ -107,7 +115,8 @@ public class PristupFajlovima {
         Optional<Prezentacija> p = prezentacijaRepository.findById(prezentacijaId);
         if (p.isEmpty()) return false;
         Set<Long> grupe = grupeZaPredmet(studentId, p.get().getPredmet().getId());
-        return !grupe.isEmpty() && fajlovi.zavrsenaZaGrupe(prezentacijaId, grupe) > 0;
+        if (grupe.isEmpty()) return false;
+        return p.get().getIspit() != null || fajlovi.zavrsenaZaGrupe(prezentacijaId, grupe) > 0;
     }
 
     /** Grupe studenta za predmet, prazno kad student predmet ne sluša (kao {@code KontekstStudenta.zaPredmet}, bez 404). */

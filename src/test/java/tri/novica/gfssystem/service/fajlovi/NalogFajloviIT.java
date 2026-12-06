@@ -395,4 +395,89 @@ class NalogFajloviIT {
         for (int i = 0; i < n; i++) redovi.add(new Object[]{"MEJL_FAJLA", kljuc, vreme});
         jdbc.batchUpdate("insert into pokusaji (vrsta, kljuc, vreme) values (?, ?, ?)", redovi);
     }
+
+    // ---------------------------------------------------------------- priprema za ispit (pravilo b, spec materijala 5 i 6)
+
+    @Test
+    void pripremaZaIspitJeUSpiskuPreIzvodjenjaSaPoljimaIRedom() throws Exception {
+        prezentacijaService.postaviVezbu(prez2, 3);
+        prezentacijaService.postaviIspit(prez2, "1. kolokvijum", LocalDate.of(2026, 12, 9));
+        mvc.perform(get("/public/nalog/predmeti/{id}/fajlovi", d.predmetId).cookie(kolacic(ana)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].prezentacijaId").value(prez2))
+                .andExpect(jsonPath("$[0].odrzana").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$[0].vezba").value(3))
+                .andExpect(jsonPath("$[0].ispit").value("1. kolokvijum"))
+                .andExpect(jsonPath("$[0].ispitDatum").value("2026-12-09"))
+                .andExpect(jsonPath("$[0].fajlovi.length()").value(2));
+        // održana prezentacija ide pre neodržane pripreme; obična nema oznaku
+        odrzi(prez);
+        mvc.perform(get("/public/nalog/predmeti/{id}/fajlovi", d.predmetId).cookie(kolacic(ana)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].prezentacijaId").value(prez))
+                .andExpect(jsonPath("$[0].odrzana").isNotEmpty())
+                .andExpect(jsonPath("$[0].ispit").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$[1].prezentacijaId").value(prez2));
+        // dodatna grupa po predmetu vidi pripremu; student koji predmet ne sluša i dalje 404
+        mvc.perform(get("/public/nalog/predmeti/{id}/fajlovi", d.predmetId).cookie(kolacic(ponavlja)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get("/public/nalog/predmeti/{id}/fajlovi", d.predmetId).cookie(kolacic(bora)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void pripremaZaIspitPreuzimanjePrikazIMejlPaSkidanjeOznake() throws Exception {
+        prezentacijaService.postaviIspit(prez2, "1. kolokvijum", null);
+        Cookie a = kolacic(ana);
+        mvc.perform(get("/public/nalog/fajlovi/{id}", fDrugo).cookie(a)).andExpect(status().isOk());
+        mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", fHtmlDrugo).cookie(a))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Security-Policy", CSP_PRIKAZA));
+        mejlPost(a, fDrugo).andExpect(status().isAccepted());
+        assertEquals("drugo.docx", mejl.cekaj(1).get(0).prilozi().get(0).naziv());
+        // student koji predmet ne sluša: ništa
+        Cookie b = kolacic(bora);
+        mvc.perform(get("/public/nalog/fajlovi/{id}", fDrugo).cookie(b)).andExpect(status().isNotFound());
+        mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", fHtmlDrugo).cookie(b)).andExpect(status().isNotFound());
+        mejlPost(b, fDrugo).andExpect(status().isNotFound());
+
+        // skidanje oznake odmah vraća pravilo a
+        prezentacijaService.postaviIspit(prez2, null, null);
+        mvc.perform(get("/public/nalog/fajlovi/{id}", fDrugo).cookie(a)).andExpect(status().isNotFound());
+        mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", fHtmlDrugo).cookie(a)).andExpect(status().isNotFound());
+        mejlPost(a, fDrugo).andExpect(status().isNotFound());
+        mvc.perform(get("/public/nalog/predmeti/{id}/fajlovi", d.predmetId).cookie(a))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        Thread.sleep(200);
+        assertEquals(1, mejl.poslate().size());
+    }
+
+    @Test
+    void pripremaZaIspitNeOtvaraSlajdove() throws Exception {
+        prezentacijaService.postaviIspit(prez, "1. kolokvijum", LocalDate.of(2026, 12, 9));
+        Cookie a = kolacic(ana);
+        mvc.perform(get("/public/nalog/predmeti/{id}/prezentacije", d.predmetId).cookie(a))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/public/nalog/prezentacije/{id}", prez).cookie(a))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.reason").value("Nije pronađeno."));
+
+        // posle izvođenja sa grupom: slajd prikazan grupi se vidi, a red nosi vežbu i oznaku (front je stavlja pod Ispite)
+        prezentacijaService.postaviVezbu(prez, 7);
+        Long iz = pokreni(prez, l1);
+        jdbc.update("insert into prikazani_slajdovi (izvodjenje_id, slajd_id, grupa_id, prvi_put) values (?, ?, ?, ?)",
+                iz, slajd1, g1, LocalDateTime.now());
+        p.zavrsiIzvodjenje(iz);
+        mvc.perform(get("/public/nalog/predmeti/{id}/prezentacije", d.predmetId).cookie(a))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(prez))
+                .andExpect(jsonPath("$[0].slajdova").value(1))
+                .andExpect(jsonPath("$[0].vezba").value(7))
+                .andExpect(jsonPath("$[0].ispit").value("1. kolokvijum"))
+                .andExpect(jsonPath("$[0].ispitDatum").value("2026-12-09"));
+        mvc.perform(get("/public/nalog/prezentacije/{id}", prez).cookie(a))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.slajdovi.length()").value(1));
+    }
 }
