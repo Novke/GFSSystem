@@ -3,6 +3,7 @@ package tri.novica.gfssystem.dto.uzivo;
 import tri.novica.gfssystem.entity.uzivo.TelefonPrikaz;
 import tri.novica.gfssystem.entity.uzivo.Tema;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -12,5 +13,6 @@ public record PrezentacijaDetails(Long id, String naziv, String opis, PredmetKra
                                   TelefonPrikaz telefonPrikaz, boolean detaljiDozvoljeni, long brojIzvodjenja,
                                   Long aktivnoIzvodjenjeId, Tema tema, List<SlajdDetails> slajdovi, Integer vezba,
                                   VrstaPrezentacije vrsta, long brojZadataka, LocalDateTime kreirano,
-                                  LocalDateTime poslednjePustanje, long brojFajlova) {
+                                  LocalDateTime poslednjePustanje, long brojFajlova, String ispit,
+                                  LocalDate ispitDatum) {
 }

@@ -14,6 +14,7 @@ import tri.novica.gfssystem.dto.uzivo.OpcijaDetails;
 import tri.novica.gfssystem.dto.uzivo.PitanjeDetails;
 import tri.novica.gfssystem.dto.banka.Polje;
 import tri.novica.gfssystem.dto.portal.*;
+import tri.novica.gfssystem.entity.uzivo.Odgovor;
 import tri.novica.gfssystem.entity.uzivo.Slajd;
 import tri.novica.gfssystem.entity.uzivo.TipPitanja;
 import tri.novica.gfssystem.entity.uzivo.TipSlajda;
@@ -30,6 +31,7 @@ import tri.novica.gfssystem.dto.uzivo.SlajdDetails;
 import tri.novica.gfssystem.dto.uzivo.platno.Platno;
 
 import java.sql.Timestamp;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -133,14 +135,17 @@ public class IstorijaStudenta {
 
     // ---------------------------------------------------------------- prezentacije
 
-    /** Prezentacije predmeta sa bar jednim slajdom vidljivim studentu, od najnovije održane. */
+    /**
+     * Prezentacije predmeta sa bar jednim slajdom vidljivim studentu, od najnovije održane. Oznaka {@code ispit} ovde ništa
+     * ne otvara (slajdovi "ni ranije"); samo se prenosi, da front održanu pripremu stavi pod Ispite.
+     */
     public List<PrezentacijaStudenta> prezentacije(long studentId, Long predmetId) {
         Kontekst k = kontekstStudenta.zaPredmet(studentId, predmetId);
         Set<Long> grupe = k.grupe(predmetId);
         if (grupe.isEmpty()) return List.of();
         MapSqlParameterSource p = new MapSqlParameterSource("g", grupe).addValue("p", predmetId);
         return jdbc.query("""
-                SELECT pz.id, pz.naziv, COUNT(DISTINCT ps.slajd_id) AS slajdova,
+                SELECT pz.id, pz.naziv, pz.vezba, pz.ispit, pz.ispit_datum, COUNT(DISTINCT ps.slajd_id) AS slajdova,
                        (SELECT MIN(i2.pocetak) FROM izvodjenja i2
                         WHERE i2.prezentacija_id = pz.id AND i2.grupa_id IN (:g) AND i2.status = 'ZAVRSENO') AS odrzana
                 FROM prikazani_slajdovi ps
@@ -148,9 +153,10 @@ public class IstorijaStudenta {
                 JOIN slajdovi s ON s.id = ps.slajd_id
                 JOIN prezentacije pz ON pz.id = s.prezentacija_id
                 WHERE ps.grupa_id IN (:g) AND pz.predmet_id = :p AND i.status = 'ZAVRSENO'
-                GROUP BY pz.id, pz.naziv
+                GROUP BY pz.id, pz.naziv, pz.vezba, pz.ispit, pz.ispit_datum
                 ORDER BY odrzana DESC, pz.id DESC""", p, (rs, i) -> new PrezentacijaStudenta(rs.getLong("id"),
-                rs.getString("naziv"), vreme(rs.getTimestamp("odrzana")), rs.getInt("slajdova")));
+                rs.getString("naziv"), vreme(rs.getTimestamp("odrzana")), rs.getInt("slajdova"),
+                rs.getObject("vezba", Integer.class), rs.getString("ispit"), rs.getObject("ispit_datum", LocalDate.class)));
     }
 
     /**
@@ -264,7 +270,7 @@ public class IstorijaStudenta {
     private Map<Long, OdgovorPregleda> mojiOdgovori(long studentId, Long prezentacijaId, List<Long> slajdIds) {
         if (slajdIds.isEmpty()) return Map.of();
         List<Map<String, Object>> redovi = jdbc.queryForList("""
-                SELECT r.id AS runda_id, r.slajd_id, r.snimak, o.opcije, o.broj, o.tekst, o.skala, o.tacno
+                SELECT r.id AS runda_id, r.slajd_id, r.snimak, o.opcije, o.broj, o.tekst, o.skala, o.tacno, o.udeo
                 FROM odgovori o
                 JOIN ucesnici u ON u.id = o.ucesnik_id
                 JOIN pitanje_runde r ON r.id = o.runda_id
@@ -280,9 +286,24 @@ public class IstorijaStudenta {
             String tekst = tekstOdgovora(ps, r);
             if (tekst == null || tekst.isBlank()) continue;
             Boolean tacno = ps.tip() == TipPitanja.ANKETA ? null : bool(r.get("tacno"));
-            rez.put(slajdId, new OdgovorPregleda(tekst, tacno));
+            rez.put(slajdId, new OdgovorPregleda(tekst, tacno, Ocenjivac.zaokruzi(udeo(ps, r))));
         }
         return rez;
+    }
+
+    /**
+     * Udeo sopstvenog odgovora po istom pravilu kao na času ({@link RezultatBuilder#udeoIli}: sačuvan udeo, pa ocena, pa
+     * snimak); {@code null} kad pitanje nema tačan odgovor.
+     */
+    private static Double udeo(PitanjeSnimak ps, Map<String, Object> r) {
+        if (!ps.imaTacanOdgovor()) return null;
+        Odgovor o = new Odgovor();
+        o.setOpcije((String) r.get("opcije"));
+        o.setBroj(r.get("broj") instanceof Number n ? n.doubleValue() : null);
+        o.setTekst((String) r.get("tekst"));
+        o.setTacno(bool(r.get("tacno")));
+        o.setUdeo(r.get("udeo") instanceof Number n ? n.doubleValue() : null);
+        return RezultatBuilder.udeoIli(ps, o);
     }
 
     private static String tekstOdgovora(PitanjeSnimak ps, Map<String, Object> r) {

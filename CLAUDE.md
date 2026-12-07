@@ -313,6 +313,31 @@ group's schema, the console and projector show results per variant and, on `Shif
   grading, SVG survival, overview), `OcenaZadatkaTest`, `UnetoZadatkaTest`, `ZadatakRezultatBuilderTest`, `ZadatakStanjeTest` (JSON of every phone
   projection per phase has no secret), `KandidatiZadatkaDbTest`, `PrezentacijaZadatakDbTest`, `ZadatakDodelaDbTest`.
 
+### Partial credit (udeo, V30)
+
+Only `VISE_TACNIH` is partial: `udeo = max(0, (correct chosen - wrong chosen) / number of correct)`; every other type 1 or 0 (`Ocenjivac.udeo`,
+`udeoIzbora`, `tacnoIzUdela`); a ZADATAK stays all-or-nothing. `tacno` = `udeo >= 1`. Competition points = `round(base x udeo)`
+(`Ocenjivac.poeni(Double udeo, ...)`). Columns `odgovori.udeo` (nullable DOUBLE, written by `OdgovorService`) and `preocene_odgovora.staro_udeo`.
+- **V30 backfill:** for a `VISE_TACNIH` round (valid JSON snapshot, `vrsta` PITANJE or none) `udeo` is recomputed by the formula **only where the stored
+  `tacno` equals the snapshot's exact-set grade** (the answer was never re-graded to the other value); a re-graded answer, every other type and a
+  ZADATAK get `IF(tacno, 1, 0)`, no `tacno` stays NULL. Points change only in a competition and only for rows whose exact-set grade was 0 (they had 0
+  points; now `round(base x udeo)`, base from the round's final `trajanje_ms`); a fully correct answer keeps its stored points. The trail gets
+  `staro_udeo`/`stari_poeni` by the same rule from `staro_tacno`. A second run is a no-op (only `udeo IS NULL` rows). No temporary tables or views
+  (CTEs inside the `UPDATE`s), so the migration needs no privilege beyond the earlier ones (`PopunaUdelaIT` passed as a user without `CREATE
+  TEMPORARY TABLES`).
+- **Rollback across V30:** additive, the old image starts; but its re-grade changes `tacno`/`poeni` and not `udeo` (and writes trail rows with
+  `staro_udeo` NULL), and readers prefer `udeo`. Before going forward again: `UPDATE odgovori SET udeo = IF(tacno, 1, 0) WHERE tacno IS NOT NULL AND
+  udeo IS NOT NULL AND (tacno = 1) <> (udeo >= 1 - 1e-9);` and `UPDATE preocene_odgovora SET staro_udeo = IF(staro_tacno, 1, 0) WHERE staro_udeo IS
+  NULL AND staro_tacno IS NOT NULL;` (deploy repo `README.md`, "Delimično tačno (izdanje)").
+- **Rounding:** every `udeo` and sum of `udeo` the server sends (rang ★ and "Tačno x od y", `Rezultat.zbirUdela`, phone, console, portal, MCP) goes
+  through `Ocenjivac.zaokruzi` (0.01, HALF_UP); sums are exact until that point, and the rang compares the rounded ★ it shows.
+- **Readers:** a row from an older image has `udeo` NULL, so every reader falls back (`RezultatBuilder.udeoIli`; SQL `COALESCE(udeo, IF(tacno, 1, 0))`):
+  stored `udeo`, else `tacno` 1/0, else the snapshot. Readers prefer `udeo`, so a re-grade must write it.
+- **Re-grade (`PreocenaOdgovoraService`):** `preoceni` sets `udeo = tacno ? 1 : 0` (ZADATAK: by fields as before, then `udeo` from the overall result), points
+  from `Ocenjivac.poeni(udeo, ...)`, and the trail keeps `staro_udeo` (the effective old udeo). The "nothing to change" check compares `udeo` too, so
+  `{A}` (0.5) re-graded to `tacno=false` is a real change; `vrati` restores `udeo = staro_udeo` (NULL falls back to `staroTacno ? 1 : 0`). MCP
+  `izvodjenja_prezentacije` rounds carry `zbirUdela`, `odgovori_runde` items the effective `udeo` (NULL falls back to `tacno`, rounded; additive); `vodic` `pitanja` describes the scoring of `VISE_TACNIH`.
+
 ### Rang tačnosti (leaderboard)
 
 Spec `docs/superpowers/specs/2026-10-28-rang-tacnosti-design.md` (deploy repo). No migration, no new table: everything is computed from rounds,
@@ -322,7 +347,8 @@ aggregation, read-only), `RangPrikazRegistar` (in-memory: which rank is on the p
 - **Measure:** the last round of every slide counts (same rule as `StanjeService.bodovniOdgovori`); a PITANJE with a correct answer, or a ZADATAK
   for a participant whose assigned variant has fields (paper work never counts). A participant **owes** a round they answered, or one closed after
   they joined (an open round is owed only once answered). **An unanswered owed round is wrong.** ★: a correct PITANJE 1, a correct ZADATAK the
-  level of the assigned variant (snapshot without `nivo` = 2). **Order (revision 2026-10-29, Novica): ★ desc, then average answer time (`vremeMs`
+  level of the assigned variant (snapshot without `nivo` = 2); **since V30 ★ are decimals (partial credit, `udeo` of the answer times that value,
+  rounded to 0.01), not whole numbers**. **Order (revision 2026-10-29, Novica): ★ desc, then average answer time (`vremeMs`
   of answered rounds) asc with no answer last, then name; accuracy is shown, never ranked.** The same place for equal ★ and average rounded to
   100 ms. Rows that owe nothing are left out. Every row carries `indeks` (student, canonical `GD5`; `null` for a guest and on the projector).
 - **Round that does not count (V29, spec `2026-12-02-runda-ne-racuna-se-design.md` in the deploy repo):** `PitanjeRunda.neRacunaSe`, set only by
@@ -978,6 +1004,18 @@ Spec `docs/superpowers/specs/2026-10-28-studentski-portal-design.md` (deploy rep
   (lock wait), `CekiranjeUzivoDbTest` (expelled, scored run, `brojOcekivanih`), `CasPublicRestIT` (whole chain, cookie, no secret in JSON); shared
   JDBC fixtures `service/cas/CasPodaci` (times always from Java, never MySQL `now()`).
 
+## Lecture number (`Predavanje.rb`)
+
+The number is per **group** (all subjects), because the unique key is `(rb, grupa_id)` (V1 `uk_predavanje_rb_grupa`).
+- `POST /predavanja/start` gives `max(rb)` of the group + 1 (`PredavanjeService.sledeciRb`, `PredavanjeRepository.poslednjiRbGrupe`;
+  1 for a group without lectures). The group row is locked first (`GrupaRepository.findByIdForUpdate`) and the method runs in
+  READ COMMITTED, so two starts at once get N+1 and N+2 (in REPEATABLE READ the max would come from the snapshot before the lock).
+  The dashboard suggestion (`PregledService`) uses the same rule.
+- `PUT /predavanja/{id}` with a changed `rb`: 1-999 (`PredavanjeService.MAX_RB`, same as the front form), and a number another lecture of
+  the same group already has is 400 `Grupa <naziv> već ima predavanje broj N. Izaberi drugi broj.` (a lecture without a group is not checked).
+- Both save with `saveAndFlush`: a UNIQUE violation that slips past the check (a race) becomes the same 400, never a 500.
+- Tests: `PredavanjeRedniBrojDbTest` (real MySQL: per-group numbering, duplicate 400, 4 parallel starts).
+
 ## Raspored i najava odsustva (timetable, absence announcements)
 
 Spec `docs/superpowers/specs/2026-10-29-najava-odsustva-design.md` (deploy repo; decisions in section 11), plan next to it. Packages
@@ -1031,7 +1069,7 @@ Spec `docs/superpowers/specs/2026-10-29-najava-odsustva-design.md` (deploy repo;
 - **Dashboard:** `KontrolnaTablaInfo.raspored` (last field) = `{pokrivaDanas, naredni}` (termini today .. today + 6 with counts, cancellation and
   lecture id); `SledecePredavanjeInfo` ends with `termin` and `izvor` (`POSLEDNJE` | `RASPORED_DANAS` | `RASPORED_SLEDECI`): when a period covers
   today, the first of today's termini that is not cancelled, has no lecture and has not ended, else the first non-cancelled termin within 60 days,
-  else the old heuristic; `rb` from the timetable is the global max + 1 (as `POST /predavanja/start`). **Known limitation:** `Predavanje` has only a
+  else the old heuristic; `rb` is the largest `rb` of that group + 1 (as `POST /predavanja/start`, see "Lecture number"). **Known limitation:** `Predavanje` has only a
   date (no start time), so with two blocks of the same predmet and grupa on one day, a lecture started for the first block also counts as the lecture
   of the second and the suggestion skips it.
 - **REST:** `RasporedRest` `/rasporedi` (ADMIN): `GET`, `POST` (201), `GET|PUT|DELETE {id}`, `GET termini?od=&dana=`, `POST termini/otkazi`,
@@ -1159,7 +1197,7 @@ nullable `rasporedi.podsetnik_vreme` filled with 18:00 for existing periods). Pa
 
 ## Fajlovi uz prezentaciju
 
-Files for students (DOCX, XLSX, PPTX, PDF, ZIP; medium kind `FAJL_PREZENTACIJE`) attached to a presentation, optionally to one slide. Tables `fajlovi_prezentacije`,
+Files for students (DOCX, XLSX, PPTX, PDF, ZIP, HTML; medium kind `FAJL_PREZENTACIJE`) attached to a presentation, optionally to one slide. Tables `fajlovi_prezentacije`,
 `kodovi_fajlova`, `slajdovi_izvodjenja` (Flyway V26). Foundation: `KodoviFajlova` (codes), `PristupFajlovima` (who may see what), `FajlMapper`, `Preuzimanje`
 (download headers), `MedijService.sacuvajFajl`. Spec: `docs/superpowers/specs/` ("fajlovi uz prezentaciju"). Pravilo "ko sme da preuzme" je samo u `service/fajlovi/PristupFajlovima` (kod, nalog, mejl).
 
@@ -1190,11 +1228,52 @@ Files for students (DOCX, XLSX, PPTX, PDF, ZIP; medium kind `FAJL_PREZENTACIJE`)
 
 ### Nalog i mejl
 - **Nalog (STUDENT, `rest/fajlovi/NalogFajloviRest`, servis `NalogFajlovi`):** `GET /public/nalog/predmeti/{id}/fajlovi` -> `List<FajloviPrezentacije>` (prezentacije koje nalog otvara i imaju fajl, od najnovije održane; predmet koji student ne sluša je 404 `Nije pronađeno.`),
-  `GET /public/nalog/fajlovi/{id}` -> preuzimanje kroz `Preuzimanje` (zaglavlja iz spec-a 5.1), `POST /public/nalog/fajlovi/{id}/mejl` -> 202 `{"poslatoNa":"a***@gmail.com"}`. Pravilo naloga: završeno izvođenje prezentacije sa nekom od studentovih grupa za predmet; tada su **svi** fajlovi prezentacije vidljivi, i oni uz slajd koji nikad nije prikazan (pravilo slajdova u `pregled` se ne menja). Strano, nepostojeće ili izvođenje u toku je isti 404.
+  `GET /public/nalog/fajlovi/{id}` -> preuzimanje kroz `Preuzimanje` (zaglavlja iz spec-a 5.1), `POST /public/nalog/fajlovi/{id}/mejl` -> 202 `{"poslatoNa":"a***@gmail.com"}`. Pravilo naloga: (a) završeno izvođenje prezentacije sa nekom od studentovih grupa za predmet **ili** (b) prezentacija je priprema za ispit (vidi "Priprema za ispit" ispod); tada su **svi** fajlovi prezentacije vidljivi, i oni uz slajd koji nikad nije prikazan (pravilo slajdova u `pregled` se ne menja). Strano, nepostojeće ili izvođenje u toku (bez oznake ispita) je isti 404.
 - `PregledPrezentacije.fajlovi` (poslednje polje, `List<FajlKratko>`): `PristupFajlovima.zaNalogPrezentacije`, prazno kad pravilo naloga ne važi.
 - **Mejl (`MejlFajlova`):** dozvoljen kad važi pravilo naloga **ili** je fajl na važećem kodu (`naVazecemKodu`, uživo na času), inače 404. Redom: 404, 409 `U GFS-u nemaš upisan mejl. Javi se nastavniku.`, 503 `Slanje mejla trenutno ne radi.` (nema SMTP-a), 429 `Već si poslao dosta fajlova. Pokušaj ponovo za sat.` (10 na sat ili 20 dnevno po studentu, `VrstaPokusaja.MEJL_FAJLA`, ključ `s<id>`), 429 `Danas je poslato previše fajlova mejlom. Preuzmi fajl na računaru.` (150 dnevno ukupno, ključ `*`). Dva pokušaja (student i ukupno) se upisuju u istoj kratkoj transakciji pre slanja (neuspeh slanja ne vraća kvotu); greške 409/503 ništa ne troše. Posle commit-a zadatak ide na `mejlStudentimaIzvrsilac` (ne `mejlIzvrsilac`); pun red je 503. **Bajtovi se čitaju tek u izvršiocu** (`MedijService.bajtovi`), da red od 500 poruka ne drži do 5 GB u memoriji; obrisan fajl je samo zapis u logu. Mejl ide samo na `studenti.email` tog studenta; ništa što je student ukucao ne ulazi u tekst.
 - **Mejl sa prilogom:** `MejlPoruka(za, naslov, telo, html, prilozi)` (`MejlPoruka.Prilog(naziv, mime, sadrzaj)`; stari konstruktori ostaju, `toString` ne ispisuje adresu, telo ni priloge). `SmtpMejlServis` sa prilozima pravi `multipart/mixed` (telo = tekst ili `multipart/alternative`, pa prilozi sa `Content-Disposition: attachment` i imenom po RFC 2231); bez priloga je poruka nepromenjena. Tekst: `MejlPoruke.fajl` (naslov konstantan "Fajl sa časa", u telu ime fajla, predmet i prezentacija).
 - Testovi: `NalogFajloviIT` (MockMvc, `LazniMejlServis`, `PomerljivSatConfig`), `SmtpMejlServisTest` (MIME), `PristupMatricaTest`.
+
+### Priprema za ispit (V31, pravilo b)
+Spec: deploy repo `docs/superpowers/specs/2026-12-07-materijali-ispiti-design.md` (odeljci 3-6; front: Materijali -> Časovi · Ispiti · Vežbanje).
+- **Model:** nullable `prezentacije.ispit` varchar(80) (naziv ispita, npr. "1. kolokvijum"; `null` = prezentacija sa časa) i `prezentacije.ispit_datum` date (samo uz `ispit`).
+  `PrezentacijaInfo`/`PrezentacijaDetails` nose `ispit`, `ispitDatum` (poslednja polja). Kopija (`dupliraj`) oznaku **ne** nosi.
+- **Nastavnik:** ADMIN `PATCH /prezentacije/{id}/ispit`, telo `IspitCmd {"ispit": "..." | null, "datum": "YYYY-MM-DD" | null}`: oba ključa obavezna; višak ključa, `ispit` koji nije
+  string (`TekstDeserializer`) i `datum` koji nije string `YYYY-MM-DD` (`DatumDeserializer`, strogo ISO, bez broja dana i niza) su 400 `Neispravan format podataka.`. Provera u
+  `utility/Ispit.proveri`: trim, 1-80 znakova (code point-a) inače 400 `Naziv ispita mora imati od 1 do 80 znakova.`; `ispit: null` uklanja oznaku, a datum tada mora biti `null`
+  (400 `Datum ispita ide samo uz naziv ispita.`); datum van 2000-2100 je 400 `Datum ispita mora biti između 2000. i 2100. godine.`. `PrezentacijaService.postaviIspit` kao
+  `postaviVezbu`: zaključava samo red prezentacije, radi i dok se izvodi, ne menja `izmenjeno`, vraća `PrezentacijaInfo`.
+- **Pravilo b (`PristupFajlovima`, jedino mesto):** student sme sve fajlove prezentacije P predmeta X kad sluša X (grupe za X neprazne) i (a) postoji završeno izvođenje P sa
+  nekom njegovom grupom ili (b) P ima `ispit`. Važi za spisak, preuzimanje, prikaz HTML-a i mejl sebi (sve kroz `smeNalog`/`zaNalog`); kod sa table (`/f/<kod>`), mejl uživo i
+  slajdovi se **ne** menjaju (`IstorijaStudenta.prezentacije`/`pregled` i dalje samo po `prikazani_slajdovi`, neodržana priprema je 404 na pregledu). Skidanje oznake odmah vraća pravilo a.
+- **Student API (bez novih putanja):** `FajloviPrezentacije` i `PrezentacijaStudenta` nose `vezba`, `ispit`, `ispitDatum` (poslednja polja); u `FajloviPrezentacije` je `odrzana`
+  `null` za pripremu koja grupama studenta još nije održana. Redosled spiska (`FajlPrezentacijeRepository.NALOG_REDOSLED`, zajednički za `zaNalog` i `otvorene`): održane od najnovije
+  (pa id opadajuće, kao pre V31), zatim neodržane pripreme po `ispit_datum` (bez datuma na kraju), pa id rastuće. `PristupFajlovima.otvoreneZaNalog` (ranije `odrzaneZaNalog`).
+- **MCP:** `izmeni_prezentaciju` prima `ispit` i `ispitDatum` (merge patch po poljima: izostavljeno ostaje, `ispit: null` skida i datum, `ispitDatum: null` briše samo datum; datum
+  se čita kroz `McpPatch.datum`, neispravan je 400 `Neispravan parametar: ispitDatum (datum, npr. 2026-12-09).`); kao ostale Klodove izmene prezentacije 409 dok se izvodi i bez
+  istorije (nema je ni za naziv/opis). `prezentacije` (lista `PrezentacijaInfo`) i `prezentacija` (`McpPrezentacijaPregled`, samo kad postoji) ih prikazuju; `vodic` `pitanja` jedna rečenica.
+- **Tests:** `IspitTest`, `PrezentacijaRestTest` (strogo telo), `PrezentacijaRedosledDbTest` (V31 idempotentno, `postaviIspit`), `PristupFajlovimaIT` i `NalogFajloviIT` (pravilo b:
+  sopstvena i dodatna grupa vide odmah, student koji predmet ne sluša i student drugog predmeta ne, skidanje oznake, redosled, preuzimanje/prikaz/mejl, slajdovi ostaju zatvoreni),
+  `PrezentacijaAlatiDbTest` (MCP), `PristupMatricaTest` snimak.
+
+### HTML materijali (prikaz u pregledaču)
+Spec: deploy repo `docs/superpowers/specs/2026-12-05-html-materijali-design.md`. **No migration:** HTML is one more kind of `FAJL_PREZENTACIJE`, the kind is still derived from the extension and the bytes.
+- **Recognition (`MedijService.tipFajla`, `jeHtmlDokument`):** extension `.html`/`.htm` **and** content: strict UTF-8 (optional BOM), no C0 control other than whitespace and no DEL, and after leading whitespace
+  `<!doctype html` or `<html` (any case) followed by `>` or whitespace (so `<htmlx>` is not HTML). Anything else with that extension, and HTML bytes under any other extension, is the usual 400
+  (`Dozvoljeni fajlovi: DOCX, XLSX, PPTX, PDF, ZIP i HTML.`). MIME is the constant `MedijService.MIME_HTML` (`text/html; charset=utf-8`), `vrstaFajla` gives `HTML`. The multipart path reads the
+  whole file only for `.html`/`.htm` (the others still check 12 header bytes); the limit stays 10 MB. `MedijService.jeHtml(Fajl)` = kind `FAJL_PREZENTACIJE` and MIME `MIME_HTML`.
+- **Download is unchanged** (`Preuzimanje.odgovor`: `attachment`, `nosniff`, `CSP: sandbox`, `no-store`), also on `/f/<kod>` and for mail to self. `/public/mediji/{uuid}` stays 404 for every `FAJL_PREZENTACIJE`.
+- **Prikaz (inline), two paths, both only for HTML (another kind is 404 `Nije pronađeno.`):** STUDENT `GET /public/nalog/fajlovi/{id}/prikaz` (same rule as the download, `NalogFajlovi.zaPreuzimanje`)
+  and ADMIN `GET /fajlovi-prezentacije/{id}/prikaz` (teacher looks before students do). Headers are set in one place, `Preuzimanje.prikaz`: `Content-Type: text/html; charset=utf-8` (Tomcat writes it without the space),
+  `Content-Disposition: inline` (same name encoding as the download), `nosniff`, `Content-Security-Policy` = `Preuzimanje.CSP_PRIKAZA`
+  (`sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`;
+  `frame-ancestors 'self'` is an addition to the spec: only a GFS page may frame the material, and browsers then skip the host nginx `X-Frame-Options: SAMEORIGIN`, which the HTML standard compares with the sandbox's opaque origin),
+  `Referrer-Policy: no-referrer`, `Cache-Control: private, no-store`. Why it is safe: `sandbox` without `allow-same-origin` gives the document an opaque origin (in the front's iframe and when opened
+  alone in a tab), so its scripts see no cookies, no `localStorage` and not the page around it; `/api/*` from an opaque origin carries no `SameSite=Lax` cookie, CORS does not release the answer and
+  `ProveraPoreklaFilter` refuses writes (Origin `null`); `default-src 'none'` blocks every external resource and every network request. The protection is the header, not trust in the author.
+  **Never** add `allow-same-origin`, `allow-forms`, `allow-popups` or `allow-top-navigation` to `CSP_PRIKAZA`, and never serve `FAJL_PREZENTACIJE` inline by any other path.
+- Tests: `MedijServiceFajlTest` (recognition), `PreuzimanjeTest` (exact headers), `PublicMedijRestTest` (HTML stays 404 on `/public/mediji`), `NalogFajloviIT` (both prikaz paths: headers, foreign/non-HTML/
+  missing/run in progress 404, anonymous 401, student on the teacher path 403), `PristupMatricaTest` snapshot.
 
 ## Brza anketa (quick class poll)
 
@@ -1337,13 +1416,18 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   `V24` = MCP changes (`V24__mcp_izmene.sql`, see "MCP za Claude-a"). `V25` = Uživo moderation (`V25__moderacija_uzivo.sql`: nullable
   `ucesnici.utisan`, tables `oznake_ponasanja` and `zabrane_gostiju`; additive, see "Moderacija uživo"). `V26` = files for students
   (`V26__fajlovi_prezentacije.sql`, see "Fajlovi uz prezentaciju"). `V27` = quick class poll (`V27__brza_anketa.sql`, branch `feature/brza-anketa`,
-  see "Brza anketa"; provisional: PR #55 "Delimično tačno" also claims V27, whoever merges second renames to the next free number and updates
-  `V27MigracijaDbTest.PRE_ANKETE`): tables `ankete_folderi`, `ankete_sabloni`, `ankete`, `ankete_glasovi`, `podesavanja_studenta.push_ankete`;
+  see "Brza anketa"): tables `ankete_folderi`, `ankete_sabloni`, `ankete`, `ankete_glasovi`, `podesavanja_studenta.push_ankete`;
   idempotent and additive (rollback: delete the `ANKETA`/`ANKETA_CAS` bell rows first, see that section). `V28` = drawing during a run
   (`V28__crtanje.sql`, branch `feature/crtanje-uzivo`: tables `crtezi_izvodjenja` and `table_predavanja`, nullable `izvodjenja.bela_slajd_id`;
   additive, see "Crtanje u izvođenju"). `V29` = round that does not count (`V29__runda_ne_racuna_se.sql`, branch `feat/runda-ne-racuna`:
   `pitanje_runde.ne_racuna_se bit(1) NOT NULL DEFAULT b'0'`; additive, an older image counts every round again; see "Rang tačnosti").
-  **Next free version: `V30`.**
+  `V30` = partial credit (`V30__delimicno_tacno.sql`, branch `feature/delimicno-tacno`, PR #55: nullable `odgovori.udeo` and
+  `preocene_odgovora.staro_udeo`, both DOUBLE; backfill, see "Partial credit (udeo)"; additive, an older image ignores the columns).
+  `V31` = exam preparation (`V31__ispit_prezentacije.sql`, branch `feature/materijali-ispiti`; provisional: the open GFSSystem #61, online
+  testovi, claims V31 on its branch too, so whichever merges second renumbers): nullable `prezentacije.ispit` varchar(80) and
+  `prezentacije.ispit_datum` date; idempotent and additive (an older image ignores the columns, the unheld preparation's files then simply
+  disappear from the account; rollback needs no DB work). See "Priprema za ispit".
+  **Next free version: `V32`.**
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose

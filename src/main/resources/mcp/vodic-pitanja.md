@@ -23,7 +23,7 @@ Zajedničko za sve tipove:
 | Tip | Polja i pravila |
 |---|---|
 | `JEDAN_TACAN` | `opcije` 2-6 (`tekst` 1-300 znakova, `tacna`), tačno jedna tačna |
-| `VISE_TACNIH` | `opcije` 2-6, bar jedna tačna |
+| `VISE_TACNIH` | `opcije` 2-6, bar jedna tačna; boduje se delimično: (tačni izabrani − pogrešni izabrani) / broj tačnih, najmanje 0; na tabli i telefonu piše „Može biti više tačnih“. U seriji pitanja ponekad daj `VISE_TACNIH` sa samo jednim tačnim, da natpis ne odaje da ih ima više. |
 | `ANKETA` | `opcije` 2-6, nema tačnih (`tacna` se zanemaruje) |
 | `TACNO_NETACNO` | tačno dve `opcije`: prva je "Tačno", druga "Netačno" (tekst postavlja server), tačno jedna tačna |
 | `KRATAK_TEKST` | `prihvatljiviOdgovori` do 20, svaki do 100 znakova (poređenje bez velikih slova, dijakritika i razmaka, ćirilica kao latinica); `tekstPrikaz` `OBLAK` (podrazumevano) ili `LISTA`; bez prihvatljivih nema tačnog odgovora |
@@ -43,9 +43,11 @@ Zadatak slajd na času: svaki student na telefonu dobija svoju nasumičnu varija
 - Bez `naslov`, `sadrzaj`, `pitanje` i `slikaId`: tekst zadatka dolazi iz varijante.
 
 ## Fajlovi za studente uz prezentaciju
-- Fajl (DOCX, XLSX, PPTX, PDF ili ZIP, do 10 MB, najviše 30 po prezentaciji) student preuzima sa telefona na času: kratak kod (`gfs.trif.rs/f/<kod>`) stoji u konzoli, a na tabli samo na slajdu koji ima svoj fajl i, za fajlove uz celu prezentaciju, na prijavi i prvom slajdu (nastavnik ga tasterom K pokaže bilo kad), a spisak nosi fajlove uz prikazane slajdove i one uz celu prezentaciju. Fajl uz slajd se pojavi tek kad se slajd prikaže.
+- Fajl (DOCX, XLSX, PPTX, PDF, ZIP ili HTML, do 10 MB, najviše 30 po prezentaciji) student preuzima sa telefona na času: kratak kod (`gfs.trif.rs/f/<kod>`) stoji u konzoli, a na tabli samo na slajdu koji ima svoj fajl i, za fajlove uz celu prezentaciju, na prijavi i prvom slajdu (nastavnik ga tasterom K pokaže bilo kad), a spisak nosi fajlove uz prikazane slajdove i one uz celu prezentaciju. Fajl uz slajd se pojavi tek kad se slajd prikaže.
 - Tok: otpremi fajl iz Bash-a sa `gfs-mcp-upload <gfs|gfs-staging> <fajl> --fajl --serija <serija>` (`POST /mcp/prilozi` sa `namena=fajl`, vrsta `FAJL_PREZENTACIJE`), pa `dodaj_fajl` (`serija`, `prezentacijaId`, `medijId`, `slajdId?`, `naziv?`). Bez `slajdId` fajl ide uz celu prezentaciju. Medij druge vrste ili već vezan je 409.
+- HTML (`.html` ili `.htm`) je materijal za čitanje (skripta, „Kako se radi” sa koracima na klik): posle časa student ga otvara u nalogu (predmet → Materijali) i čita bez preuzimanja; na času i kodom sa table se samo preuzima. Mora biti **jedan samostalan fajl**: UTF-8, počinje sa `<!doctype html>` ili `<html>`, sav CSS i JS ugrađen u fajl, slike kao `data:` ili ugrađen SVG. Prikazuje se u peskovniku: JS radi, ali spoljni fontovi, slike, video, `fetch`, kolačići, `localStorage`, forme i linkovi na druge sajtove ne rade. Drugi sadržaj sa ekstenzijom `.html` je 400.
 - `fajlovi_prezentacije` (`prezentacijaId`) daje spisak, `izmeni_fajl` (`serija`, `fajlId`, `naziv`, `slajdId` ili null) menja ime i slajd, `obrisi_fajl` (`serija`, `fajlId`) briše fajl i medij. Za razliku od slajdova, fajlovi se smeju menjati i dok se prezentacija izvodi. `prezentacija` nosi `brojFajlova` po slajdu.
+- Priprema za ispit: `izmeni_prezentaciju` sa `ispit` (npr. `1. kolokvijum`) i opciono `ispitDatum` (`YYYY-MM-DD`) čini da se fajlovi prezentacije odmah vide u nalogu svim studentima predmeta (Materijali → Ispiti), i pre nego što je puštena; slajdovi i dalje tek posle izvođenja sa grupom, a `ispit: null` vraća obično pravilo.
 
 ## Formule `$…$`
 - Važe u tekstu pitanja i u tekstu opcija (ne u INFO, beleškama, prihvatljivim odgovorima, jedinici ni oznakama skale) i crtaju se na projektoru i na telefonu. Unutra je LaTeX matematika: `\frac{a}{b}`, `x^2`, `\sqrt{2}`, `1011_{(2)}`.

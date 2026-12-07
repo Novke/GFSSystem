@@ -11,7 +11,7 @@ import tri.novica.gfssystem.entity.uzivo.Slajd;
 import java.time.LocalDateTime;
 
 /**
- * Fajl (DOCX, XLSX, PPTX, PDF, ZIP) okačen uz prezentaciju (spec fajlova, odeljak 2), opciono uz jedan njen slajd
+ * Fajl (DOCX, XLSX, PPTX, PDF, ZIP, HTML) okačen uz prezentaciju (spec fajlova, odeljak 2), opciono uz jedan njen slajd
  * ({@code slajd == null}: uz celu prezentaciju; brisanje slajda postavlja {@code null}). Bajtovi su u {@link Medij}
  * (vrsta {@code FAJL_PREZENTACIJE}), jedan medij pripada tačno jednom redu. {@code naziv} je ime za preuzimanje, uvek sa
  * ekstenzijom originala. Sve veze su lazy: čitaj ih u transakciji ({@code PristupFajlovima} ih inicijalizuje).

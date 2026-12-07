@@ -27,6 +27,8 @@ import tri.novica.gfssystem.service.banka.PoljaJson;
 import tri.novica.gfssystem.utility.Promena;
 
 import java.lang.reflect.Type;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -99,6 +101,28 @@ public final class McpPatch {
             return Promena.na(null);
         }
         return Promena.na(citac.apply(kljuc));
+    }
+
+    /**
+     * Brisiv datum {@code YYYY-MM-DD} ({@code ispitDatum}): odsutan ključ je {@link Promena#bez()}, {@code null} briše, a
+     * tekst koji nije ISO datum (ili vrednost koja nije tekst) je 400 {@code Neispravan parametar: <kljuc> (datum, npr.
+     * 2026-12-09).}, jasnije od opšte {@link McpGreske#NEISPRAVAN_FORMAT}.
+     */
+    public Promena<LocalDate> datum(String kljuc) {
+        return promena(kljuc, true, k -> {
+            if (!(argumenti.get(k) instanceof String tekst)) {
+                throw neispravanDatum(k);
+            }
+            try {
+                return LocalDate.parse(tekst.strip());
+            } catch (DateTimeParseException e) {
+                throw neispravanDatum(k);
+            }
+        });
+    }
+
+    private static SystemException neispravanDatum(String kljuc) {
+        return new SystemException("Neispravan parametar: " + kljuc + " (datum, npr. 2026-12-09).", HttpStatus.BAD_REQUEST);
     }
 
     /** Vrednost ključa strogo u {@code tip}; odsutan ključ ili {@code null} je {@code null}. */
