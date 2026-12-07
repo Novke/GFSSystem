@@ -176,6 +176,7 @@ POST /prezentacije/{id}/dupliraj ADMIN
 GET /prezentacije/{id}/fajlovi ADMIN
 POST /prezentacije/{id}/fajlovi ADMIN
 PUT /prezentacije/{id}/fajlovi/redosled ADMIN
+PATCH /prezentacije/{id}/ispit ADMIN
 POST /prezentacije/{id}/izvodjenja ADMIN
 GET /prezentacije/{id}/predavanja ADMIN
 PUT /prezentacije/{id}/redosled ADMIN

@@ -13,8 +13,11 @@ import java.util.List;
 @Repository
 public interface FajlPrezentacijeRepository extends JpaRepository<FajlPrezentacije, Long> {
 
-    /** Prezentacija koja je održana (prvo završeno izvođenje) grupama studenta, za nalog. */
-    interface Odrzana {
+    /**
+     * Prezentacija koju nalog otvara: {@code odrzana} je prvo završeno izvođenje sa grupama studenta (pravilo a), a
+     * {@code null} za pripremu za ispit koja tim grupama još nije održana (pravilo b).
+     */
+    interface Otvorena {
         Long getPrezentacijaId();
 
         LocalDateTime getOdrzana();
@@ -114,22 +117,38 @@ public interface FajlPrezentacijeRepository extends JpaRepository<FajlPrezentaci
             WHERE i.prezentacija_id = :prezentacijaId AND i.status = 'ZAVRSENO' AND i.grupa_id IN (:grupe)""", nativeQuery = true)
     long zavrsenaZaGrupe(@Param("prezentacijaId") Long prezentacijaId, @Param("grupe") Collection<Long> grupe);
 
-    /** Fajlovi prezentacija predmeta koje pravilo naloga otvara, od najnovije održane. */
+    /**
+     * Fajlovi prezentacija predmeta koje pravilo naloga otvara: (a) završeno izvođenje sa nekom od {@code grupe} ili
+     * (b) oznaka {@code ispit} (priprema za ispit, i neodržana). Redosled {@value #NALOG_REDOSLED}, pa {@code rb}, pa id.
+     */
     @Query(value = """
             SELECT f.* FROM fajlovi_prezentacije f
             JOIN prezentacije pz ON pz.id = f.prezentacija_id AND pz.predmet_id = :predmetId
-            JOIN (SELECT i.prezentacija_id AS pid, MIN(i.pocetak) AS odrzana FROM izvodjenja i
-                  WHERE i.status = 'ZAVRSENO' AND i.grupa_id IN (:grupe) GROUP BY i.prezentacija_id) x ON x.pid = pz.id
-            ORDER BY x.odrzana DESC, pz.id DESC, f.rb, f.id""", nativeQuery = true)
+            LEFT JOIN (SELECT i.prezentacija_id AS pid, MIN(i.pocetak) AS odrzana FROM izvodjenja i
+                       WHERE i.status = 'ZAVRSENO' AND i.grupa_id IN (:grupe) GROUP BY i.prezentacija_id) x ON x.pid = pz.id
+            WHERE x.pid IS NOT NULL OR pz.ispit IS NOT NULL
+            ORDER BY""" + " " + NALOG_REDOSLED + ", f.rb, f.id", nativeQuery = true)
     List<FajlPrezentacije> zaNalog(@Param("predmetId") Long predmetId, @Param("grupe") Collection<Long> grupe);
 
-    /** Kad je koja prezentacija predmeta održana grupama studenta (samo one koje imaju fajl), od najnovije. */
+    /**
+     * Prezentacije predmeta sa bar jednim fajlom koje pravilo naloga otvara (kao {@link #zaNalog}), istim redom:
+     * {@code odrzana} je {@code null} za pripremu za ispit koja grupama studenta još nije održana.
+     */
     @Query(value = """
             SELECT pz.id AS prezentacijaId, x.odrzana AS odrzana
             FROM prezentacije pz
-            JOIN (SELECT i.prezentacija_id AS pid, MIN(i.pocetak) AS odrzana FROM izvodjenja i
-                  WHERE i.status = 'ZAVRSENO' AND i.grupa_id IN (:grupe) GROUP BY i.prezentacija_id) x ON x.pid = pz.id
-            WHERE pz.predmet_id = :predmetId AND EXISTS (SELECT 1 FROM fajlovi_prezentacije f WHERE f.prezentacija_id = pz.id)
-            ORDER BY x.odrzana DESC, pz.id DESC""", nativeQuery = true)
-    List<Odrzana> odrzane(@Param("predmetId") Long predmetId, @Param("grupe") Collection<Long> grupe);
+            LEFT JOIN (SELECT i.prezentacija_id AS pid, MIN(i.pocetak) AS odrzana FROM izvodjenja i
+                       WHERE i.status = 'ZAVRSENO' AND i.grupa_id IN (:grupe) GROUP BY i.prezentacija_id) x ON x.pid = pz.id
+            WHERE pz.predmet_id = :predmetId AND (x.pid IS NOT NULL OR pz.ispit IS NOT NULL)
+              AND EXISTS (SELECT 1 FROM fajlovi_prezentacije f WHERE f.prezentacija_id = pz.id)
+            ORDER BY""" + " " + NALOG_REDOSLED, nativeQuery = true)
+    List<Otvorena> otvorene(@Param("predmetId") Long predmetId, @Param("grupe") Collection<Long> grupe);
+
+    /**
+     * Redosled prezentacija na nalogu (spec materijala, odeljak 6): održane od najnovije (pa id opadajuće, kao pre V31),
+     * zatim neodržane pripreme po datumu ispita (bez datuma na kraju), pa id rastuće.
+     */
+    String NALOG_REDOSLED = "x.pid IS NULL, x.odrzana DESC, "
+            + "CASE WHEN x.pid IS NULL THEN pz.ispit_datum IS NULL END, CASE WHEN x.pid IS NULL THEN pz.ispit_datum END, "
+            + "CASE WHEN x.pid IS NULL THEN pz.id END, pz.id DESC";
 }

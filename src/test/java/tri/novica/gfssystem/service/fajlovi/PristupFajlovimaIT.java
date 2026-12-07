@@ -193,7 +193,7 @@ class PristupFajlovimaIT {
         assertTrue(pristup.smeNalog(s1, f));
         assertEquals(List.of(fBez, f1, f2), ids(pristup.zaNalogPrezentacije(s1, prez)));
         assertEquals(List.of(fBez, f1, f2), ids(pristup.zaNalog(s1, d.predmetId)));
-        assertEquals(List.of(prez), List.copyOf(pristup.odrzaneZaNalog(s1, d.predmetId).keySet()));
+        assertEquals(List.of(prez), List.copyOf(pristup.otvoreneZaNalog(s1, d.predmetId).keySet()));
         assertTrue(pristup.zaNalogPrezentacije(s1, prez2).isEmpty());   // prez2 nije održana
     }
 
@@ -204,7 +204,7 @@ class PristupFajlovimaIT {
         p.zavrsiIzvodjenje(pokreni(prez2, l2));
         jdbc.update("update izvodjenja set pocetak = ? where prezentacija_id = ?", LocalDateTime.now().minusDays(1), prez);
         assertEquals(List.of(fDrugo, fBez, f1, f2), ids(pristup.zaNalog(s1, d.predmetId)));
-        assertEquals(List.of(prez2, prez), List.copyOf(pristup.odrzaneZaNalog(s1, d.predmetId).keySet()));
+        assertEquals(List.of(prez2, prez), List.copyOf(pristup.otvoreneZaNalog(s1, d.predmetId).keySet()));
     }
 
     @Test
@@ -214,7 +214,7 @@ class PristupFajlovimaIT {
         assertFalse(pristup.smeNalog(s2, f));
         assertTrue(pristup.zaNalog(s2, d.predmetId).isEmpty());
         assertTrue(pristup.zaNalogPrezentacije(s2, prez).isEmpty());
-        assertTrue(pristup.odrzaneZaNalog(s2, d.predmetId).isEmpty());
+        assertTrue(pristup.otvoreneZaNalog(s2, d.predmetId).isEmpty());
     }
 
     @Test
@@ -237,5 +237,95 @@ class PristupFajlovimaIT {
         assertTrue(pristup.zaNalog(s1, null).isEmpty());
         assertTrue(pristup.zaNalogPrezentacije(s1, -1L).isEmpty());
         assertTrue(pristup.zaNalogPrezentacije(s1, null).isEmpty());
+    }
+
+    // ---------------------------------------------------------------- priprema za ispit (pravilo b, spec materijala 5)
+
+    @Test
+    void pripremaZaIspitOtvaraFajloveSvimStudentimaPredmetaOdmah() {
+        prezentacijaService.postaviIspit(prez2, "1. kolokvijum", LocalDate.of(2026, 12, 9));
+        FajlPrezentacije f = fajloviRepo.findById(fDrugo).orElseThrow();
+        for (Long s : List.of(s1, s3)) {   // sopstvena grupa i dodatna grupa po predmetu, bez ijednog izvođenja
+            assertTrue(pristup.smeNalog(s, f));
+            assertEquals(List.of(fDrugo), ids(pristup.zaNalogPrezentacije(s, prez2)));
+            assertEquals(List.of(fDrugo), ids(pristup.zaNalog(s, d.predmetId)));
+            assertEquals(List.of(prez2), List.copyOf(pristup.otvoreneZaNalog(s, d.predmetId).keySet()));
+            assertNull(pristup.otvoreneZaNalog(s, d.predmetId).get(prez2), "neodržana priprema nema datum održavanja");
+        }
+        // obična prezentacija istog predmeta i dalje čeka izvođenje (pravilo a)
+        assertFalse(pristup.smeNalog(s1, fajloviRepo.findById(fBez).orElseThrow()));
+    }
+
+    @Test
+    void pripremaZaIspitNeOtvaraStudentuKojiNeSlusaPredmet() {
+        prezentacijaService.postaviIspit(prez2, "1. kolokvijum", null);
+        FajlPrezentacije f = fajloviRepo.findById(fDrugo).orElseThrow();
+        // s2: grupa bez predavanja iz ovog predmeta
+        assertFalse(pristup.smeNalog(s2, f));
+        assertTrue(pristup.zaNalog(s2, d.predmetId).isEmpty());
+        assertTrue(pristup.zaNalogPrezentacije(s2, prez2).isEmpty());
+        assertTrue(pristup.otvoreneZaNalog(s2, d.predmetId).isEmpty());
+        // student drugog predmeta (sluša drugi predmet, ovaj ne)
+        CasPodaci drugi = new CasPodaci(jdbc);
+        try {
+            Long gd = drugi.grupa(2026);
+            Long sd = drugi.student(gd, "Drugi predmet");
+            drugi.predavanje(gd, LocalDate.now());
+            assertFalse(pristup.smeNalog(sd, f));
+            assertTrue(pristup.zaNalog(sd, d.predmetId).isEmpty());
+            assertTrue(pristup.zaNalogPrezentacije(sd, prez2).isEmpty());
+            assertTrue(pristup.otvoreneZaNalog(sd, d.predmetId).isEmpty());
+        } finally {
+            drugi.obrisi();
+        }
+    }
+
+    @Test
+    void skidanjeOznakeVracaPraviloA() {
+        prezentacijaService.postaviIspit(prez2, "1. kolokvijum", LocalDate.of(2026, 12, 9));
+        assertTrue(pristup.smeNalog(s1, fajloviRepo.findById(fDrugo).orElseThrow()));
+        prezentacijaService.postaviIspit(prez2, null, null);
+        FajlPrezentacije f = fajloviRepo.findById(fDrugo).orElseThrow();
+        assertFalse(pristup.smeNalog(s1, f));
+        assertTrue(pristup.zaNalog(s1, d.predmetId).isEmpty());
+        assertTrue(pristup.otvoreneZaNalog(s1, d.predmetId).isEmpty());
+        // održana priprema posle skidanja oznake ostaje otvorena po pravilu a
+        prezentacijaService.postaviIspit(prez, "1. kolokvijum", null);
+        p.zavrsiIzvodjenje(pokreni(prez, l1));
+        prezentacijaService.postaviIspit(prez, null, null);
+        assertEquals(List.of(fBez, f1, f2), ids(pristup.zaNalog(s1, d.predmetId)));
+    }
+
+    @Test
+    void pripremaUTokuIzvodjenjaOstajeOtvorena() {
+        prezentacijaService.postaviIspit(prez2, "1. kolokvijum", null);
+        pokreni(prez2, l1);   // izvođenje u toku: pravilo a još ne važi, pravilo b važi
+        assertTrue(pristup.smeNalog(s1, fajloviRepo.findById(fDrugo).orElseThrow()));
+        assertNull(pristup.otvoreneZaNalog(s1, d.predmetId).get(prez2));
+    }
+
+    @Test
+    void redosledOdrzanePaNeodrzanePripremePoDatumuPaId() {
+        // održana (i priprema i obična) ide prva, od najnovije; zatim neodržane pripreme po datumu, bez datuma na kraju po id
+        prezentacijaService.postaviIspit(prez, "Teorija", LocalDate.of(2026, 12, 1));
+        p.zavrsiIzvodjenje(pokreni(prez, l1));
+        prezentacijaService.postaviIspit(prez2, "2. kolokvijum", LocalDate.of(2027, 1, 20));
+        Long prez3 = p.prezentacija("Priprema 1");
+        Long f3 = p.fajl(prez3, null, "skripta-1.docx");
+        prezentacijaService.postaviIspit(prez3, "1. kolokvijum", LocalDate.of(2026, 12, 9));
+        Long prez4 = p.prezentacija("Priprema bez datuma A");
+        Long f4 = p.fajl(prez4, null, "a.docx");
+        prezentacijaService.postaviIspit(prez4, "Ispit", null);
+        Long prez5 = p.prezentacija("Priprema bez datuma B");
+        Long f5 = p.fajl(prez5, null, "b.docx");
+        prezentacijaService.postaviIspit(prez5, "Ispit", null);
+        Long prez6 = p.prezentacija("Priprema bez fajla");
+        prezentacijaService.postaviIspit(prez6, "Ispit", LocalDate.of(2026, 12, 2));
+
+        var otvorene = pristup.otvoreneZaNalog(s1, d.predmetId);
+        assertEquals(List.of(prez, prez3, prez2, prez4, prez5), List.copyOf(otvorene.keySet()));
+        assertNotNull(otvorene.get(prez));
+        assertNull(otvorene.get(prez3));
+        assertEquals(List.of(fBez, f1, f2, f3, fDrugo, f4, f5), ids(pristup.zaNalog(s1, d.predmetId)));
     }
 }

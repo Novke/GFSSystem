@@ -41,10 +41,10 @@ class PrezentacijaRestTest {
     static final LocalDateTime IZMENJENO = LocalDateTime.of(2026, 10, 7, 12, 0);
     static final PrezentacijaDetails DETAILS = new PrezentacijaDetails(1L, "Uvod", null, new PredmetKratko(7L, "Statika"),
             0, 0, IZMENJENO, false, TelefonPrikaz.DUGMAD, true, 0, null, Tema.NACRT, List.of(), 2, VrstaPrezentacije.GRADIVO, 0,
-            IZMENJENO, null, 0);
+            IZMENJENO, null, 0, null, null);
     static final PrezentacijaInfo INFO = new PrezentacijaInfo(1L, "Vežbe 2 – zadaci", null, new PredmetKratko(7L, "Statika"),
             3, 3, IZMENJENO, false, TelefonPrikaz.DUGMAD, true, 1, null, Tema.NACRT, 2, VrstaPrezentacije.ZADACI, 3,
-            IZMENJENO, IZMENJENO, 2);
+            IZMENJENO, IZMENJENO, 2, null, null);
     static final SlajdDetails SLAJD = new SlajdDetails(9L, 2, TipSlajda.INFO, "Uvod", null, null, null, false, null, null, null);
 
     @Autowired MockMvc mvc;
@@ -160,6 +160,59 @@ class PrezentacijaRestTest {
         mvc.perform(patch("/prezentacije/1/vezba").contentType(MediaType.APPLICATION_JSON).content("{\"vezba\":100}"))
            .andExpect(status().isBadRequest())
            .andExpect(jsonPath("$.reason").value("Broj vežbe mora biti od 0 do 99."));
+    }
+
+    @Test
+    void patchIspitaPostavljaIBrise() throws Exception {
+        PrezentacijaInfo saIspitom = new PrezentacijaInfo(1L, "Priprema za 1. kolokvijum", null,
+                new PredmetKratko(7L, "Statika"), 3, 0, IZMENJENO, false, TelefonPrikaz.DUGMAD, true, 0, null, Tema.NACRT,
+                null, VrstaPrezentacije.GRADIVO, 0, IZMENJENO, null, 2, "1. kolokvijum", LocalDate.of(2026, 12, 9));
+        when(service.postaviIspit(1L, "1. kolokvijum", LocalDate.of(2026, 12, 9))).thenReturn(saIspitom);
+        when(service.postaviIspit(1L, null, null)).thenReturn(INFO);
+        mvc.perform(patch("/prezentacije/1/ispit").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ispit\":\"1. kolokvijum\",\"datum\":\"2026-12-09\"}"))
+           .andExpect(status().isOk())
+           .andExpect(jsonPath("$.ispit").value("1. kolokvijum"))
+           .andExpect(jsonPath("$.ispitDatum").value("2026-12-09"));
+        mvc.perform(patch("/prezentacije/1/ispit").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ispit\":null,\"datum\":null}"))
+           .andExpect(status().isOk())
+           .andExpect(jsonPath("$.ispit").doesNotExist())
+           .andExpect(jsonPath("$.ispitDatum").doesNotExist());
+        verify(service).postaviIspit(1L, "1. kolokvijum", LocalDate.of(2026, 12, 9));
+        verify(service).postaviIspit(1L, null, null);
+    }
+
+    @Test
+    void patchIspitaBezDatumaProsledjujeNull() throws Exception {
+        when(service.postaviIspit(1L, "Teorija", null)).thenReturn(INFO);
+        mvc.perform(patch("/prezentacije/1/ispit").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ispit\":\"Teorija\",\"datum\":null}"))
+           .andExpect(status().isOk());
+        verify(service).postaviIspit(1L, "Teorija", null);
+    }
+
+    @Test
+    void patchIspitaStrogoTelo() throws Exception {
+        for (String telo : List.of("{}", "{\"ispit\":\"Kol\"}", "{\"datum\":null}", "{\"ispit\":null,\"datum\":null,\"x\":1}",
+                "{\"ispit\":\"Kol\",\"datum\":\"9.12.2026\"}", "{\"ispit\":\"Kol\",\"datum\":\"2026-02-30\"}",
+                "{\"ispit\":5,\"datum\":null}", "{\"ispit\":true,\"datum\":null}", "{\"ispit\":\"Kol\",\"datum\":20261209}",
+                "{\"ispit\":\"Kol\",\"datum\":[2026,12,9]}", "{\"ispit\":\"Kol\",\"datum\":\"2026-12-09T10:00\"}")) {
+            mvc.perform(patch("/prezentacije/1/ispit").contentType(MediaType.APPLICATION_JSON).content(telo))
+               .andExpect(status().isBadRequest())
+               .andExpect(jsonPath("$.reason").value("Neispravan format podataka."));
+        }
+        verify(service, never()).postaviIspit(any(), any(), any());
+    }
+
+    @Test
+    void patchIspitaGreskaServisaJe400SaPorukom() throws Exception {
+        when(service.postaviIspit(1L, null, LocalDate.of(2026, 12, 9))).thenThrow(new SystemException(
+                "Datum ispita ide samo uz naziv ispita.", HttpStatus.BAD_REQUEST));
+        mvc.perform(patch("/prezentacije/1/ispit").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ispit\":null,\"datum\":\"2026-12-09\"}"))
+           .andExpect(status().isBadRequest())
+           .andExpect(jsonPath("$.reason").value("Datum ispita ide samo uz naziv ispita."));
     }
 
     @Test

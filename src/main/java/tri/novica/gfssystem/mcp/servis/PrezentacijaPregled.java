@@ -62,7 +62,7 @@ final class PrezentacijaPregled {
         }
         return new McpPrezentacijaPregled(p.id(), p.naziv(), p.opis(), p.tema(), p.aktivnoIzvodjenjeId(),
                 slajdovi.size(), strana, strane.size(), strane.get(strana - 1), link, ukupno == 0 ? null : ukupno,
-                uzCelu == null || uzCelu == 0 ? null : uzCelu);
+                uzCelu == null || uzCelu == 0 ? null : uzCelu, p.ispit(), p.ispitDatum());
     }
 
     /** Sažetak jednog slajda (i za rezultat {@code dodaj_slajd}). */
