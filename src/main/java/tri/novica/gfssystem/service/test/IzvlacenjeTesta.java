@@ -17,7 +17,8 @@ import java.util.function.ToIntBiFunction;
  *   <li>{@link #tipoviPoMestima}: kad je {@code istiTip}, svako mesto dobija svoj tip, tipovi se smenjuju redom stabla od
  *       slučajnog početka;</li>
  *   <li>{@link #rasporedi}: po mestu, svaka jedinica dobija varijantu: nikad ona koja je već u istom primerku (osim kad
- *       drugačije ne može), pa najmanje dodeljena (ravnomerno, razlika najviše 1), pa sa najmanjom kaznom (varijanta sa
+ *       drugačije ne može), pa najmanje dodeljena (brojač je zajednički za sva mesta stavke, pa grupe ne dele varijantu
+ *       kad je list ima dovoljno; ravnomerno, razlika najviše 1), pa sa najmanjom kaznom (varijanta sa
  *       ranijeg testa), pa slučajno.</li>
  * </ol>
  */
@@ -105,7 +106,7 @@ public final class IzvlacenjeTesta {
 
     /**
      * Raspodela jednog mesta: jedinice se obilaze slučajnim redom; svaka dobija varijantu iz svog skupa ({@code pool}) po
-     * pravilima iz opisa klase. {@code brojac} (varijanta -> broj dodela na ovom mestu) se menja: pozivalac u njega upiše
+     * pravilima iz opisa klase. {@code brojac} (varijanta -> broj dodela; {@link #planiraj} deli jedan brojač na sva mesta stavke) se menja: pozivalac u njega upiše
      * dodele koje ostaju (delimično ponovno izvlačenje), pa nove idu na najmanje korišćene. {@code zauzeto}: varijante
      * koje su već u primerku jedinice. Jedinica sa praznim skupom ne dobija ništa.
      */
@@ -159,6 +160,9 @@ public final class IzvlacenjeTesta {
         LinkedHashMap<Long, List<Kandidat>> poTipu = zaNivo(s, n);
         List<Long> redTipova = new ArrayList<>(poTipu.keySet());
         List<Long> poMestima = s.istiTip() ? tipoviPoMestima(redTipova, s.broj(), r) : List.of();
+        // jedan brojač za sva mesta stavke (N4): kad više mesta vuče iz istog lista, „najmanje dodeljena“ gleda dodele
+        // svih mesta, pa grupe dobijaju različite varijante kad ih list ima dovoljno (inače je preklapanje najmanje)
+        Map<Long, Integer> brojac = new HashMap<>();
         for (int m = 0; m < s.broj(); m++) {
             Long tip = tipFiksan != null && tipFiksan.containsKey(m) ? tipFiksan.get(m)
                     : (poMestima.isEmpty() ? null : poMestima.get(m));
@@ -181,7 +185,7 @@ public final class IzvlacenjeTesta {
                 najmanjiSkup = Math.min(najmanjiSkup, skup.size());
             }
             final int mesto = m;
-            Dodela<J> d = rasporedi(jedinice, skupovi::get, new HashMap<>(),
+            Dodela<J> d = rasporedi(jedinice, skupovi::get, brojac,
                     j -> zauzeto.getOrDefault(j, Set.of()), kazna, r);
             ponovljeno += d.ponovljeno();
             uPrimerku += d.uPrimerku();

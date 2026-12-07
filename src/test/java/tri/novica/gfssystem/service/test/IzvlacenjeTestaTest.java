@@ -86,6 +86,43 @@ class IzvlacenjeTestaTest {
         assertThat(p.uPrimerku()).isZero();
     }
 
+    /** Varijante jedne grupe testa na svim mestima stavke. */
+    private static Set<Long> varijanteGrupe(PlanStavke<String> p, String g, int mesta) {
+        Set<Long> v = new HashSet<>();
+        for (int m = 0; m < mesta; m++) v.add(p.izbor().get(new Mesto<>(g, m)).varijantaId());
+        return v;
+    }
+
+    @Test
+    void viseMestaIzIstogListaGrupeNeDeleVarijanteKadIhImaDovoljno() {
+        // N4: list sa 4 varijante, 2 mesta x 2 grupe: A i B nikad ne dele varijantu (brojač je zajednički za sva mesta)
+        Stavka s = stavka(2, true, Set.of(), new int[]{2, 2, 2, 2});
+        for (long seme = 0; seme < 200; seme++) {
+            var p = plan(s, List.of("A", "B"), seme);
+            Set<Long> a = varijanteGrupe(p, "A", 2);
+            Set<Long> b = varijanteGrupe(p, "B", 2);
+            assertThat(a).as("seme %d", seme).hasSize(2);
+            assertThat(b).as("seme %d", seme).hasSize(2);
+            assertThat(a).as("seme %d", seme).doesNotContainAnyElementsOf(b);
+        }
+    }
+
+    @Test
+    void viseMestaIzIstogListaPreklapanjeNajmanjeKadVarijantiNemaDovoljno() {
+        // N4: list sa 3 varijante, 2 mesta x 2 grupe = 4 dodele: tačno jedna varijanta je zajednička, svaka se koristi
+        Stavka s = stavka(2, true, Set.of(), new int[]{2, 2, 2});
+        for (long seme = 0; seme < 200; seme++) {
+            var p = plan(s, List.of("A", "B"), seme);
+            Set<Long> a = varijanteGrupe(p, "A", 2);
+            Set<Long> b = varijanteGrupe(p, "B", 2);
+            assertThat(a).as("seme %d", seme).hasSize(2);
+            assertThat(b).as("seme %d", seme).hasSize(2);
+            Set<Long> zajednicke = new HashSet<>(a);
+            zajednicke.retainAll(b);
+            assertThat(zajednicke).as("seme %d", seme).hasSize(1);
+        }
+    }
+
     @Test
     void tipoviSeSmenjujuPoMestima() {
         Stavka s = stavka(4, true, Set.of(), new int[]{2, 2}, new int[]{2, 2});
