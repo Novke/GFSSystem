@@ -77,6 +77,7 @@ POST /error ADMIN
 PUT /error ADMIN
 DELETE /fajlovi-prezentacije/{id} ADMIN
 PUT /fajlovi-prezentacije/{id} ADMIN
+GET /fajlovi-prezentacije/{id}/prikaz ADMIN
 GET /fajlovi-prezentacije/{id}/sadrzaj ADMIN
 GET /grupe ADMIN
 POST /grupe ADMIN
@@ -175,6 +176,7 @@ POST /prezentacije/{id}/dupliraj ADMIN
 GET /prezentacije/{id}/fajlovi ADMIN
 POST /prezentacije/{id}/fajlovi ADMIN
 PUT /prezentacije/{id}/fajlovi/redosled ADMIN
+PATCH /prezentacije/{id}/ispit ADMIN
 POST /prezentacije/{id}/izvodjenja ADMIN
 GET /prezentacije/{id}/predavanja ADMIN
 PUT /prezentacije/{id}/redosled ADMIN
@@ -200,6 +202,7 @@ POST /public/nalog/casovi/najavi STUDENT
 POST /public/nalog/casovi/povuci STUDENT
 GET /public/nalog/fajlovi/{id} STUDENT
 POST /public/nalog/fajlovi/{id}/mejl STUDENT
+GET /public/nalog/fajlovi/{id}/prikaz STUDENT
 GET /public/nalog/ja STUDENT
 POST /public/nalog/kod ANONIMNO
 GET /public/nalog/obavestenja STUDENT

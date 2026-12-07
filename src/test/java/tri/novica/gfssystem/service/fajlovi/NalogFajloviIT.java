@@ -17,9 +17,11 @@ import tri.novica.gfssystem.dto.uzivo.PokreniCmd;
 import tri.novica.gfssystem.entity.prijava.NacinPrijave;
 import tri.novica.gfssystem.repository.uzivo.IzvodjenjeRepository;
 import tri.novica.gfssystem.security.Kolacici;
+import tri.novica.gfssystem.security.PrijavaTestUtil;
 import tri.novica.gfssystem.service.cas.CasPodaci;
 import tri.novica.gfssystem.service.mejl.LazniMejlServis;
 import tri.novica.gfssystem.service.mejl.MejlPoruka;
+import tri.novica.gfssystem.service.prijava.NastavnikSesijaServis;
 import tri.novica.gfssystem.service.prijava.StudentskaPrijava;
 import tri.novica.gfssystem.service.uzivo.IzvodjenjeService;
 import tri.novica.gfssystem.service.uzivo.MedijService;
@@ -54,12 +56,13 @@ class NalogFajloviIT {
     @Autowired MedijService medijService;
     @Autowired LazniMejlServis mejl;
     @Autowired JdbcTemplate jdbc;
+    @Autowired NastavnikSesijaServis nastavnici;
 
     CasPodaci d;
     FajloviPodaci p;
     Long g0, g1, g2;
     Long ana, bora, ponavlja, bezMejla;
-    Long l1, prez, prez2, slajd1, slajd2, fBez, f1, f2, fDrugo;
+    Long l1, prez, prez2, slajd1, slajd2, fBez, f1, f2, fDrugo, fHtml, fHtmlDrugo;
 
     @BeforeEach
     void setUp() {
@@ -86,8 +89,10 @@ class NalogFajloviIT {
         fBez = p.fajl(prez, null, "Vežba č.docx");
         f1 = p.fajl(prez, slajd1, "uz-slajd-1.xlsx");
         f2 = p.fajl(prez, slajd2, "uz-slajd-2.docx");
+        fHtml = p.fajl(prez, slajd2, "Kako se radi – Vežbe A.html", FajloviPodaci.HTML);
         prez2 = p.prezentacija("Vežbe B");
         fDrugo = p.fajl(prez2, null, "drugo.docx");
+        fHtmlDrugo = p.fajl(prez2, null, "skripta.htm", FajloviPodaci.HTML);
     }
 
     @AfterEach
@@ -133,11 +138,13 @@ class NalogFajloviIT {
                 .andExpect(jsonPath("$[0].prezentacijaId").value(prez))
                 .andExpect(jsonPath("$[0].naziv").value("Vežbe A"))
                 .andExpect(jsonPath("$[0].odrzana").exists())
-                .andExpect(jsonPath("$[0].fajlovi.length()").value(3))   // i f2 (slajd nikad prikazan) i fBez
+                .andExpect(jsonPath("$[0].fajlovi.length()").value(4))   // i f2 (slajd nikad prikazan) i fBez
                 .andExpect(jsonPath("$[0].fajlovi[0].id").value(fBez))
                 .andExpect(jsonPath("$[0].fajlovi[0].vrsta").value("DOCX"))
                 .andExpect(jsonPath("$[0].fajlovi[0].velicina").value(FajloviPodaci.PK.length))
-                .andExpect(jsonPath("$[0].fajlovi[2].id").value(f2));
+                .andExpect(jsonPath("$[0].fajlovi[2].id").value(f2))
+                .andExpect(jsonPath("$[0].fajlovi[3].id").value(fHtml))
+                .andExpect(jsonPath("$[0].fajlovi[3].vrsta").value("HTML"));
     }
 
     @Test
@@ -151,7 +158,7 @@ class NalogFajloviIT {
     void dodatnaGrupaVidiSpisakATudjaGrupaDobija404() throws Exception {
         odrzi(prez);
         mvc.perform(get("/public/nalog/predmeti/{id}/fajlovi", d.predmetId).cookie(kolacic(ponavlja)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].fajlovi.length()").value(3));
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].fajlovi.length()").value(4));
         mvc.perform(get("/public/nalog/predmeti/{id}/fajlovi", d.predmetId).cookie(kolacic(bora)))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.reason").value("Nije pronađeno."));
     }
@@ -174,7 +181,7 @@ class NalogFajloviIT {
         mvc.perform(get("/public/nalog/prezentacije/{id}", prez).cookie(kolacic(ana)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.slajdovi.length()").value(1))     // pravilo slajdova nepromenjeno
-                .andExpect(jsonPath("$.fajlovi.length()").value(3))
+                .andExpect(jsonPath("$.fajlovi.length()").value(4))
                 .andExpect(jsonPath("$.fajlovi[0].naziv").value("Vežba č.docx"));
     }
 
@@ -205,6 +212,99 @@ class NalogFajloviIT {
         mvc.perform(get("/public/nalog/fajlovi/{id}", fBez).cookie(kolacic(bora))).andExpect(status().isNotFound());
         mvc.perform(get("/public/nalog/fajlovi/{id}", fDrugo).cookie(kolacic(ana))).andExpect(status().isNotFound());
         mvc.perform(get("/public/nalog/fajlovi/{id}", 999_999_999L).cookie(kolacic(ana))).andExpect(status().isNotFound());
+    }
+
+    // ---------------------------------------------------------------- prikaz HTML materijala (spec HTML materijala 4)
+
+    static final String CSP_PRIKAZA = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
+            + "style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; "
+            + "frame-ancestors 'self'";
+
+    @Test
+    void prikazHtmlaUNalogu200SaZaglavljimaIzSpeca() throws Exception {
+        odrzi(prez);
+        MvcResult r = mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", fHtml).cookie(kolacic(ana)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("text/html;charset=UTF-8"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Content-Security-Policy", CSP_PRIKAZA))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().string("Cache-Control", "private, no-store"))
+                .andExpect(header().longValue("Content-Length", FajloviPodaci.HTML.length))
+                .andReturn();
+        String cd = r.getResponse().getHeader("Content-Disposition");
+        assertEquals("inline; filename=\"Kako se radi _ Vezbe A.html\"; "
+                + "filename*=UTF-8''Kako%20se%20radi%20%E2%80%93%20Ve%C5%BEbe%20A.html", cd);
+        assertEquals(1, r.getResponse().getHeaders("Content-Security-Policy").size());
+        assertArrayEquals(FajloviPodaci.HTML, r.getResponse().getContentAsByteArray());
+        // dodatna grupa (stariji student na času mlađe grupe) vidi isto što i preuzima
+        mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", fHtml).cookie(kolacic(ponavlja))).andExpect(status().isOk());
+    }
+
+    @Test
+    void preuzimanjeHtmlaIDaljeAttachment() throws Exception {
+        odrzi(prez);
+        MvcResult r = mvc.perform(get("/public/nalog/fajlovi/{id}", fHtml).cookie(kolacic(ana)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Security-Policy", "sandbox"))
+                .andReturn();
+        assertTrue(r.getResponse().getHeader("Content-Disposition").startsWith("attachment;"));
+    }
+
+    @Test
+    void prikaz404TudjeNeHtmlNepostojeceIIzvodjenjeUToku() throws Exception {
+        Long iz = pokreni(prez, l1);   // izvođenje u toku: nalog još ne otvara prezentaciju
+        mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", fHtml).cookie(kolacic(ana)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.reason").value("Nije pronađeno."));
+        p.zavrsiIzvodjenje(iz);
+        mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", fHtml).cookie(kolacic(ana))).andExpect(status().isOk());
+        // tuđa grupa, prezentacija koju grupa nije imala, fajl koji nije HTML, nepostojeći: isti 404
+        mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", fHtml).cookie(kolacic(bora)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.reason").value("Nije pronađeno."))
+                .andExpect(header().doesNotExist("Content-Security-Policy"));
+        mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", fHtmlDrugo).cookie(kolacic(ana)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.reason").value("Nije pronađeno."));
+        mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", fBez).cookie(kolacic(ana)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.reason").value("Nije pronađeno."));
+        mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", 999_999_999L).cookie(kolacic(ana)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.reason").value("Nije pronađeno."));
+    }
+
+    @Test
+    void prikazBezSesijeJe401() throws Exception {
+        odrzi(prez);
+        mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", fHtml))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist("Content-Security-Policy"));
+    }
+
+    @Test
+    void nastavnikGledaHtmlPreCasaSaIstimZaglavljima() throws Exception {
+        // pre ijednog izvođenja: nastavnik gleda pre nego što studenti vide
+        String nastavnik = PrijavaTestUtil.nastavnickiKolacic(nastavnici);
+        MvcResult r = mvc.perform(get("/fajlovi-prezentacije/{id}/prikaz", fHtml).with(PrijavaTestUtil.kaoNastavnik(nastavnik)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("text/html;charset=UTF-8"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Content-Security-Policy", CSP_PRIKAZA))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().string("Cache-Control", "private, no-store"))
+                .andReturn();
+        assertTrue(r.getResponse().getHeader("Content-Disposition").startsWith("inline; filename=\"Kako se radi _ Vezbe A.html\""));
+        assertArrayEquals(FajloviPodaci.HTML, r.getResponse().getContentAsByteArray());
+        mvc.perform(get("/fajlovi-prezentacije/{id}/prikaz", fBez).with(PrijavaTestUtil.kaoNastavnik(nastavnik)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.reason").value("Nije pronađeno."));
+        mvc.perform(get("/fajlovi-prezentacije/{id}/prikaz", 999_999_999L).with(PrijavaTestUtil.kaoNastavnik(nastavnik)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void nastavnickiPrikazBezSesijeJe401AStudentuJe403() throws Exception {
+        odrzi(prez);
+        mvc.perform(get("/fajlovi-prezentacije/{id}/prikaz", fHtml))
+                .andExpect(status().isUnauthorized()).andExpect(header().doesNotExist("Content-Security-Policy"));
+        mvc.perform(get("/fajlovi-prezentacije/{id}/prikaz", fHtml).cookie(kolacic(ana)))
+                .andExpect(status().isForbidden()).andExpect(header().doesNotExist("Content-Security-Policy"));
     }
 
     // ---------------------------------------------------------------- mejl
@@ -294,5 +394,90 @@ class NalogFajloviIT {
         LocalDateTime vreme = LocalDateTime.now().minus(pre);
         for (int i = 0; i < n; i++) redovi.add(new Object[]{"MEJL_FAJLA", kljuc, vreme});
         jdbc.batchUpdate("insert into pokusaji (vrsta, kljuc, vreme) values (?, ?, ?)", redovi);
+    }
+
+    // ---------------------------------------------------------------- priprema za ispit (pravilo b, spec materijala 5 i 6)
+
+    @Test
+    void pripremaZaIspitJeUSpiskuPreIzvodjenjaSaPoljimaIRedom() throws Exception {
+        prezentacijaService.postaviVezbu(prez2, 3);
+        prezentacijaService.postaviIspit(prez2, "1. kolokvijum", LocalDate.of(2026, 12, 9));
+        mvc.perform(get("/public/nalog/predmeti/{id}/fajlovi", d.predmetId).cookie(kolacic(ana)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].prezentacijaId").value(prez2))
+                .andExpect(jsonPath("$[0].odrzana").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$[0].vezba").value(3))
+                .andExpect(jsonPath("$[0].ispit").value("1. kolokvijum"))
+                .andExpect(jsonPath("$[0].ispitDatum").value("2026-12-09"))
+                .andExpect(jsonPath("$[0].fajlovi.length()").value(2));
+        // održana prezentacija ide pre neodržane pripreme; obična nema oznaku
+        odrzi(prez);
+        mvc.perform(get("/public/nalog/predmeti/{id}/fajlovi", d.predmetId).cookie(kolacic(ana)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].prezentacijaId").value(prez))
+                .andExpect(jsonPath("$[0].odrzana").isNotEmpty())
+                .andExpect(jsonPath("$[0].ispit").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$[1].prezentacijaId").value(prez2));
+        // dodatna grupa po predmetu vidi pripremu; student koji predmet ne sluša i dalje 404
+        mvc.perform(get("/public/nalog/predmeti/{id}/fajlovi", d.predmetId).cookie(kolacic(ponavlja)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get("/public/nalog/predmeti/{id}/fajlovi", d.predmetId).cookie(kolacic(bora)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void pripremaZaIspitPreuzimanjePrikazIMejlPaSkidanjeOznake() throws Exception {
+        prezentacijaService.postaviIspit(prez2, "1. kolokvijum", null);
+        Cookie a = kolacic(ana);
+        mvc.perform(get("/public/nalog/fajlovi/{id}", fDrugo).cookie(a)).andExpect(status().isOk());
+        mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", fHtmlDrugo).cookie(a))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Security-Policy", CSP_PRIKAZA));
+        mejlPost(a, fDrugo).andExpect(status().isAccepted());
+        assertEquals("drugo.docx", mejl.cekaj(1).get(0).prilozi().get(0).naziv());
+        // student koji predmet ne sluša: ništa
+        Cookie b = kolacic(bora);
+        mvc.perform(get("/public/nalog/fajlovi/{id}", fDrugo).cookie(b)).andExpect(status().isNotFound());
+        mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", fHtmlDrugo).cookie(b)).andExpect(status().isNotFound());
+        mejlPost(b, fDrugo).andExpect(status().isNotFound());
+
+        // skidanje oznake odmah vraća pravilo a
+        prezentacijaService.postaviIspit(prez2, null, null);
+        mvc.perform(get("/public/nalog/fajlovi/{id}", fDrugo).cookie(a)).andExpect(status().isNotFound());
+        mvc.perform(get("/public/nalog/fajlovi/{id}/prikaz", fHtmlDrugo).cookie(a)).andExpect(status().isNotFound());
+        mejlPost(a, fDrugo).andExpect(status().isNotFound());
+        mvc.perform(get("/public/nalog/predmeti/{id}/fajlovi", d.predmetId).cookie(a))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        Thread.sleep(200);
+        assertEquals(1, mejl.poslate().size());
+    }
+
+    @Test
+    void pripremaZaIspitNeOtvaraSlajdove() throws Exception {
+        prezentacijaService.postaviIspit(prez, "1. kolokvijum", LocalDate.of(2026, 12, 9));
+        Cookie a = kolacic(ana);
+        mvc.perform(get("/public/nalog/predmeti/{id}/prezentacije", d.predmetId).cookie(a))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/public/nalog/prezentacije/{id}", prez).cookie(a))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.reason").value("Nije pronađeno."));
+
+        // posle izvođenja sa grupom: slajd prikazan grupi se vidi, a red nosi vežbu i oznaku (front je stavlja pod Ispite)
+        prezentacijaService.postaviVezbu(prez, 7);
+        Long iz = pokreni(prez, l1);
+        jdbc.update("insert into prikazani_slajdovi (izvodjenje_id, slajd_id, grupa_id, prvi_put) values (?, ?, ?, ?)",
+                iz, slajd1, g1, LocalDateTime.now());
+        p.zavrsiIzvodjenje(iz);
+        mvc.perform(get("/public/nalog/predmeti/{id}/prezentacije", d.predmetId).cookie(a))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(prez))
+                .andExpect(jsonPath("$[0].slajdova").value(1))
+                .andExpect(jsonPath("$[0].vezba").value(7))
+                .andExpect(jsonPath("$[0].ispit").value("1. kolokvijum"))
+                .andExpect(jsonPath("$[0].ispitDatum").value("2026-12-09"));
+        mvc.perform(get("/public/nalog/prezentacije/{id}", prez).cookie(a))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.slajdovi.length()").value(1));
     }
 }

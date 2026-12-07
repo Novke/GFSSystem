@@ -27,6 +27,7 @@ import tri.novica.gfssystem.repository.uzivo.PrezentacijaRepository;
 import tri.novica.gfssystem.repository.uzivo.SlajdRepository;
 import tri.novica.gfssystem.dto.uzivo.platno.CrtezSloj;
 import tri.novica.gfssystem.dto.uzivo.platno.Platno;
+import tri.novica.gfssystem.utility.Ispit;
 import tri.novica.gfssystem.utility.Serija;
 import tri.novica.gfssystem.utility.Vezba;
 import tri.novica.gfssystem.validation.PlatnoPP;
@@ -165,6 +166,22 @@ public class PrezentacijaService {
         return info(p);
     }
 
+    /**
+     * Oznaka pripreme za ispit (spec materijala, odeljak 4): {@code ispit} trimovan 1-80 znakova, {@code null} uklanja
+     * oznaku (i tada {@code datum} mora biti {@code null}); provera u {@link Ispit#proveri}. Kao {@link #postaviVezbu}:
+     * zaključava samo red prezentacije (radi i dok se izvodi) i ne menja {@code izmenjeno}. Oznaka je objava: fajlovi
+     * pripreme se odmah vide na nalogu svih studenata predmeta ({@code PristupFajlovima}), slajdovi ne.
+     */
+    public PrezentacijaInfo postaviIspit(Long id, String ispit, LocalDate datum) {
+        Ispit.Oznaka o = Ispit.proveri(ispit, datum);
+        Prezentacija p = prezentacijaRepository.findByIdForUpdate(id).orElseThrow(PrezentacijaService::nijePronadjena);
+        p.setIspit(o.ispit());
+        p.setIspitDatum(o.datum());
+        prezentacijaRepository.flush();
+        log.info("Ispit prezentacije: id={}, ispit={}, datum={}", id, o.ispit(), o.datum());
+        return info(p);
+    }
+
     public PrezentacijaDetails kreiraj(CreatePrezentacijaCmd cmd) {
         return kreiraj(cmd, null);
     }
@@ -264,6 +281,7 @@ public class PrezentacijaService {
         kopija.setDetaljiDozvoljeni(izvor.isDetaljiDozvoljeni());
         kopija.setTema(izvor.getTema());
         kopija.setVezba(izvor.getVezba());
+        // ispit (V31) se ne kopira: oznaka odmah objavljuje fajlove svim studentima predmeta, pa je postavlja nastavnik
         kopija.setKreirano(sada);
         kopija.setIzmenjeno(sada);
         kopija = prezentacijaRepository.save(kopija);
@@ -490,8 +508,11 @@ public class PrezentacijaService {
     // ---------------------------------------------------------------- Klodove izmene (MCP)
 
     /**
-     * Klodova izmena naziva, opisa, teme i broja vežbe. Podešavanja izvođenja ostaju Novicina, pa se ne menjaju. Broj vežbe
-     * ne dira {@code izmenjeno} ({@link #postaviVezbu}); dok se prezentacija izvodi 409 {@value #IZVODI_SE}.
+     * Klodova izmena naziva, opisa, teme, broja vežbe i oznake ispita. Podešavanja izvođenja ostaju Novicina, pa se ne menjaju.
+     * Broj vežbe i oznaka ispita ne diraju {@code izmenjeno} ({@link #postaviVezbu}, {@link #postaviIspit}); dok se
+     * prezentacija izvodi 409 {@value #IZVODI_SE}. Ispit je merge patch po poljima: izostavljen {@code ispit} ostaje,
+     * {@code ispit: null} briše i datum (osim kad je datum izričito poslat: tada 400 {@value Ispit#DATUM_BEZ_ISPITA}),
+     * izostavljen {@code ispitDatum} ostaje uz postojeći ispit. Greška bilo kog polja vraća celu izmenu (jedna transakcija).
      */
     public PrezentacijaInfo izmeniIzSerije(Long id, PrezentacijaPatch patch, String serija) {
         Serija.proveri(serija);
@@ -503,7 +524,13 @@ public class PrezentacijaService {
             sacuvajIzmenu(p);
         }
         if (patch.vezba().postavljeno()) {
-            return postaviVezbu(id, patch.vezba().vrednost());
+            postaviVezbu(id, patch.vezba().vrednost());
+        }
+        if (patch.ispit().postavljeno() || patch.ispitDatum().postavljeno()) {
+            String ispit = patch.ispit().primeni(p.getIspit());
+            LocalDate datum = patch.ispitDatum().postavljeno() ? patch.ispitDatum().vrednost()
+                    : ispit == null ? null : p.getIspitDatum();
+            postaviIspit(id, ispit, datum);
         }
         return info(p);
     }
@@ -1089,7 +1116,7 @@ public class PrezentacijaService {
                 p.getIzmenjeno(), p.isTakmicenje(), p.getTelefonPrikaz(), p.isDetaljiDozvoljeni(),
                 izvodjenjeRepository.countByPrezentacijaId(id), aktivnoIzvodjenjeId(id), p.getTema(), p.getVezba(),
                 VrstaPrezentacije.od(brojPitanja, brojZadataka), brojZadataka, p.getKreirano(),
-                izvodjenjeRepository.poslednjePustanje(id), brojFajlova);
+                izvodjenjeRepository.poslednjePustanje(id), brojFajlova, p.getIspit(), p.getIspitDatum());
     }
 
     private PrezentacijaDetails details(Prezentacija p, List<Slajd> slajdovi) {
@@ -1101,7 +1128,8 @@ public class PrezentacijaService {
                 izvodjenjeRepository.countByPrezentacijaId(p.getId()), aktivnoIzvodjenjeId(p.getId()), p.getTema(),
                 slajdovi.stream().map(s -> SlajdMapper.uDetails(s, platnoJson, zadaciSlajdova.get(s.getId()))).toList(),
                 p.getVezba(), VrstaPrezentacije.od(brojPitanja, brojZadataka), brojZadataka, p.getKreirano(),
-                izvodjenjeRepository.poslednjePustanje(p.getId()), fajloviPrezentacije.broj(p.getId()));
+                izvodjenjeRepository.poslednjePustanje(p.getId()), fajloviPrezentacije.broj(p.getId()), p.getIspit(),
+                p.getIspitDatum());
     }
 
     private Long aktivnoIzvodjenjeId(Long prezentacijaId) {

@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tri.novica.gfssystem.dto.fajlovi.FajlKratko;
 import tri.novica.gfssystem.dto.fajlovi.FajloviPrezentacije;
 import tri.novica.gfssystem.entity.fajlovi.FajlPrezentacije;
+import tri.novica.gfssystem.entity.uzivo.Prezentacija;
 import tri.novica.gfssystem.repository.fajlovi.FajlPrezentacijeRepository;
 import tri.novica.gfssystem.service.portal.KontekstStudenta;
 
@@ -31,10 +32,13 @@ public class NalogFajlovi {
     public record ZaPreuzimanje(String naziv, String medijId) {
     }
 
-    /** Prezentacije predmeta koje nalog otvara i imaju bar jedan fajl, od najnovije održane; 404 za predmet koji student ne sluša. */
+    /**
+     * Prezentacije predmeta koje nalog otvara (pravila a i b iz {@link PristupFajlovima}) i imaju bar jedan fajl: održane od
+     * najnovije, pa neodržane pripreme za ispit po datumu ispita, pa id; 404 za predmet koji student ne sluša.
+     */
     public List<FajloviPrezentacije> spisak(long studentId, Long predmetId) {
         kontekstStudenta.zaPredmet(studentId, predmetId);
-        LinkedHashMap<Long, LocalDateTime> odrzane = pristup.odrzaneZaNalog(studentId, predmetId);
+        LinkedHashMap<Long, LocalDateTime> odrzane = pristup.otvoreneZaNalog(studentId, predmetId);
         Map<Long, List<FajlPrezentacije>> poPrezentaciji = new LinkedHashMap<>();
         for (FajlPrezentacije f : pristup.zaNalog(studentId, predmetId)) {
             poPrezentaciji.computeIfAbsent(f.getPrezentacija().getId(), k -> new ArrayList<>()).add(f);
@@ -44,7 +48,9 @@ public class NalogFajlovi {
             List<FajlPrezentacije> lista = poPrezentaciji.get(e.getKey());
             if (lista == null || lista.isEmpty()) continue;
             List<FajlKratko> kratki = lista.stream().map(FajlMapper::kratko).toList();
-            rez.add(new FajloviPrezentacije(e.getKey(), lista.get(0).getPrezentacija().getNaziv(), e.getValue(), kratki));
+            Prezentacija p = lista.get(0).getPrezentacija();
+            rez.add(new FajloviPrezentacije(e.getKey(), p.getNaziv(), e.getValue(), kratki, p.getVezba(), p.getIspit(),
+                    p.getIspitDatum()));
         }
         return rez;
     }

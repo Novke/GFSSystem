@@ -62,6 +62,16 @@ public class PrezentacijaRest {
         return prezentacijaService.postaviVezbu(id, cmd.getVezba());
     }
 
+    /**
+     * Priprema za ispit: {@code {"ispit": "1. kolokvijum" | null, "datum": "2026-12-09" | null}}, oba ključa obavezna,
+     * višak polja 400; {@code ispit} 1-80 znakova, {@code null} uklanja oznaku (datum tada mora biti {@code null}).
+     */
+    @PatchMapping("/{id}/ispit")
+    @ResponseStatus(HttpStatus.OK)
+    public PrezentacijaInfo ispit(@PathVariable Long id, @RequestBody IspitCmd cmd) {
+        return prezentacijaService.postaviIspit(id, cmd.getIspit(), cmd.getDatum());
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void obrisi(@PathVariable Long id) {

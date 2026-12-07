@@ -588,4 +588,88 @@ class PrezentacijaAlatiDbTest extends McpDbTestOsnova {
         uspeh("obrisi_prezentaciju", mapa("serija", serija, "prezentacijaId", prezentacija, "ocekivanoIzvodjenja", 0));
         assertEquals(0L, jdbc.queryForObject("select count(*) from prezentacije where id = ?", Long.class, prezentacija));
     }
+
+    // ---------------------------------------------------------------- priprema za ispit (V31)
+
+    @Test
+    void izmeniPrezentacijuPostavljaIspitIDatumBezPomeranjaIzmene() {
+        java.sql.Timestamp izmenjeno = jdbc.queryForObject("select izmenjeno from prezentacije where id = ?",
+                java.sql.Timestamp.class, prezentacija);
+        JsonNode r = uspeh("izmeni_prezentaciju", mapa("serija", serija, "prezentacijaId", prezentacija,
+                "ispit", "  1. kolokvijum ", "ispitDatum", "2026-12-09"));
+        assertEquals("1. kolokvijum", r.path("prezentacija").path("ispit").asString(), r.toString());
+        assertEquals("2026-12-09", r.path("prezentacija").path("ispitDatum").asString(), r.toString());
+        assertEquals(izmenjeno, jdbc.queryForObject("select izmenjeno from prezentacije where id = ?",
+                java.sql.Timestamp.class, prezentacija), "oznaka ispita ne pomera datum izmene");
+
+        // prezentacija i prezentacije pokazuju oznaku
+        JsonNode pregled = uspeh("prezentacija", mapa("prezentacijaId", prezentacija));
+        assertEquals("1. kolokvijum", pregled.path("ispit").asString(), pregled.toString());
+        assertEquals("2026-12-09", pregled.path("ispitDatum").asString(), pregled.toString());
+        JsonNode lista = uspeh("prezentacije", mapa("predmetId", predmet.getId()));
+        JsonNode red = null;
+        for (JsonNode x : lista) {
+            if (x.path("id").asLong() == prezentacija) red = x;
+        }
+        assertNotNull(red, lista.toString());
+        assertEquals("1. kolokvijum", red.path("ispit").asString());
+        assertEquals("2026-12-09", red.path("ispitDatum").asString());
+
+        // izostavljeno ostaje: samo naziv, pa samo datum
+        uspeh("izmeni_prezentaciju", mapa("serija", serija, "prezentacijaId", prezentacija, "naziv", "Priprema"));
+        assertEquals("1. kolokvijum", ispit());
+        assertEquals("2026-12-09", ispitDatum());
+        uspeh("izmeni_prezentaciju", mapa("serija", serija, "prezentacijaId", prezentacija, "ispitDatum", null));
+        assertEquals("1. kolokvijum", ispit());
+        assertNull(ispitDatum());
+        uspeh("izmeni_prezentaciju", mapa("serija", serija, "prezentacijaId", prezentacija, "ispitDatum", "2026-12-16"));
+        assertEquals("2026-12-16", ispitDatum());
+
+        // ispit: null skida oznaku zajedno sa datumom; bez oznake prezentacija ih ne piše
+        uspeh("izmeni_prezentaciju", mapa("serija", serija, "prezentacijaId", prezentacija, "ispit", null));
+        assertNull(ispit());
+        assertNull(ispitDatum());
+        pregled = uspeh("prezentacija", mapa("prezentacijaId", prezentacija));
+        assertFalse(pregled.has("ispit"), pregled.toString());
+        assertFalse(pregled.has("ispitDatum"), pregled.toString());
+    }
+
+    @Test
+    void izmeniPrezentacijuOdbijaLosIspitINistaNeUpisuje() {
+        String datumBezIspita = "Datum ispita ide samo uz naziv ispita.";
+        ocekujGresku("izmeni_prezentaciju", mapa("serija", serija, "prezentacijaId", prezentacija,
+                "ispitDatum", "2026-12-09"), datumBezIspita);
+        ocekujGresku("izmeni_prezentaciju", mapa("serija", serija, "prezentacijaId", prezentacija,
+                "ispit", null, "ispitDatum", "2026-12-09"), datumBezIspita);
+        ocekujGresku("izmeni_prezentaciju", mapa("serija", serija, "prezentacijaId", prezentacija,
+                "ispit", "   "), "Naziv ispita mora imati od 1 do 80 znakova.");
+        ocekujGresku("izmeni_prezentaciju", mapa("serija", serija, "prezentacijaId", prezentacija,
+                "ispit", "x".repeat(81)), "Naziv ispita mora imati od 1 do 80 znakova.");
+        for (Object los : List.of("9.12.2026", "2026-02-30", "2026-12-09T10:00", 20261209)) {
+            ocekujGresku("izmeni_prezentaciju", mapa("serija", serija, "prezentacijaId", prezentacija,
+                    "ispit", "1. kolokvijum", "ispitDatum", los), "Neispravan parametar: ispitDatum (datum, npr. 2026-12-09).");
+        }
+        // greška ispita vraća i naziv iz istog poziva (jedna transakcija)
+        ocekujGresku("izmeni_prezentaciju", mapa("serija", serija, "prezentacijaId", prezentacija,
+                "naziv", "Novo ime", "ispit", ""), "Naziv ispita mora imati od 1 do 80 znakova.");
+        assertEquals("Vežbe 1", jdbc.queryForObject("select naziv from prezentacije where id = ?", String.class, prezentacija));
+        assertNull(ispit());
+        assertNull(ispitDatum());
+
+        // prezentacija koja se upravo izvodi se kroz MCP ne menja (ni oznaka ispita)
+        aktivnoIzvodjenje(prezentacija);
+        ocekujGresku("izmeni_prezentaciju", mapa("serija", serija, "prezentacijaId", prezentacija,
+                "ispit", "1. kolokvijum"), IZVODI_SE);
+        assertNull(ispit());
+        jdbc.update("update izvodjenja set status = 'ZAVRSENO', aktivan_kod = null where prezentacija_id = ?", prezentacija);
+    }
+
+    String ispit() {
+        return jdbc.queryForObject("select ispit from prezentacije where id = ?", String.class, prezentacija);
+    }
+
+    String ispitDatum() {
+        return jdbc.queryForObject("select date_format(ispit_datum, '%Y-%m-%d') from prezentacije where id = ?",
+                String.class, prezentacija);
+    }
 }

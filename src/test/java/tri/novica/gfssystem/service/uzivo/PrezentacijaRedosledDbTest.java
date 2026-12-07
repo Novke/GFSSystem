@@ -19,6 +19,7 @@ import tri.novica.gfssystem.repository.PredmetRepository;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Statement;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -145,6 +146,67 @@ class PrezentacijaRedosledDbTest {
         assertEquals("Broj vežbe mora biti od 0 do 99.", e.getMessage());
         assertThrows(SystemException.class, () -> nova("Loš broj", -1));
         assertEquals(404, assertThrows(SystemException.class, () -> service.postaviVezbu(-5L, 1)).getCode());
+    }
+
+    @Test
+    void patchIspitaV31NeMenjaIzmenjenoIRadiIDokSeIzvodi() throws Exception {
+        // V31 još jednom nad postojećim kolonama: bez greške (idempotentno)
+        String sql = new ClassPathResource("db/migration/V31__ispit_prezentacije.sql").getContentAsString(StandardCharsets.UTF_8);
+        jdbc.execute((ConnectionCallback<Void>) veza -> {
+            try (Statement st = veza.createStatement()) {
+                for (String naredba : sql.replaceAll("(?m)^--.*$", "").split(";")) {
+                    if (!naredba.isBlank()) {
+                        st.execute(naredba);
+                    }
+                }
+            }
+            return null;
+        });
+
+        PrezentacijaDetails p = nova("Priprema za 1. kolokvijum", null);
+        assertNull(p.ispit());
+        assertNull(p.ispitDatum());
+        LocalDateTime izmenjeno = service.detalji(p.id()).izmenjeno();
+        LocalDate dan = LocalDate.of(2026, 12, 9);
+
+        PrezentacijaInfo r = service.postaviIspit(p.id(), "  1. kolokvijum ", dan);
+        assertEquals("1. kolokvijum", r.ispit());
+        assertEquals(dan, r.ispitDatum());
+        PrezentacijaDetails d = service.detalji(p.id());
+        assertEquals("1. kolokvijum", d.ispit());
+        assertEquals(dan, d.ispitDatum());
+        assertEquals(izmenjeno, d.izmenjeno(), "oznaka ispita ne pomera datum izmene");
+        assertEquals("1. kolokvijum", service.lista(predmet.getId()).stream()
+                .filter(x -> x.id().equals(p.id())).findFirst().orElseThrow().ispit());
+        assertEquals(java.sql.Date.valueOf(dan),
+                jdbc.queryForObject("select ispit_datum from prezentacije where id = ?", java.sql.Date.class, p.id()));
+
+        // kopija ne nosi oznaku: ona odmah objavljuje fajlove svim studentima predmeta
+        assertNull(service.dupliraj(p.id()).ispit());
+        prezentacije.add(service.lista(predmet.getId()).stream()
+                .filter(x -> !prezentacije.contains(x.id())).findFirst().orElseThrow().id());
+
+        // greške ne upisuju ništa
+        SystemException e = assertThrows(SystemException.class, () -> service.postaviIspit(p.id(), null, dan));
+        assertEquals("Datum ispita ide samo uz naziv ispita.", e.getMessage());
+        assertEquals(400, e.getCode());
+        e = assertThrows(SystemException.class, () -> service.postaviIspit(p.id(), "   ", null));
+        assertEquals("Naziv ispita mora imati od 1 do 80 znakova.", e.getMessage());
+        e = assertThrows(SystemException.class, () -> service.postaviIspit(p.id(), "x".repeat(81), null));
+        assertEquals("Naziv ispita mora imati od 1 do 80 znakova.", e.getMessage());
+        assertEquals("1. kolokvijum", service.detalji(p.id()).ispit());
+        assertEquals(404, assertThrows(SystemException.class, () -> service.postaviIspit(-5L, "Ispit", null)).getCode());
+
+        // dok se izvodi (kao broj vežbe): oznaka se menja, bez datuma
+        izvodjenjeService.pokreni(p.id(), new PokreniCmd(false, grupa.getId(), null));
+        PrezentacijaInfo bezDatuma = service.postaviIspit(p.id(), "Teorija, 1. kolokvijum", null);
+        assertEquals("Teorija, 1. kolokvijum", bezDatuma.ispit());
+        assertNull(bezDatuma.ispitDatum());
+
+        PrezentacijaInfo skinuto = service.postaviIspit(p.id(), null, null);
+        assertNull(skinuto.ispit());
+        assertNull(skinuto.ispitDatum());
+        assertNull(jdbc.queryForObject("select ispit from prezentacije where id = ?", String.class, p.id()));
     }
 
     @Test

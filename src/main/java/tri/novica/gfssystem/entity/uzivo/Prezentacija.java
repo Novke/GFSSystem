@@ -8,6 +8,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import tri.novica.gfssystem.entity.Predmet;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /** Prezentacija predmeta. Slajdovi nisu kolekcija ovde, čitaju se preko {@code SlajdRepository} po {@code rb}. */
@@ -37,6 +38,15 @@ public class Prezentacija {
     /** Redni broj vežbe (0-99, V21): redosled liste, grupisanje i predlog sledeće; {@code null} = bez broja. */
     @Column
     private Integer vezba;
+    /**
+     * Naziv ispita za koji je prezentacija priprema (V31, do 80 znakova, npr. "1. kolokvijum"); {@code null} = obična
+     * prezentacija sa časa. Fajlovi pripreme se na nalogu vide svim studentima predmeta ({@code PristupFajlovima}).
+     */
+    @Column(length = 80)
+    private String ispit;
+    /** Datum ispita (V31), nije obavezan; postoji samo uz {@link #ispit}. */
+    @Column
+    private LocalDate ispitDatum;
     @Column(nullable = false)
     private LocalDateTime kreirano;
     @Column(nullable = false)
