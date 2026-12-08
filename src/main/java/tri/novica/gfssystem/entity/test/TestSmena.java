@@ -11,8 +11,9 @@ import org.hibernate.type.SqlTypes;
 import java.time.LocalDateTime;
 
 /**
- * Smena online testa (u fazi 1 tačno jedna, {@code rb = 1}): ulaz otvoren, pokrenuta, zajednički {@code rok}
- * (pokretanje + trajanje) i zatvaranje. {@code ulazniKod} (4 cifre) je opcion i ne menja se tokom smene.
+ * Smena online testa (u fazi 1 tačno jedna, {@code rb = 1}): ulaz otvoren, pokrenuta, osnovni {@code rok}
+ * (pokretanje + trajanje + nadoknada zastoja) i zatvaranje. Vreme je individualno: rok primerka je osnovni rok + kašnjenje
+ * ulaska posle „Pokreni“ + produženje ({@code StanjeTesta.rok}). {@code ulazniKod} (4 cifre) je opcion i ne menja se tokom smene.
  * <p>
  * {@code otkucaj} (V33) je poslednji trenutak kad je server dokazano radio za pokrenutu smenu; {@code rok} i {@code otkucaj}
  * menja i {@code NadoknadaZastoja} kroz JDBC (uslovni UPDATE), pa entitet piše samo izmenjene kolone ({@link DynamicUpdate}):

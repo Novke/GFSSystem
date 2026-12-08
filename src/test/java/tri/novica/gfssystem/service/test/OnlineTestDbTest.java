@@ -838,6 +838,228 @@ class OnlineTestDbTest {
         assertNull(tri.novica.gfssystem.config.NadoknadaZastojaConfigTestPristup.testId(z));
     }
 
+    // ---------------------------------------------------------------- individualno vreme (odluka 8.12.2026)
+
+    /** Kao da je sve počelo {@code min} minuta ranije: „Pokreni“, osnovni rok, otkucaj i ulasci idu unazad. */
+    void unazad(long testId, int min) {
+        jdbc.update("update test_smene set pokrenuta = pokrenuta - interval ? minute, rok = rok - interval ? minute, "
+                + "otkucaj = otkucaj - interval ? minute, ulaz_otvoren = ulaz_otvoren - interval ? minute where test_id = ?",
+                min, min, min, min, testId);
+        jdbc.update("update test_primerci set usao = usao - interval ? minute where test_id = ? and usao is not null", min, testId);
+    }
+
+    static long msZa(LocalDateTime t) {
+        return t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+    }
+
+    /** Rok u ms je u okviru 5 s od očekivanog (zahtevi u testu traju). */
+    static void oko(LocalDateTime ocekivano, Long rokMs, String poruka) {
+        assertNotNull(rokMs, poruka);
+        assertTrue(Math.abs(rokMs - msZa(ocekivano)) < 5_000, poruka + ": razlika " + (rokMs - msZa(ocekivano)) + " ms");
+    }
+
+    String stanjePrimerka(long testId, long studentId) {
+        return jdbc.queryForObject("select concat(stanje, ':', coalesce(nacin_predaje, '-')) from test_primerci "
+                + "where test_id = ? and student_id = ?", String.class, testId, studentId);
+    }
+
+    @Test
+    void kasniUlazDobijaPunoVremeOdUlaska() {
+        OnlineTest t = napravi();   // 30 min
+        long ana = studenti.get(0);
+        long bora = studenti.get(1);
+        online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        polaganje.ulaz(ana, uA, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.pokreni(t.testId());
+        unazad(t.testId(), 12);
+
+        // Bora ulazi 12 min posle „Pokreni“ i dobija punih 30 min od ulaska
+        LocalDateTime sada = LocalDateTime.now();
+        PolaganjeStudenta b = polaganje.ulaz(bora, uB, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        assertEquals(FazaTesta.U_TOKU, b.faza());
+        assertNotNull(b.zadaci(), "„Pokreni“ je prošao, zadaci se vide odmah");
+        oko(sada.plusMinutes(30), b.rokMs(), "Borin rok");
+        // Ana je ušla pre „Pokreni“: njen rok je osnovni (od „Pokreni“)
+        oko(sada.plusMinutes(18), polaganje.stanje(ana, uA, t.testId()).rokMs(), "Anin rok");
+
+        KonzolaTesta k = online.konzola(t.testId());
+        oko(sada.plusMinutes(30), red(k, bora).rokMs(), "Borin rok u konzoli");
+        oko(sada.plusMinutes(18), red(k, ana).rokMs(), "Anin rok u konzoli");
+        assertEquals(red(k, ana).rokMs(), k.smena().rokMs(), "smena.rokMs = osnovni rok");
+        assertEquals(red(k, bora).rokMs(), k.najkasnijiRokMs());
+        assertEquals(30, k.trajanjeMin());
+        assertNull(red(k, studenti.get(2)).rokMs(), "neušli nema rok");
+    }
+
+    @Test
+    void istekPoPrimerkuIZatvaranjeKadSuSviGotovi() {
+        OnlineTest t = napravi();   // 30 min
+        long ana = studenti.get(0);
+        long bora = studenti.get(1);
+        long ceca = studenti.get(2);
+        online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        polaganje.ulaz(ana, uA, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.pokreni(t.testId());
+        unazad(t.testId(), 20);
+        polaganje.ulaz(bora, uB, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        // još 15 min: Anin rok (osnovni) prošao pre 5 min, Bori ostaje 15 min, Ceca nije ušla
+        unazad(t.testId(), 15);
+        new IstekTestova(smenaRepository, online, nadoknada, Clock.systemDefaultZone()).obradi();
+        assertEquals("PREDAT:ISTEK", stanjePrimerka(t.testId(), ana));
+        assertEquals("U_TOKU:-", stanjePrimerka(t.testId(), bora));
+        assertEquals(StanjeOnline.U_TOKU, online.konzola(t.testId()).stanje());
+        Long zb = polaganje.stanje(bora, uB, t.testId()).zadaci().get(0).zadatakId();
+        polaganje.sacuvaj(bora, uB, t.testId(), zb, new CuvanjeCmd(0, Map.of("a", "1")));
+
+        // Borin rok prošao: zaključan; smena čeka Cecu (nije ušla), ne zatvara se
+        unazad(t.testId(), 16);
+        new IstekTestova(smenaRepository, online, nadoknada, Clock.systemDefaultZone()).obradi();
+        assertEquals("PREDAT:ISTEK", stanjePrimerka(t.testId(), bora));
+        KonzolaTesta k = online.konzola(t.testId());
+        assertEquals(StanjeOnline.U_TOKU, k.stanje());
+        assertNull(k.najkasnijiRokMs(), "niko ne radi");
+
+        // Ceca ulazi kasno i dobija punih 30 min; smena se zatvara tek kad i ona završi
+        LocalDateTime sada = LocalDateTime.now();
+        PolaganjeStudenta c = polaganje.ulaz(ceca, uC, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        assertEquals(FazaTesta.U_TOKU, c.faza());
+        oko(sada.plusMinutes(30), c.rokMs(), "Cecin rok");
+        polaganje.predaj(ceca, uC, t.testId());
+        online.obradiIstekTesta(t.testId());
+        assertEquals(StanjeOnline.ZAVRSEN, online.konzola(t.testId()).stanje());
+        assertEquals("PREDAT:STUDENT", stanjePrimerka(t.testId(), ceca));
+    }
+
+    @Test
+    void neusliCekaNajvisePropisanoAProduziSvimaProduzavaCekanje() {
+        OnlineTest t = napravi();   // 30 min
+        long ana = studenti.get(0);
+        long bora = studenti.get(1);
+        online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        polaganje.ulaz(ana, uA, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.pokreni(t.testId());
+        polaganje.predaj(ana, uA, t.testId());
+        // osnovni rok prošao pre 60 min: Bora i Ceca (nisu ušli) još drže smenu
+        unazad(t.testId(), 90);
+        online.obradiIstekTesta(t.testId());
+        assertEquals(StanjeOnline.U_TOKU, online.konzola(t.testId()).stanje());
+        // dva minuta pre kraja čekanja „Produži svima“ +5 pomera i kraj čekanja neušlih
+        unazad(t.testId(), 58);
+        online.produzi(t.testId(), new ProduziCmd(5, null));
+        unazad(t.testId(), 4);
+        online.obradiIstekTesta(t.testId());
+        assertEquals(StanjeOnline.U_TOKU, online.konzola(t.testId()).stanje(), "kraj čekanja pomeren za 5 min");
+        unazad(t.testId(), 4);
+        online.obradiIstekTesta(t.testId());
+        assertEquals(StanjeOnline.ZAVRSEN, online.konzola(t.testId()).stanje(), "ne čeka zauvek");
+        assertEquals("DODELJEN:-", stanjePrimerka(t.testId(), bora));
+        assertEquals(FazaTesta.ZAVRSEN, polaganje.ulaz(bora, uB, t.testId(), new UlazCmd(null, false), "1.1.1.1").faza());
+    }
+
+    @Test
+    void zavrsiJeKrajZaSveIIndividualniRok() {
+        OnlineTest t = napravi();
+        long ana = studenti.get(0);
+        long bora = studenti.get(1);
+        online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        polaganje.ulaz(ana, uA, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.pokreni(t.testId());
+        unazad(t.testId(), 35);
+        polaganje.ulaz(bora, uB, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.zavrsi(t.testId());
+        assertEquals("PREDAT:ISTEK", stanjePrimerka(t.testId(), ana), "Anin rok je prošao pre 5 min");
+        assertEquals("PREDAT:NASTAVNIK", stanjePrimerka(t.testId(), bora), "Bora je još imao vremena");
+        assertEquals(StanjeOnline.ZAVRSEN, online.konzola(t.testId()).stanje());
+    }
+
+    @Test
+    void produziIVratiPoIndividualnomRoku() {
+        OnlineTest t = napravi();   // 30 min
+        long ana = studenti.get(0);
+        long bora = studenti.get(1);
+        online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        polaganje.ulaz(ana, uA, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.pokreni(t.testId());
+        unazad(t.testId(), 25);
+        LocalDateTime sada = LocalDateTime.now();
+        polaganje.ulaz(bora, uB, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        long pb = red(online.konzola(t.testId()), bora).primerakId();
+
+        KonzolaTesta k = online.produzi(t.testId(), new ProduziCmd(10, pb));
+        oko(sada.plusMinutes(40), red(k, bora).rokMs(), "Bora +10");
+        oko(sada.plusMinutes(5), red(k, ana).rokMs(), "Ana bez produženja");
+        k = online.produzi(t.testId(), new ProduziCmd(2, null));
+        oko(sada.plusMinutes(42), red(k, bora).rokMs(), "Bora +10 +2");
+        oko(sada.plusMinutes(7), red(k, ana).rokMs(), "Ana +2");
+        oko(sada.plusMinutes(42), k.najkasnijiRokMs(), "najkasniji");
+
+        // „Vrati“: vraćeni primerak radi do svog (individualnog) roka
+        polaganje.predaj(bora, uB, t.testId());
+        k = online.vrati(t.testId(), pb);
+        assertEquals(StanjePrimerkaKonzole.RADI, red(k, bora).stanje());
+        oko(sada.plusMinutes(42), red(k, bora).rokMs(), "vraćen do svog roka");
+        Long zb = polaganje.stanje(bora, uB, t.testId()).zadaci().get(0).zadatakId();
+        polaganje.sacuvaj(bora, uB, t.testId(), zb, new CuvanjeCmd(0, Map.of("a", "3")));
+    }
+
+    @Test
+    void nadoknadaZastojaDajeVremeSvimaKojiRade() {
+        OnlineTest t = pokrenut();   // Ana i Ceca ušle pre „Pokreni“, Bora nije
+        long ana = studenti.get(0);
+        long bora = studenti.get(1);
+        unazad(t.testId(), 10);
+        polaganje.ulaz(bora, uB, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        KonzolaTesta pre = online.konzola(t.testId());
+
+        PomerljivSat sat = new PomerljivSat(Instant.now());
+        NadoknadaZastoja n = instanca(sat);
+        jdbc.update("update test_smene set otkucaj = ? where test_id = ?", sat.lokalno(), t.testId());
+        n.proveri(t.testId());
+        sat.pomeri(300);
+        n.proveri(t.testId());
+
+        KonzolaTesta posle = online.konzola(t.testId());
+        assertEquals(300_000L, red(posle, ana).rokMs() - red(pre, ana).rokMs(), "Ana +5 min");
+        assertEquals(300_000L, red(posle, bora).rokMs() - red(pre, bora).rokMs(), "Bora (kasni ulaz) +5 min");
+        assertEquals(300_000L, posle.smena().rokMs() - pre.smena().rokMs(), "osnovni rok +5 min");
+        assertEquals(3, zastoji(t.testId()), "ZASTOJ svima koji rade (Ana, Bora, Ceca)");
+        oko(LocalDateTime.now().plusMinutes(30 + 5), red(posle, bora).rokMs(), "Bora: 30 min od ulaska + 5 min zastoja");
+    }
+
+    /** Teorija (10 min) i zadaci (30 min) pokrenuti zajedno: ko prvo radi zadatke ne gubi vreme na teoriji. */
+    @Test
+    void dvaTestaIstovremeno() {
+        LocalDate danas = LocalDate.now();
+        OnlineTest teorija = online.kreiraj(new NoviOnlineTestCmd(sablon, grupa, tip, danas, 10, null, null, studenti.subList(0, 3),
+                false, false, PrikazPoena.NA_OBJAVI, true));
+        testovi.add(teorija.testId());
+        OnlineTest zadaci = napravi();
+        long ana = studenti.get(0);
+        long bora = studenti.get(1);
+        long ceca = studenti.get(2);
+        for (OnlineTest t : List.of(teorija, zadaci)) {
+            online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+            online.pokreni(t.testId());
+        }
+        polaganje.ulaz(ana, uA, teorija.testId(), new UlazCmd(null, false), "1.1.1.1");
+        polaganje.ulaz(bora, uB, teorija.testId(), new UlazCmd(null, false), "1.1.1.1");
+        polaganje.ulaz(ceca, uC, zadaci.testId(), new UlazCmd(null, false), "1.1.1.1");
+        // 25 min kasnije: teorija je istekla Ani i Bori, ali čeka Cecu, koja je radila zadatke
+        unazad(teorija.testId(), 25);
+        unazad(zadaci.testId(), 25);
+        new IstekTestova(smenaRepository, online, nadoknada, Clock.systemDefaultZone()).obradi();
+        assertEquals("PREDAT:ISTEK", stanjePrimerka(teorija.testId(), ana));
+        assertEquals("PREDAT:ISTEK", stanjePrimerka(teorija.testId(), bora));
+        assertEquals(StanjeOnline.U_TOKU, online.konzola(teorija.testId()).stanje());
+        PolaganjeStudenta posleZadataka = polaganje.predaj(ceca, uC, zadaci.testId());
+        assertEquals(teorija.testId(), posleZadataka.sledeci().testId(), "„Sledi: teorija“");
+
+        LocalDateTime sada = LocalDateTime.now();
+        PolaganjeStudenta c = polaganje.ulaz(ceca, uC, teorija.testId(), new UlazCmd(null, false), "1.1.1.1");
+        assertEquals(FazaTesta.U_TOKU, c.faza());
+        oko(sada.plusMinutes(10), c.rokMs(), "Ceca ima punih 10 min teorije");
+    }
+
     // ---------------------------------------------------------------- pomoćno
 
     /**

@@ -13,8 +13,9 @@ import java.util.List;
 
 /**
  * Istek online testova bez otvorenog ekrana (spec 12: ocena ne zavisi od klijenta): na 15 s pronalazi pokrenute,
- * nezatvorene smene čiji je zajednički rok prošao i za svaki test u posebnoj transakciji zaključava istekle primerke i
- * zatvara smenu kad je rok prošao svima ({@link OnlineTestService#obradiIstekTesta}). Isto radi lenjo svako čitanje
+ * nezatvorene smene čiji je osnovni rok prošao (individualni rok primerka nikad nije pre osnovnog, pa je to dovoljan
+ * predfilter) i za svaki test u posebnoj transakciji zaključava istekle primerke i zatvara smenu kad su svi gotovi
+ * ({@link OnlineTestService#obradiIstekTesta}). Isto radi lenjo svako čitanje
  * nastavnika. Pre toga osvežava otkucaj pokrenutih smena i nadoknađuje zastoj ({@link NadoknadaZastoja}). Cron
  * {@code gfs.testovi.istek.cron} ({@code -} gasi raspored i nadoknadu, testovi ga gase).
  */

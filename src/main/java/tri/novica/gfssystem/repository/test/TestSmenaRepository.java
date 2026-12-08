@@ -18,7 +18,10 @@ public interface TestSmenaRepository extends JpaRepository<TestSmena, Long> {
 
     List<TestSmena> findByTestIdIn(java.util.Collection<Long> testIds);
 
-    /** Pokrenute, nezatvorene smene čiji je zajednički rok prošao pre {@code pre}: kandidati za zatvaranje po isteku. */
+    /**
+     * Pokrenute, nezatvorene smene čiji je osnovni rok prošao pre {@code pre}: kandidati za istek i zatvaranje. Rok primerka
+     * ({@code StanjeTesta.rok}) nikad nije pre osnovnog, pa smena kojoj osnovni rok nije prošao nema šta da istekne.
+     */
     @Query("select s from TestSmena s where s.pokrenuta is not null and s.zatvorena is null and s.rok < :pre")
     List<TestSmena> istekle(@Param("pre") LocalDateTime pre);
 
