@@ -201,7 +201,40 @@ class McpOpsegTest {
             "TemeZaVezbanje.otvoreno(Long)",
             "TemeZaVezbanje.otvori(Long, Long)",
             "TemeZaVezbanje.zatvori(Long, Long)",
-            "IzvodjenjeService.rezultati(Long)");
+            "IzvodjenjeService.rezultati(Long)",
+            // McpOcene: domaći i testovi na papiru (čitanje, upis po studentu, prag); bez pravljenja i brisanja
+            "DomaciService.pretraga(DomaciFilter, Pageable)",
+            "DomaciService.getDomaci(Long)",
+            "DomaciService.dodajEvidentaciju(CreateUradjenDomaciCmd)",
+            "TestService.pretraga(TestFilter, Pageable)",
+            "TestService.findById(Long)",
+            "TestService.dodajIspitanika(Long, Long)",
+            "TestService.evidentirajIspitanika(EvidentirajPolaganjeCmd, Long)",
+            "TestService.postaviPragProlaza(Long, PragProlazaCmd)",
+            // McpOcene: online test (čitanje, konzola dok traje, ocena, ispravke ključa, objava); bez toka testa i izvlačenja
+            "OnlineTestService.online(Long)",
+            "OnlineTestService.konzola(Long)",
+            "OnlineTestService.produzi(Long, ProduziCmd)",
+            "OnlineTestService.vrati(Long, Long)",
+            "OnlineTestService.ponisti(Long, Long, NapomenaCmd)",
+            "OnlineTestService.prepisivao(Long, Long, PrepisivaoCmd)",
+            "RezultatiOnlineTesta.rezultati(Long)",
+            "RezultatiOnlineTesta.primerak(Long, Long)",
+            "RezultatiOnlineTesta.odgovori(Long)",
+            "RezultatiOnlineTesta.rucniPoeni(Long, Long, RucniPoeniCmd)",
+            "RezultatiOnlineTesta.ispravi(Long, IspravkaCmd)",
+            "RezultatiOnlineTesta.vratiIspravku(Long, Long)",
+            "RezultatiOnlineTesta.objavi(Long, ObjavaCmd)",
+            "RezultatiOnlineTesta.povuciObjavu(Long)",
+            "SablonTestaService.spisak(Long, boolean)",
+            "SablonTestaService.detalji(Long)",
+            // McpOcene: koeficijenti, predlozi ocena (isto što i front) i objava ocena studentima
+            "OcenjivanjeService.getKoeficijenti(Long)",
+            "OcenjivanjeService.saveKoeficijenti(Long, SaveKoeficijentiCmd)",
+            "OcenjivanjeService.getRezultati(Long, GetOceneCmd)",
+            "ObjavaOcenaServis.stanje(Long, Long)",
+            "ObjavaOcenaServis.objavi(Long, Long)",
+            "ObjavaOcenaServis.povuci(Long, Long)");
 
     /** Statički čisti pomoćnici iz {@code service..} ({@code public static} u {@code final} klasi koja nije bean). */
     static final Set<String> DOZVOLJENI_POMOCNICI = Set.of(

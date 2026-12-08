@@ -5,6 +5,7 @@ import tri.novica.gfssystem.mcp.servis.McpAnkete;
 import tri.novica.gfssystem.mcp.servis.McpStudenti;
 import tri.novica.gfssystem.mcp.servis.McpBanka;
 import tri.novica.gfssystem.mcp.servis.McpFajlovi;
+import tri.novica.gfssystem.mcp.servis.McpOcene;
 import tri.novica.gfssystem.mcp.servis.McpIzvodjenja;
 import tri.novica.gfssystem.mcp.servis.McpKontekst;
 import tri.novica.gfssystem.mcp.servis.McpNastava;
@@ -72,7 +73,17 @@ class McpFasadeTest {
                     "dodaj(CreateStudentCmd, String, String)", "izmeni(Long, IzmenaStudenta, String)",
                     "beleska(Long, Long, String, boolean, String)", "waLink(Long, String, String)",
                     "upisi(Long, Long)", "odluci(Long, OdlukaUpisa, Long, String, String)",
-                    "kodZaDiktiranje(Long, String)", "nalog(Long, RadnjaNaloga, String)")));
+                    "kodZaDiktiranje(Long, String)", "nalog(Long, RadnjaNaloga, String)")),
+            Map.entry(McpOcene.class, Set.of("domaci(Long, DomaciFilter, int)",
+                    "evidentirajDomaci(Long, Long, Integer, String, Boolean, String)", "testovi(Long, TestFilter, int)",
+                    "evidentirajTest(Long, Long, TestGrupa, Double, Boolean, String, String)",
+                    "pragProlaza(Long, Integer, Boolean, String)",
+                    "onlineTest(Long, DeoOnlineTesta, Long, Integer, Long, int)", "sabloniTesta(Long, Long, Boolean)",
+                    "ocenaOnlineTesta(Long, RadnjaOceneTesta, McpOcenaOnline, String)",
+                    "objavaTesta(Long, Boolean, Boolean, String)",
+                    "konzolaOnlineTesta(Long, RadnjaKonzoleTesta, Long, Integer, String, Boolean, String)",
+                    "ocene(Long, DeoOcena, Long, int)", "koeficijentiOcenjivanja(Long, SaveKoeficijentiCmd, String)",
+                    "objavaOcena(Long, Long, Boolean, String)")));
 
     static String kljuc(Method m) {
         return m.getName() + Arrays.stream(m.getParameterTypes()).map(Class::getSimpleName)
