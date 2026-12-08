@@ -637,7 +637,7 @@ through the plan's "Tačke proširenja za B i A2".
   SDK's schema check would answer in technical English before `McpOmotac`), a transport JSON mapper that keeps `null` in maps
   (merge patch needs `"opis": null`) and `immediateExecution` (the tool runs on the request thread and sees request
   attributes). Server instructions (`initialize`, <= 4 000 chars) are `resources/mcp/uputstva.md`, read as UTF-8 by a bean
-  post-processor (Boot reads `.properties` as ISO-8859-1); the `vodic` tool serves `mcp/vodic-{banka,pitanja,pravila,ankete}.md`
+  post-processor (Boot reads `.properties` as ISO-8859-1); the `vodic` tool serves `mcp/vodic-{banka,pitanja,pravila,ankete,nastava}.md`
   (`VodicTema`, <= 16 000 chars each, read at startup).
 - **Properties, also in the test `application.properties`** (it shadows the main file; without them a STREAMABLE server or
   nothing starts): `spring.ai.mcp.server.*` (protocol, type, `name=gfs`, version, `streamable-http.mcp-endpoint=/mcp`,
@@ -671,8 +671,9 @@ through the plan's "Tačke proširenja za B i A2".
   `HIGHEST_PRECEDENCE + 10`) runs before the Spring Security filter (`-100`) and stays the only authority there; any other path
   under `/mcp` goes through the main chain as ADMIN, so the key opens nothing else and a teacher cookie alone never opens MCP
   (`security/McpLanacIT`, `McpLanacIskljucenIT`, real Tomcat).
-- **Package `mcp`:** `alati/` (`KontekstAlati`, `BankaAlati`, `VarijanteAlati`, `PrezentacijaAlati`, `IzvodjenjaAlati`; 45 `@McpTool` methods, Serbian snake_case ASCII names, object parameter types (`Long`, `Boolean`), never primitives, every write tool takes a
-  required `serija`), `servis/` (facades `McpKontekst`, `McpBanka`, `McpPrezentacije`, the MCP DTO records `Mcp*` and the helpers
+- **Package `mcp`:** `alati/` (`KontekstAlati`, `BankaAlati`, `VarijanteAlati`, `PrezentacijaAlati`, `IzvodjenjaAlati`, `FajloviAlati`, `AnketeAlati`,
+  `StudentiAlati`, `NastavaAlati`, `OceneAlati`; 100 `@McpTool` methods, Serbian snake_case ASCII names, object parameter types (`Long`, `Boolean`), never primitives, every write tool takes a
+  required `serija`), `servis/` (facades `McpKontekst`, `McpBanka`, `McpPrezentacije`, `McpFajlovi`, `McpIzvodjenja`, `McpAnkete`, `McpStudenti`, `McpNastava`, `McpOcene`, the MCP DTO records `Mcp*` and the helpers
   `McpSlika`, `PrezentacijaPregled`, `PlatnoPregled`, `VodicTema`, `ZahtevSlike`), `rest/McpUploadRest`, and the core
   `McpKonfig`, `McpKljucevi`, `McpKljucFilter`, `McpUkljucenje`, `McpOmotac`, `McpGreske`, `McpPoziv`, `McpZahtev`, `McpPatch`,
   `McpOdgovor`, `McpLinkovi`, `McpBudzet`. Tools are thin and **never `@Transactional`**: the body is
@@ -692,6 +693,18 @@ through the plan's "Tačke proširenja za B i A2".
   `ponisti_seriju`, `ukljuci_temu`, `izmeni_polja_grupe`), the full name length, the series check, and that the description of
   every non-idempotent write ends with `McpAlati.NE_PONAVLJAJ`. A new tool = a row there, its facade method in
   `McpFasadeTest.METODE` and, for a new service call, a row in `DOZVOLJENE_METODE`.
+- **Everything the teacher does (since 2026-12-08, spec `2026-12-08-mcp-sve-design.md` in the wrapper repo):** `StudentiAlati`/`McpStudenti`
+  (groups, students, intake, notes, WA link, dictated code, account actions), `NastavaAlati`/`McpNastava` (lectures and activities, timetable and
+  termini, dashboard, notifications, practice, run results) and `OceneAlati`/`McpOcene` (homework, paper tests, online test, grading coefficients
+  and publication). **Personal data:** these facades return a `JsonNode` built with the app `JsonMapper` and strip the keys `email`, `brojTelefona`,
+  `datumRodjenja`, `opstina` and `token` at every depth (fail-closed: a DTO that later nests a `StudentInfo` or an intake session cannot leak them);
+  only `student_licno` returns contacts, notes and behaviour flags. Absence reasons only with `razlozi: true`, notification `ip` never, online-test
+  solution SVG ids never. Thirteen of them are card tools (`TraziPotvrdu`): everything that changes a grade, what students see or get by mail, or a
+  student account. `McpOpsegTest.ZABRANJENE_KLASE` keeps sessions, student login, attempts, app keys, mail, LTI, student identity and the live-run
+  internals forbidden, and `ZABRANJENE_METODE` the deletes of lectures, homework, tests and timetables plus live-run commands and moderation.
+  `StudentNalogServis.kodZaDiktiranje`/`posaljiKod` are `Propagation.NEVER`: facades are not transactional, keep it that way. The `vodic` topic
+  `nastava` (`mcp/vodic-nastava.md`) is the guide; `DB` tests `StudentiAlatiDbTest`, `NastavaAlatiDbTest`, `OceneAlatiDbTest` check every read for
+  the test student's mail and phone.
 - **Arguments:** `McpOmotac` wraps every stateless tool spec before Spring AI binds the arguments: a key outside the tool's
   schema or inside an object argument (by the parameter's Java type) is `Nepoznato polje 'slajd.pitanje.x'.`, a wrong type or
   `null` for a primitive is `Neispravan format podataka.`, as is a binding error before the method; an exception outside the
