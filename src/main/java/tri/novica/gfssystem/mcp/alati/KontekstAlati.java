@@ -37,11 +37,12 @@ public class KontekstAlati {
     @McpTool(name = "vodic", description = "Vodič za rad sa GFS-om, kao tekst. Teme: `pravila` (tok rada, nacrti, serije, "
             + "isključene teme, pregled, poništavanje; čitaj pre prvog upisa), `banka` (LaTeX za telefon, preambula, "
             + "zabranjene komande, prilozi, šema polja i odgovori, slike rendera), `pitanja` (INFO, PITANJE i ZADATAK slajdovi, formule, "
-            + "granice), `ankete` (brza anketa: sačuvana pitanja, prečice, pokretanje, rezultat). Pročitaj temu pre rada u toj "
+            + "granice), `ankete` (brza anketa: sačuvana pitanja, prečice, pokretanje, rezultat), `nastava` (studenti i grupe, lični podaci, predavanja, raspored, domaći, testovi, "
+            + "ocene, kod za diktiranje, šta ide uz karticu). Pročitaj temu pre rada u toj "
             + "oblasti.",
             annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true,
                     openWorldHint = false))
-    public CallToolResult vodic(@McpToolParam(description = "Tema vodiča: `pravila`, `banka`, `pitanja` ili `ankete`.") String tema) {
+    public CallToolResult vodic(@McpToolParam(description = "Tema vodiča: `pravila`, `banka`, `pitanja`, `ankete` ili `nastava`.") String tema) {
         return McpGreske.izvrsi("vodic", poziv -> odgovor.tekst(kontekst.vodic(tema)));
     }
 
