@@ -44,9 +44,10 @@ import java.util.stream.Collectors;
  * pa varijante (izvlačenje); studentske izmene zaključavaju samo red primerka, pa ciklusa nema. Vreme ide kroz
  * {@link Clock}, slučajnost kroz {@link Random} bean (seme testa za prvo izvlačenje).
  * <p>
- * <b>Istek:</b> primerak čiji je rok (zajednički rok smene + produženje + 10 s) prošao zaključava se sa onim što je
- * sačuvano ({@code ISTEK}), a smena se zatvara kad je rok prošao svima; to radi zakazani posao ({@link IstekTestova}) i
- * lenjo svako čitanje nastavnika ({@link #obradiIstek}).
+ * <b>Istek:</b> vreme za rad je individualno: rok primerka je {@code max(usao, pokrenuta) + trajanje + produženje +
+ * nadoknada zastoja} ({@link StanjeTesta#rok}). Primerak čiji je rok + 10 s prošao zaključava se sa onim što je sačuvano
+ * ({@code ISTEK}), a smena se zatvara kad su svi ušli gotovi i nijedan neušli više ne čeka ({@link #obradiIstek}); to radi
+ * zakazani posao ({@link IstekTestova}) i lenjo svako čitanje nastavnika.
  */
 @Service
 @Transactional
@@ -534,6 +535,7 @@ public class OnlineTestService {
         return online(test);
     }
 
+    /** „Pokreni“: kapija (pre njega niko ne vidi zadatke) i osnovni rok smene; vreme svakom teče od ulaska ({@link StanjeTesta#rok}). */
     public OnlineTest pokreni(Long testId) {
         Test test = zakljucaj(testId);
         TestSmena smena = smena(test);
@@ -655,8 +657,10 @@ public class OnlineTestService {
     }
 
     /**
-     * Lenji istek (pozivalac drži ključ testa): primerci kojima je rok uz toleranciju prošao se zaključavaju ({@code ISTEK});
-     * kad je rok prošao svima otvorenim, smena se zatvara.
+     * Lenji istek (pozivalac drži ključ testa): primerci kojima je individualni rok ({@link StanjeTesta#rok}) uz toleranciju
+     * prošao se zaključavaju ({@code ISTEK}). Smena se zatvara sama kad je prošao osnovni rok, svaki ušli primerak je predat
+     * ili mu je rok prošao, i nijedan neušli student više ne čeka ({@link StanjeTesta#krajCekanja}): neušli ne sme da bude
+     * odsečen dok kasni ili radi drugi test istog dana, a ne drži smenu otvorenom zauvek. „Završi“ je kraj za sve.
      */
     void obradiIstek(Test test, TestSmena smena) {
         if (smena.getPokrenuta() == null || smena.getZatvorena() != null) return;
@@ -671,6 +675,11 @@ public class OnlineTestService {
         boolean svimaIstekao = true;
         for (TestPrimerak p : primerci) {
             if (!StanjeTesta.otvoren(p)) continue;
+            if (!StanjeTesta.usao(p)) {
+                // neušli: vreme mu još ne teče; smena ga čeka do kraja čekanja
+                if (!sada.isAfter(StanjeTesta.krajCekanja(smena, p))) svimaIstekao = false;
+                continue;
+            }
             if (!StanjeTesta.istekao(smena, p, sada)) {
                 svimaIstekao = false;
                 continue;
@@ -982,6 +991,7 @@ public class OnlineTestService {
         List<StudentKonzole> studenti = new ArrayList<>();
         int usli = 0;
         int predalo = 0;
+        LocalDateTime najkasniji = null;
         for (TestPrimerak p : primerci) {
             Student s = p.getStudent();
             int popunjeno = 0;
@@ -1000,19 +1010,24 @@ public class OnlineTestService {
             int promena = (int) d.stream().filter(x -> "PREUZEO".equals(x.getVrsta())).count();
             if (p.getUsao() != null) usli++;
             if (p.getStanje() == StanjePrimerka.PREDAT) predalo++;
+            LocalDateTime rok = StanjeTesta.rok(smena, p);
+            if (p.getStanje() == StanjePrimerka.U_TOKU && rok != null && (najkasniji == null || rok.isAfter(najkasniji))) {
+                najkasniji = rok;
+            }
             if (test.isPotvrdaIdentiteta() && p.getStanje() != StanjePrimerka.PONISTEN && p.getUsao() != null
                     && !potvrdjeni.containsKey(p.getId())) {
                 cekajuPotvrdu++;
             }
             studenti.add(new StudentKonzole(p.getId(), s.getId(), s.getIme(), s.getPrezime(), s.getIndeks(), p.getGrupaTesta(),
-                    StanjeTesta.konzola(smena, p), popunjeno, ukupno, StanjeTesta.ms(StanjeTesta.rok(smena, p), clock),
+                    StanjeTesta.konzola(smena, p), popunjeno, ukupno, StanjeTesta.ms(rok, clock),
                     p.getProduzenjeMin(), p.getPredato(), p.getAktivniUredjajId() != null && racunari.contains(p.getAktivniUredjajId()),
                     promena, napustanja, (int) (ms / 1000), drugaMreza.contains(p.getId()), p.isPrepisivao(), p.getPoeni(),
                     potvrdjeni.get(p.getId())));
         }
         return new KonzolaTesta(test.getId(), StanjeTesta.stanje(smena), smenaDto(smena), clock.millis(),
                 test.getMaxPoena() == null ? 0 : test.getMaxPoena(), usli, predalo, primerci.size(), List.copyOf(studenti),
-                test.isPotvrdaIdentiteta(), cekajuPotvrdu);
+                test.isPotvrdaIdentiteta(), cekajuPotvrdu, test.getTrajanjeMin() == null ? 0 : test.getTrajanjeMin(),
+                StanjeTesta.ms(najkasniji, clock));
     }
 
     /** Primerci čija se mreža razlikuje od većine u smeni (tek kad ima bar pet učesnika sa adresom). */

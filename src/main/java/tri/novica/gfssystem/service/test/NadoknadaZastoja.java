@@ -21,8 +21,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Nadoknada zastoja online testa: kad server (ili baza na istoj mašini) nije radio duže od {@link #PRAG} dok je smena u toku
- * (spot prekid: hibernacija sa zamrznutim JVM-om ili hladan start), zajednički rok smene se pomera za dužinu razmaka, jednom
- * po zastoju, pre nego što bilo šta proceni istek.
+ * (spot prekid: hibernacija sa zamrznutim JVM-om ili hladan start), osnovni rok smene se pomera za dužinu razmaka, jednom
+ * po zastoju, pre nego što bilo šta proceni istek. Rok svakog primerka je osnovni rok + kašnjenje ulaska + produženje
+ * ({@link StanjeTesta#rok}), pa pomeraj dobijaju svi koji rade; ko uđe posle zastoja dobija ga takođe (najviše dužinu
+ * zastoja više, nikad manje), što je cena modela bez kolone po primerku.
  * <ul>
  *   <li><b>Znak života</b> je {@code test_smene.otkucaj} u bazi (preživi hladan start): postavlja ga „Pokreni“, osvežavaju ga
  *       zakazani posao isteka ({@link #proveriSve}, na 15 s) i svaki zahtev na test ({@link #proveri}, kroz
