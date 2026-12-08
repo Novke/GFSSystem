@@ -31,8 +31,9 @@ import java.time.Clock;
  * postavlja host nginx, a Springov {@code Cache-Control} bi pregazio dugi keš {@code /public/mediji}.
  * <p>
  * Pravila su iz {@link PristupMatrica}; poslednje je {@code anyRequest().hasRole("ADMIN")}: zaboravljen endpoint je
- * zaključan. {@code StrictHttpFirewall} (podrazumevani u {@code FilterChainProxy}) odbija {@code ;}, {@code %2f},
- * {@code //}, {@code ..}, {@code \} pre bilo kog pravila; {@link #odbijenZahtev()} od toga pravi 400 JSON.
+ * zaključan. Sesiju RACUNAR (računar u učionici) pre pravila dodatno sužava {@link RacunarSamoTestFilter} na test.
+ * {@code StrictHttpFirewall} (podrazumevani u {@code FilterChainProxy}) odbija {@code ;}, {@code %2f}, {@code //},
+ * {@code ..}, {@code \} pre bilo kog pravila; {@link #odbijenZahtev()} od toga pravi 400 JSON.
  * Filteri nisu beanovi (Boot bi ih inače registrovao još jednom kao servlet filtere).
  */
 @Configuration
@@ -99,6 +100,8 @@ public class SecurityConfig {
                 .addFilterAfter(new ProveraPoreklaFilter(CorsConfig.origini(frontUrl),
                         ProveraPoreklaFilter.LTI_IZUZECI), CorsFilter.class)
                 .addFilterBefore(new GfsAutentikacijaFilter(nastavnici, studenti, clock), AnonymousAuthenticationFilter.class)
+                // posle identiteta (isti red, redosled dodavanja): sesija RACUNAR vidi samo test
+                .addFilterAfter(new RacunarSamoTestFilter(), GfsAutentikacijaFilter.class)
                 .authorizeHttpRequests(a -> a
                         // greška iz već puštenog zahteva (npr. Tomcat sendError) ne sme postati 401
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()

@@ -6,6 +6,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -19,6 +24,8 @@ import tri.novica.gfssystem.entity.test.PrikazPoena;
 import tri.novica.gfssystem.entity.test.RezimTesta;
 import tri.novica.gfssystem.entity.test.VrstaIspravke;
 import tri.novica.gfssystem.exceptions.SystemException;
+import tri.novica.gfssystem.security.Kolacici;
+import tri.novica.gfssystem.security.RacunarSamoTestFilter;
 import tri.novica.gfssystem.repository.PolaganjeRepository;
 import tri.novica.gfssystem.service.TestService;
 import tri.novica.gfssystem.service.banka.GrupaZadatakaService;
@@ -36,6 +43,9 @@ import java.util.*;
 import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
  * Online test nad pravom MySQL bazom (Flyway, kao CI): šablon iz TEST banke, pravljenje, tok, polaganje studenta (ulazni kod,
@@ -44,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * poziv servisa se commit-uje, test čisti za sobom.
  */
 @SpringBootTest
+@AutoConfigureMockMvc
 class OnlineTestDbTest {
 
     static final String SEMA = """
@@ -65,6 +76,7 @@ class OnlineTestDbTest {
     @Autowired PlatformTransactionManager transakcije;
     @Autowired NadoknadaZastoja nadoknada;
     @Autowired tri.novica.gfssystem.repository.test.TestSmenaRepository smenaRepository;
+    @Autowired MockMvc mvc;
 
     long predmet, grupa, tip, koren, list;
     final List<Long> studenti = new ArrayList<>();
@@ -463,6 +475,86 @@ class OnlineTestDbTest {
                 + "where p.test_id = ? and d.vrsta = 'RACUNAR_OD_NASTAVNIKA'", Integer.class, t.testId()));
         // potrošen zahtev se više ne nalazi
         greska(404, PrijavaRacunaraService.NEMA_RACUNARA, () -> online.racunar(t.testId(), new RacunarCmd(ana, broj, true)));
+    }
+
+    /**
+     * Bezbednosna ispravka 9.12.2026, kroz pravi bezbednosni lanac (MockMvc): sesija RACUNAR prolazi ceo tok testa (spisak,
+     * ulaz, stanje, čuvanje, meki znak, predaja, rezultat, ostali testovi predmeta), a nalog van testa joj je 403; ista
+     * stvar iz obične sesije (KOD) radi kao pre.
+     */
+    @Test
+    void racunarKrozLanacVidiSamoTest() throws Exception {
+        OnlineTest t = napraviPodrazumevano(LocalDate.now());   // samo računar, poeni odmah, potvrda identiteta
+        online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        long ana = studenti.get(0);
+        Cookie racunar = sesija(ana, "RACUNAR");
+        Cookie telefon = sesija(ana, "KOD");
+        String test = "/public/nalog/testovi/" + t.testId();
+
+        MvcResult spisak = posalji(get("/public/nalog/testovi"), racunar, 200);
+        assertTrue(spisak.getResponse().getContentAsString().contains("\"testId\":" + t.testId()));
+        posalji(post(test + "/ulaz").contentType(MediaType.APPLICATION_JSON).content("{\"kod\":null,\"preuzmi\":false}"), racunar, 200);
+        online.pokreni(t.testId());
+        PolaganjeStudenta radi = json.readValue(posalji(get(test), racunar, 200).getResponse().getContentAsString(),
+                PolaganjeStudenta.class);
+        assertEquals(FazaTesta.U_TOKU, radi.faza());
+        assertTrue(radi.racunar());
+        ZadatakTesta z = radi.zadaci().get(0);
+        posalji(put(test + "/zadaci/" + z.zadatakId()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"rev\":0,\"uneto\":{\"a\":\"" + broj(tacnoZa(t.testId(), ana)) + "\"}}"), racunar, 200);
+        posalji(post(test + "/dogadjaj").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"vrsta\":\"NAPUSTIO\",\"trajanjeMs\":null}"), racunar, 204);
+        posalji(post(test + "/predaj"), racunar, 200);
+        online.identitet(t.testId(), red(online.konzola(t.testId()), ana).primerakId(), new IdentitetCmd(true, null));
+        RezultatTestaStudenta r = json.readValue(posalji(get(test + "/rezultat"), racunar, 200).getResponse().getContentAsString(),
+                RezultatTestaStudenta.class);
+        assertEquals(10.0, r.poeni());
+        assertEquals(predmet, r.predmetId(), "predmet testa je u rezultatu (kartica ostalih testova dana bez GET predmeti)");
+        posalji(get("/public/nalog/predmeti/" + predmet + "/testovi"), racunar, 200);
+        posalji(get("/public/nalog/ja"), racunar, 200);
+
+        // ostatak naloga: 403 za računar, radi za telefon
+        for (String putanja : List.of("/public/nalog/predmeti", "/public/nalog/predmeti/" + predmet + "/prezentacije",
+                "/public/nalog/predmeti/" + predmet + "/fajlovi", "/public/nalog/predmeti/" + predmet + "/vezbanje",
+                "/public/nalog/predmeti/" + predmet + "/prisustvo", "/public/nalog/predmeti/" + predmet + "/ocena",
+                "/public/nalog/casovi", "/public/nalog/obavestenja", "/public/nalog/podesavanja")) {
+            MvcResult odbijen = posalji(get(putanja), racunar, 403);
+            assertTrue(odbijen.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8)
+                    .contains(RacunarSamoTestFilter.SAMO_TEST), putanja);
+            assertNotEquals(403, posalji(get(putanja), telefon, null).getResponse().getStatus(), "telefon: " + putanja);
+        }
+        posalji(get("/public/nalog/fajlovi/1/prikaz"), racunar, 403);
+        posalji(post("/public/nalog/vezbanje").contentType(MediaType.APPLICATION_JSON).content("{}"), racunar, 403);
+        posalji(get("/public/nalog/prezentacije/1"), racunar, 403);
+
+        // odjava sa računara radi; posle nje je kolačić nevažeći
+        posalji(post("/public/nalog/odjava"), racunar, null);
+        posalji(get("/public/nalog/testovi"), racunar, 401);
+    }
+
+    /** Zahtev kroz lanac sa kolačićem studenta (isto poreklo); {@code status == null}: bilo koji. */
+    MvcResult posalji(MockHttpServletRequestBuilder b, Cookie kolacic, Integer status) throws Exception {
+        MvcResult r = mvc.perform(b.cookie(kolacic).header("Sec-Fetch-Site", "same-origin")).andReturn();
+        if (status != null) {
+            assertEquals(status.intValue(), r.getResponse().getStatus(),
+                    r.getRequest().getMethod() + " " + r.getRequest().getRequestURI() + ": "
+                            + r.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        return r;
+    }
+
+    /** Uređaj sa poznatim tokenom (kolačić {@code gfs_student}) za studenta. */
+    Cookie sesija(long student, String nacin) {
+        String token = UUID.randomUUID().toString().replace("-", "");
+        Map<String, Object> red = new HashMap<>();
+        red.put("student_id", student);
+        red.put("token_hes", TokenHash.od(token));
+        red.put("nacin", nacin);
+        red.put("prvi_ulaz", LocalDateTime.now());
+        red.put("poslednji_ulaz", LocalDateTime.now());
+        red.put("istice", LocalDateTime.now().plusHours(4));
+        insert("studentski_uredjaji", red);
+        return new Cookie(Kolacici.STUDENT, token);
     }
 
     @Test

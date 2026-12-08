@@ -1408,6 +1408,16 @@ publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for
   računaru.`). A RACUNAR session lasts `gfs.nalog.racunar-trajanje` (PT4H) from login and is never extended; `POST /public/nalog/prijava` with
   `racunar: true` makes one too; `GET /public/nalog/ja` carries `nacin`. `PristupMatrica.Pravilo` got an optional `osim` pattern so
   `/public/nalog/racunar/{token}` (STUDENT) excludes `/public/nalog/racunar/zahtev` (ANONIMNO). `CiscenjePrijave` deletes requests older than 1 day.
+- **Computer = test only (9.12.2026, branch `fix/racunar-samo-test`):** a RACUNAR session may use only `PristupMatrica.racunar()` inside the account
+  area (`/public/nalog/**`, `/public/lti/**`): `ja`, `odjava`, the login steps of `/r` (`stanje`, `kod`, `prijava`, `pomoc`), the computer flow
+  `racunar/*`, `testovi[/{id}[/ulaz|zadaci/{z}|predaj|dogadjaj|rezultat]]` and `predmeti/{id}/testovi` (the "other tests today" card: allowed results
+  only, no tasks or materials). Outside that area it keeps the ANONIMNO paths (`/public/mediji`, `/public/uzivo`, `/public/fajlovi`, `/public/upis`,
+  `/public/ws`, `/auth/*`). Everything else, ADMIN too, is 403 `Na računaru je dostupan samo test.` from `RacunarSamoTestFilter` (right after
+  `GfsAutentikacijaFilter`, matcher `PristupMatrica.racunarDozvoljeno()`; `StudentAutentikacija.racunar()` comes from the device's `nacin`). Fail
+  closed: a new STUDENT endpoint is forbidden to RACUNAR until it is added to the list; `PristupMatricaTest.naRacunaruSamoTest` walks every mapping
+  with a RACUNAR cookie and compares the allowed ones with `RACUNAR_SME_U_NALOGU`. `RezultatTestaStudenta.predmetId` (last field) lets the front read
+  that card without `GET /predmeti`. Known limit: `/f/<kod>` (ANONIMNO, files by the code on the board) stays reachable from a computer, as it is
+  from any browser without a session.
 - **Migration V32 (additive, idempotent):** new tables `sabloni_testa`, `sablon_stavke`, `sablon_stavka_izvori`, `test_stavke`, `test_smene`,
   `test_izbor`, `test_primerci`, `test_primerak_zadaci`, `test_dogadjaji`, `test_ispravke`, `prijave_racunara`; columns `testovi.nacin` (default PAPIR),
   `sablon_id`, `rezim`, `trajanje_min`, `seme`, `objavljeno`, `objava_tacni`, and `grupe_zadataka.bodovanje` / `konacno_priznaje_korake`.
