@@ -1339,6 +1339,104 @@ no correct answer. Package `anketa` in `entity`, `repository`, `service`, `rest`
   2033), `AnketaSablonServiceDbTest` (templates, folders, shortcuts, limits; wipes both global tables), `AnketaRestIT` (whole chain, anonymity,
   origin check, 401/403), `V27MigracijaDbTest`, `AnketeAlatiDbTest`, `PushTekstoviTest`, `PushDbTest` (`pushAnkete`).
 
+## Online testovi (faze 1 i 2)
+
+Branch `feature/online-testovi` in all three repos. Spec: deploy repo `docs/superpowers/specs/2026-11-28-online-testovi-design.md`, plan and API
+contract `docs/superpowers/plans/2026-11-28-online-testovi-faze-1-2.md` (binding for paths, DTO shapes and messages). Flyway **`V32__online_testovi.sql`**.
+A test (`testovi.nacin = ONLINE`) is built from a template whose items draw variants from the **TEST** bank of the subject; students take it on the
+phone or a lab computer, it is graded automatically into `Polaganje` (still the only source of points), the teacher reviews, corrects the key and
+publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for it too.
+- **Packages:** `entity/test` (`SablonTesta`, `SablonStavka`, `TestStavka`, `TestSmena`, `TestIzbor`, `TestPrimerak`, `TestPrimerakZadatak`,
+  `TestDogadjaj`, `TestIspravka` and enums), `repository/test`, `dto/test/online`, `rest/test` (`SablonTestaRest` `/sabloni-testa`, `OnlineTestRest`
+  `/test/...online...` and `/test/{id}/objava`, `NalogTestoviRest` `/public/nalog/testovi*`), `service/test`; phase 2 in `entity/prijava/PrijavaRacunara`,
+  `service/prijava/PrijavaRacunaraService`, `rest/prijava/RacunarPublicRest`.
+- **Pure functions with unit tests:** `BodovanjeZadatka` (points per field, `PO_POLJIMA` or `KONACNO`, `konacnoPriznajeKorake`, partial VISE_TACNIH,
+  key corrections; Novica's example C=2, D=3, E=5 konačno -> 5 of 10 is a test), `IzvlacenjeTesta` (one level per item from its `nivoi`, no repeat inside
+  a primerak, `istiTip`, GRUPE = every student of a group gets the same variants, POJEDINACNO = each student his own, penalty for variants the student
+  had on earlier online tests of the subject). Randomness: the drawing uses `new Random(test.seme)` (seed from the `Random` bean), entry codes and the
+  computer number `SecureRandom`.
+- **Services:** `SablonTestaService` (templates, `POST /sabloni-testa/provera` = candidates and warnings without saving), `KandidatiTesta` (TEST tree,
+  warnings; `KandidatiZadatka.stablo(predmet, Namena)`, PREDAVANJE unchanged), `OnlineTestService` (create, redraw, add/remove student, flow
+  `otvori-ulaz` -> `pokreni` -> `zavrsi`, `produzi`, `vrati`, `ponisti`, `prepisivao`, console, expiry), `PolaganjeOnlineTesta` (student),
+  `RezultatiOnlineTesta` (results, primerak, manual points, answers grouped per variant, corrections PRIHVATI / PONISTI / KLJUC with undo, publish),
+  `OcenjivanjeOnlineTesta` (grades a primerak from its snapshot + valid corrections; manual points win; writes `Polaganje`), `OnlineTestPravila`
+  (rules the old `TestService` applies), `IstekTestova` (`@Scheduled`, `gfs.testovi.istek.cron`, default every 15 s, `-` in tests).
+- **Snapshots:** each `TestPrimerakZadatak.snimak` (and `TestIzbor`) is a JSON copy of the variant (text SVG, solution SVG, fields, answers, grading,
+  max points), so later bank edits never change a written test. Variants on a test are protected by RESTRICT FKs; the bank answers 409
+  `Korišćeno na testu; arhiviraj.` before the delete (`VarijantaService`, `GrupaZadatakaService`).
+- **Locks:** teacher operations lock the test row (`TestRepository.findByIdForUpdate`), then primerci by id, then variants; student operations lock only
+  their primerak (`TestPrimerakRepository.findByIdForUpdate`) and then its polaganje. Never lock the test after a primerak.
+- **Time:** everything through `Clock`. A deadline is `smena.rok + primerak.produzenje_min`; a save or a submit up to **10 s** after it is accepted
+  (`StanjeTesta.TOLERANCIJA_SEKUNDI`), later is 409 `Vreme je isteklo.` and the primerak is closed with what was saved (`nacin_predaje = ISTEK`)
+  lazily by the next read and by the job; the smena closes when every open primerak has expired (RACUNAR devices of its students then expire in 5 min).
+- **Nadoknada zastoja (V33, `NadoknadaZastoja`):** prod runs on a spot box that hibernates or cold-boots; time the server was down during a running
+  smena is given back automatically. `test_smene.otkucaj` (set by "Pokreni") is the last moment the server was provably alive; the job (`IstekTestova`,
+  first thing every tick) and every request on one test (`NadoknadaZastojaConfig` interceptor on `/test/{id}/online/**`, `/test/{id}/objava`,
+  `/public/nalog/testovi/{testId}/**`, before the controller, outside the service transaction) refresh it at most every 10 s. A gap > **45 s** moves
+  `rok` by the gap with a compare-and-set UPDATE on the old `otkucaj` (exactly once, whoever comes first), logs a WARN and writes event `ZASTOJ`
+  (`+3 min (server nije radio)`) for working primerci; submitted primerci are never reopened. JDBC only, own short transaction, never inside a service
+  transaction (no lock-order inversion, nothing stale in the persistence context; `TestSmena` is `@DynamicUpdate` so an entity save never writes back an old
+  `rok`). A transaction that read the smena before the outage (frozen mid-request) sees a stale `otkucaj` (`NadoknadaZastoja.zastoj`) and skips expiry.
+  Off when the job is off (`gfs.testovi.istek.cron=-`, all tests; also `gfs.testovi.nadoknada=false`): without a heartbeat every old mark would look like an outage.
+- **Student rules (`/public/nalog/testovi/**`, STUDENT):** student and device only from the session; a test that is not online, still in preparation,
+  or without his primerak is 404 `Nije pronađeno.`. Tasks only after "Pokreni" and his entry (faza `U_TOKU`). Optional 4-digit entry code (403
+  `Pogrešan ulazni kod.`, 10 wrong per primerak per 15 min, then 429). One device: another one gets 409 `Test je otvoren na drugom uređaju.` until it
+  sends `preuzmi: true` (event `PREUZEO`). `PUT .../zadaci/{id}` carries `rev` (409 `Zastarela izmena.`), body at most 8 KB read by hand (413
+  `Odgovor je predugačak.`), only keys of the field schema (BROJ/TEKST strings up to 200 chars, JEDAN_TACAN an option id, VISE_TACNIH distinct ids,
+  stored sorted). Soft signals (`dogadjaj`: NAPUSTIO/VRATIO) never block, at most 500 per primerak. **No student JSON carries `odgovori`, the key,
+  `resenjeSvgId` or `tacno` before a publish with `tacni`** (`OnlineTestDbTest` checks the keys; `PoljeRezultata.tacno` and
+  `ZadatakRezultataStudenta.resenjeSvgId` are `@JsonInclude(NON_NULL)`, so the keys are absent, not null). When results show: see "Dorada 4.12.".
+- **Grades:** `PolaganjeRepository` max/last/max-points queries count an online test only when `pregledan` ("Završi evidentiranje"), which for an
+  online test needs state ZAVRSEN and manual points on every manual task (409 `Test još nije završen.` / `Upiši poene za ručne zadatke.`). Paper-only
+  endpoints of `TestService` (PUT, ispitanici, evidentiranje) are 409 `Online test se menja kroz online tok.` for an online test; deleting it is 409
+  while the entry is open or it runs (`Test je u toku; prvo ga završi.`); a finished test is deleted together with its primerci and polaganja (the
+  front warns that the points leave the grade proposal too).
+- **Computer login (phase 2):** `POST /public/nalog/racunar/zahtev` (ANONIMNO, 200 per hour per address, token 32 chars for the QR and a secret in the
+  cookie `gfs_racunar`, both only as SHA-256 in `prijave_racunara`, valid 2 min, one minute more after approval), `GET .../zahtev` (polling; ODOBREN
+  signs out this browser's old device and sets `gfs_student` with way RACUNAR in the same answer, once), `GET|POST /public/nalog/racunar/{token}[/odobri]`
+  (STUDENT; only a device of way **KOD** approves, else 403 `Računar se odobrava sa telefona.`; expired 410 `Prijava je istekla. Osveži stranu na
+  računaru.`). A RACUNAR session lasts `gfs.nalog.racunar-trajanje` (PT4H) from login and is never extended; `POST /public/nalog/prijava` with
+  `racunar: true` makes one too; `GET /public/nalog/ja` carries `nacin`. `PristupMatrica.Pravilo` got an optional `osim` pattern so
+  `/public/nalog/racunar/{token}` (STUDENT) excludes `/public/nalog/racunar/zahtev` (ANONIMNO). `CiscenjePrijave` deletes requests older than 1 day.
+- **Migration V32 (additive, idempotent):** new tables `sabloni_testa`, `sablon_stavke`, `sablon_stavka_izvori`, `test_stavke`, `test_smene`,
+  `test_izbor`, `test_primerci`, `test_primerak_zadaci`, `test_dogadjaji`, `test_ispravke`, `prijave_racunara`; columns `testovi.nacin` (default PAPIR),
+  `sablon_id`, `rezim`, `trajanje_min`, `seme`, `objavljeno`, `objava_tacni`, and `grupe_zadataka.bodovanje` / `konacno_priznaje_korake`.
+  **Rollback across V32:** an older image ignores the new tables and columns, but it cannot read a `studentski_uredjaji` row with `nacin = 'RACUNAR'`
+  (unknown enum) and it would count unreviewed online tests in grades. First run
+  `delete from studentski_uredjaji where nacin = 'RACUNAR'; delete from pokusaji where vrsta in ('RACUNAR_ZAHTEV', 'TEST_ULAZNI_KOD');`, and do not roll
+  back while an online test exists that is not `pregledan` (or delete its `polaganja`).
+- **Dorada 4.12. (spec section 24, plan section "Dorada 4.12."):** columns in V32: `testovi.samo_racunar` (default 1),
+  `potvrda_identiteta` (1), `prikaz_poena` (`ODMAH` | `NA_OBJAVI`, enum `PrikazPoena`), `prikaz_netacnih` (1); the last three also on
+  `sabloni_testa` (defaults of a new test); `test_primerci.identitet_potvrdjen`, `identitet_napomena`.
+  - **Samo računar (24.2):** `PolaganjeOnlineTesta.proveriRacunar`: with `samoRacunar` entry, reading tasks, saving and submitting from a non-RACUNAR
+    session are 403 `Test se radi na računaru u učionici.` (reading state after PREDATO/ZAVRSEN and the result are allowed from any session).
+  - **Potvrda identiteta (24.3):** `PotvrdaIdentiteta` (one place): a primerak is confirmed when its own `identitet_potvrdjen` is set or, computed
+    on demand (24.14.3), a non-cancelled primerak of the same student on another ONLINE test of the same `datum` with the same `aktivni_uredjaj_id`
+    of way RACUNAR is. `OcenjivanjeOnlineTesta.upisiPolaganje` writes no `Polaganje` (and deletes an existing one) while unconfirmed.
+    The inheritance query is plain JDBC, so whoever changes `aktivni_uredjaj_id` must flush before reading it (`ulaz` uses `saveAndFlush`;
+    without it the answer to entering the second test said "not confirmed" until the next poll).
+    `POST /test/{id}/online/primerci/{pid}/identitet` (`IdentitetCmd {potvrdjen, napomena}`, ADMIN): confirm needs an entered primerak (409 `Student još
+    nije ušao u test.`), after the smena closed a napomena (400 `Potvrda posle završetka testa traži napomenu.`), not `pregledan` / not PONISTEN (409);
+    withdrawing clears the linked primerci too (locked in id order); events `IDENTITET_POTVRDJEN` / `IDENTITET_POVUCEN`. `POST /test/{id}/online/racunar`
+    (`RacunarCmd {studentId, broj, identitet}`, ADMIN) approves an open `prijave_racunara` request by its 4 digits (`PrijavaRacunaraService.odobriOdNastavnika`,
+    404 `Nema računara sa tim brojem. Osveži stranu /r na računaru.`, 409 `Dva računara imaju isti broj. Osveži stranu /r na jednom.`), event
+    `RACUNAR_OD_NASTAVNIKA`, and with `identitet` (default true) confirms at once. "Završi evidentiranje" is 409 `N predatih primeraka nema potvrđen
+    identitet: potvrdi ih ili poništi.` (`OnlineTestPravila`). Console: `KonzolaTesta.potvrdaIdentiteta`, `cekajuPotvrdu`; `StudentKonzole` and
+    `StudentRezultata.identitetPotvrdjen` (effective time).
+  - **What the student sees (24.4):** `PATCH /test/{id}/online/podesavanja` (`PodesavanjaTestaCmd`, nulls ignored, ADMIN) changes the four settings any
+    time; changing `potvrdaIdentiteta` re-writes the polaganja. `GET /public/nalog/testovi/{id}/rezultat` is 404 until the primerak is PREDAT, confirmed and
+    (`ODMAH` or published); before publish `privremeno`, `polozio` null, `cekaPregled` = max points of manual tasks without manual points; per-task points
+    and fields only when `detaljiVidljivi` (published with `tacni`, or `prikazNetacnih` and (published or smena closed)); `tacno`/`resenjeSvgId` only with a
+    publish with `tacni`. `PolaganjeStudenta` carries `potvrdaIdentiteta`, `identitetPotvrdjen`, `rezultatDostupan`, `sledeci`; the subject list adds an
+    unpublished allowed result as `privremeno: true, racunaSe: false`.
+  - **Two tests in a row (24.14):** `OnlineTestService.zavrsi` does not shorten the RACUNAR session of a student who still has a DODELJEN/U_TOKU primerak
+    on another ONLINE test of the same day whose smena is not closed; `PolaganjeStudenta.sledeci` (PREDATO only) is the smallest such test with
+    `ulazOtvoren`.
+- **Tests:** `BodovanjeZadatkaTest`, `IzvlacenjeTestaTest` (pure), `OnlineTestDbTest` (flow to publish, JSON keys, two devices, expiry with
+  tolerance, parallel double submit, key correction vs manual points, bank 409, computer login; dorada: samo računar, identity and result before
+  publish with JSON keys, teacher computer login 404/409/success, two tests in a row and identity inheritance only on the same device and day; its
+  `napravi()` uses the pre-dorada settings so older cases stay as they were), `PristupMatricaKlasaTest` and the snapshot.
+
 ## Build & Run
 
 ```bash
@@ -1423,11 +1521,13 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   `pitanje_runde.ne_racuna_se bit(1) NOT NULL DEFAULT b'0'`; additive, an older image counts every round again; see "Rang tačnosti").
   `V30` = partial credit (`V30__delimicno_tacno.sql`, branch `feature/delimicno-tacno`, PR #55: nullable `odgovori.udeo` and
   `preocene_odgovora.staro_udeo`, both DOUBLE; backfill, see "Partial credit (udeo)"; additive, an older image ignores the columns).
-  `V31` = exam preparation (`V31__ispit_prezentacije.sql`, branch `feature/materijali-ispiti`; provisional: the open GFSSystem #61, online
-  testovi, claims V31 on its branch too, so whichever merges second renumbers): nullable `prezentacije.ispit` varchar(80) and
-  `prezentacije.ispit_datum` date; idempotent and additive (an older image ignores the columns, the unheld preparation's files then simply
-  disappear from the account; rollback needs no DB work). See "Priprema za ispit".
-  **Next free version: `V32`.**
+  `V31` = exam preparation (`V31__ispit_prezentacije.sql`, branch `feature/materijali-ispiti`): nullable `prezentacije.ispit`
+  varchar(80) and `prezentacije.ispit_datum` date; idempotent and additive (an older image ignores the columns, the unheld preparation's
+  files then simply disappear from the account; rollback needs no DB work). See "Priprema za ispit".
+  `V32` = online testovi (`V32__online_testovi.sql`, see "Online testovi (faze 1 i 2)"; claimed V31 on its branch, renumbered at the
+  merge of `origin/staging`). `V33` = heartbeat of an online test shift (`V33__otkucaj_smene.sql`, same branch: nullable
+  `test_smene.otkucaj` datetime(6); additive, an older image ignores it and simply has no outage compensation; see "Online testovi", "Nadoknada
+  zastoja"). **Next free version: `V34`.**
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose

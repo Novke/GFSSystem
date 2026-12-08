@@ -5,7 +5,6 @@ import tri.novica.gfssystem.exceptions.SystemException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -65,10 +64,7 @@ public final class Ocenjivac {
         Set<Long> tacne = p.opcije().stream().filter(OpcijaSnimak::tacna).map(OpcijaSnimak::id)
                 .collect(Collectors.toSet());
         if (tacne.isEmpty()) return null;
-        Set<Long> izbor = new HashSet<>(izabrane);
-        long pogodjene = izbor.stream().filter(tacne::contains).count();
-        long pogresne = izbor.size() - pogodjene;
-        return Math.max(0.0, (double) (pogodjene - pogresne) / tacne.size());
+        return tri.novica.gfssystem.utility.UdeoViseTacnih.udeo(tacne, izabrane);
     }
 
     private static Boolean tacnoBinarno(PitanjeSnimak p, OdgovorVrednost v) {
