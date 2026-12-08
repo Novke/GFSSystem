@@ -544,17 +544,112 @@ class PristupMatricaTest {
         assertTrue(greske.isEmpty(), String.join("\n", greske));
     }
 
+    /**
+     * Sve što sesija RACUNAR sme pod {@code /public/nalog/**} i {@code /public/lti/**}, i svaki STUDENT endpoint koji sme:
+     * izričit spisak, da se proširenje liste {@code PristupMatrica.RACUNAR} vidi i u testu (bezbednosna ispravka 9.12.2026).
+     */
+    static final Set<String> RACUNAR_SME_U_NALOGU = Set.of(
+            "GET /public/nalog/ja",
+            "POST /public/nalog/odjava",
+            "GET /public/nalog/stanje",
+            "POST /public/nalog/kod",
+            "POST /public/nalog/prijava",
+            "POST /public/nalog/pomoc",
+            "POST /public/nalog/racunar/zahtev",
+            "GET /public/nalog/racunar/zahtev",
+            "GET /public/nalog/racunar/{token}",
+            "POST /public/nalog/racunar/{token}/odobri",
+            "GET /public/nalog/testovi",
+            "GET /public/nalog/testovi/{testId}",
+            "POST /public/nalog/testovi/{testId}/ulaz",
+            "PUT /public/nalog/testovi/{testId}/zadaci/{zadatakId}",
+            "POST /public/nalog/testovi/{testId}/predaj",
+            "POST /public/nalog/testovi/{testId}/dogadjaj",
+            "GET /public/nalog/testovi/{testId}/rezultat",
+            "GET /public/nalog/predmeti/{id}/testovi");
+
+    /**
+     * Sesija RACUNAR vidi samo test, fail-closed, nad <b>svim</b> mapiranjima kroz pravi lanac: sve van
+     * {@link PristupMatrica#racunarSme} je 403 {@code Na računaru je dostupan samo test.} i ne stiže do kontrolera (i ADMIN);
+     * dozvoljeno STUDENT i ANONIMNO stiže do kontrolera. Dozvoljeno u području naloga i STUDENT je tačno
+     * {@link #RACUNAR_SME_U_NALOGU}; ANONIMNO van naloga (uživo, mediji, upis, fajlovi po kodu, ws, prijava nastavnika) ostaje.
+     */
+    @Test
+    void naRacunaruSamoTest() throws Exception {
+        List<String> greske = new ArrayList<>();
+        Set<String> dozvoljeno = new java.util.TreeSet<>();
+        int zabranjenih = 0;
+        for (Endpoint e : endpointi()) {
+            KlasaPristupa k = e.klasa();
+            boolean sme = PristupMatrica.racunarSme(e.metod(), e.uzorak());
+            boolean uNalogu = e.uzorak().startsWith("/public/nalog") || e.uzorak().startsWith("/public/lti");
+            if (sme && (uNalogu || k == KlasaPristupa.STUDENT)) dozvoljeno.add(e.kljuc());
+            if (sme && k != KlasaPristupa.ANONIMNO && k != KlasaPristupa.STUDENT) {
+                greske.add(e.red(k) + ": RACUNAR sme samo ANONIMNO i STUDENT");
+            }
+            if (k == KlasaPristupa.MCP) continue;   // MCP lanac, bez kolačića studenta
+            // nov uređaj po probi: proba odjave opoziva kolačić
+            MvcResult r = posalji(e, greske, racunarskiKolacic());
+            if (r == null) continue;
+            int st = r.getResponse().getStatus();
+            String telo = r.getResponse().getContentAsString(StandardCharsets.UTF_8);
+            boolean odbijen = st == 403 && telo.contains("\"" + RacunarSamoTestFilter.SAMO_TEST + "\"");
+            if (sme) {
+                if (odbijen || r.getHandler() == null) {
+                    greske.add(e.red(k) + ": RACUNAR sme, a lanac ga je odbio (" + st + " " + telo + ")");
+                }
+            } else {
+                zabranjenih++;
+                if (!odbijen || r.getHandler() != null) {
+                    greske.add(e.red(k) + ": RACUNAR ne sme; očekivano 403 \"" + RacunarSamoTestFilter.SAMO_TEST
+                            + "\" iz lanca, a dobijeno " + st + (r.getHandler() != null ? " od kontrolera " + r.getHandler() : "")
+                            + " " + telo);
+                }
+            }
+        }
+        assertTrue(zabranjenih > 0, "nijedan zabranjen endpoint: test ne proverava ništa");
+        assertEquals(new java.util.TreeSet<>(RACUNAR_SME_U_NALOGU), dozvoljeno,
+                "Sesija RACUNAR sme u nalogu tačno ovo; proširenje liste u PristupMatrica mora i ovde (i u opis PR-a)");
+        assertTrue(greske.isEmpty(), "Sesija RACUNAR (" + greske.size() + "):\n  " + String.join("\n  ", greske));
+    }
+
+    /** Ista provera sa običnom sesijom (KOD): ništa iz naloga nije odbijeno porukom računara. */
+    @Test
+    void obicnaSesijaNijeOgranicenaNaTest() throws Exception {
+        List<String> greske = new ArrayList<>();
+        for (Endpoint e : endpointi()) {
+            KlasaPristupa k = e.klasa();
+            if (k != KlasaPristupa.STUDENT) continue;
+            MvcResult r = posalji(e, greske, studentskiKolacic().orElseThrow());
+            if (r == null) continue;
+            String telo = r.getResponse().getContentAsString(StandardCharsets.UTF_8);
+            if (telo.contains(RacunarSamoTestFilter.SAMO_TEST) || r.getHandler() == null) {
+                greske.add(e.red(k) + ": obična sesija odbijena (" + r.getResponse().getStatus() + " " + telo + ")");
+            }
+        }
+        assertTrue(greske.isEmpty(), String.join("\n", greske));
+    }
+
+    /** Nov uređaj RACUNAR izmišljenog studenta (kao posle prijave računara QR-om) i njegov kolačić {@code gfs_student}. */
+    Cookie racunarskiKolacic() {
+        return kolacic(NacinPrijave.RACUNAR);
+    }
+
     /** Nov uređaj izmišljenog studenta (kao posle prijave kodom) i njegov kolačić {@code gfs_student}. */
     Optional<Cookie> studentskiKolacic() {
+        return Optional.of(kolacic(NacinPrijave.KOD));
+    }
+
+    private Cookie kolacic(NacinPrijave nacin) {
         if (student == null) {
             testStudenti = new TestStudenti(studentRepository, jdbc);
             student = testStudenti.napravi("matrica@example.test");
         }
         MockHttpServletResponse res = new MockHttpServletResponse();
-        studentskaPrijava.prijavi(student.getId(), NacinPrijave.KOD, new MockHttpServletRequest(), res);
+        studentskaPrijava.prijavi(student.getId(), nacin, new MockHttpServletRequest(), res);
         String h = res.getHeader("Set-Cookie");
         assertNotNull(h, "prijava studenta nije postavila kolačić");
-        return Optional.of(new Cookie(Kolacici.STUDENT, h.substring(h.indexOf('=') + 1, h.indexOf(';'))));
+        return new Cookie(Kolacici.STUDENT, h.substring(h.indexOf('=') + 1, h.indexOf(';')));
     }
 
     /** Zahtev po endpointu: parametri putanje {@code 1}, telo {@code {}} (JSON, ili tip iz {@code consumes}), same-origin. */

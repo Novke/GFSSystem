@@ -282,7 +282,7 @@ public class PolaganjeOnlineTesta {
             return new RezultatTestaStudenta(t.getId(), t.getTipTesta().getNaziv(), t.getPredmet().getNaziv(), t.getDatum(),
                     pol.getOstvareniPoeni(), t.getMaxPoena() == null ? 0 : t.getMaxPoena(),
                     Prolaz.polozenoIliNull(pol.getOstvareniPoeni(), t.getPragProlaza(), pol.getPrepisivao()), t.isObjavaTacni(),
-                    List.of(), false, 0, false);
+                    List.of(), false, 0, false, t.getPredmet().getId());
         }
         TestPrimerak p = primerakRepository.findByTestIdAndStudentId(t.getId(), studentId).orElseThrow(KontekstStudenta::nema);
         if (!rezultatDozvoljen(t, p)) throw KontekstStudenta.nema();
@@ -312,7 +312,7 @@ public class PolaganjeOnlineTesta {
         Boolean polozio = objavljeno ? Prolaz.polozenoIliNull(p.getPoeni(), t.getPragProlaza(), p.isPrepisivao()) : null;
         return new RezultatTestaStudenta(t.getId(), t.getTipTesta().getNaziv(), t.getPredmet().getNaziv(), t.getDatum(),
                 p.getPoeni(), t.getMaxPoena() == null ? 0 : t.getMaxPoena(), polozio, tacni, List.copyOf(zadaci), !objavljeno,
-                BodovanjeZadatka.zaokruzi(cekaPregled), detalji);
+                BodovanjeZadatka.zaokruzi(cekaPregled), detalji, t.getPredmet().getId());
     }
 
     // ---------------------------------------------------------------- pomoćno
