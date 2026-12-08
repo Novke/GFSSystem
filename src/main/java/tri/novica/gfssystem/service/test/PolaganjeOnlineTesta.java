@@ -369,7 +369,10 @@ public class PolaganjeOnlineTesta {
 
     /**
      * Drugi online test istog dana na kome student ima primerak koji još nije predat, a smena nije zatvorena (spec 24.14
-     * tačka 2); najmanji id kad ih ima više.
+     * tačka 2). Kad ih ima više: prvo započet (student je već ušao, i sa drugog uređaja), pa onaj sa otvorenim ulazom, pa
+     * ostali; među jednakima najmanji id. Ulaz je ispred id-ja (9.12.2026): test istog dana koji nastavnik nikad ne otvori
+     * (npr. napravljen pa zaboravljen) inače zauvek drži „Sledi: … Sačekaj da nastavnik otvori ulaz“, a otvoreni test se ne
+     * nudi (stejdžing 9.12.: zadaci 15, zaboravljena teorija 16, prava teorija 17).
      */
     SledeciTest sledeci(Test t, TestPrimerak p) {
         if (t.getDatum() == null) return null;
@@ -379,7 +382,8 @@ public class PolaganjeOnlineTesta {
                   JOIN tipovi_testa tt ON tt.id = t.tip_testa_id
                   JOIN test_smene sm ON sm.id = q.smena_id AND sm.zatvorena IS NULL
                 WHERE q.student_id = :student AND q.stanje IN ('DODELJEN', 'U_TOKU')
-                ORDER BY t.id LIMIT 1""", new MapSqlParameterSource("datum", t.getDatum()).addValue("test", t.getId())
+                ORDER BY CASE WHEN q.stanje = 'U_TOKU' THEN 0 WHEN sm.ulaz_otvoren IS NOT NULL THEN 1 ELSE 2 END, t.id
+                LIMIT 1""", new MapSqlParameterSource("datum", t.getDatum()).addValue("test", t.getId())
                         .addValue("student", p.getStudent().getId()),
                 (rs, i) -> new SledeciTest(rs.getLong(1), rs.getString(2), rs.getTimestamp(3) != null));
         return l.isEmpty() ? null : l.get(0);
