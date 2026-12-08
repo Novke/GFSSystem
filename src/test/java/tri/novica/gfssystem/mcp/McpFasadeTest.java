@@ -2,6 +2,7 @@ package tri.novica.gfssystem.mcp;
 
 import org.junit.jupiter.api.Test;
 import tri.novica.gfssystem.mcp.servis.McpAnkete;
+import tri.novica.gfssystem.mcp.servis.McpStudenti;
 import tri.novica.gfssystem.mcp.servis.McpBanka;
 import tri.novica.gfssystem.mcp.servis.McpFajlovi;
 import tri.novica.gfssystem.mcp.servis.McpIzvodjenja;
@@ -54,7 +55,13 @@ class McpFasadeTest {
                     "obrisiSablon(Long, String)", "sacuvajFolder(Long, String, String)", "obrisiFolder(Long, String)",
                     "poredjajPrecice(List, String)", "istorija(Long, Long, Long)",
                     "pokreni(PokreniAnketuCmd, String, Integer, String)", "zatvori(Long, String)",
-                    "prikaziRezultat(Long, Boolean, String)"));
+                    "prikaziRezultat(Long, Boolean, String)"),
+            McpStudenti.class, Set.of("grupe(Integer)", "grupa(Long, DeoGrupe, Long, Integer)",
+                    "pretraga(String, Long, int)", "student(Long, DeoStudenta, Long, Integer)", "licno(Long)",
+                    "dodaj(CreateStudentCmd, String, String)", "izmeni(Long, IzmenaStudenta, String)",
+                    "beleska(Long, Long, String, boolean, String)", "waLink(Long, String, String)",
+                    "upisi(Long, Long)", "odluci(Long, OdlukaUpisa, Long, String, String)",
+                    "kodZaDiktiranje(Long, String)", "nalog(Long, RadnjaNaloga, String)"));
 
     static String kljuc(Method m) {
         return m.getName() + Arrays.stream(m.getParameterTypes()).map(Class::getSimpleName)

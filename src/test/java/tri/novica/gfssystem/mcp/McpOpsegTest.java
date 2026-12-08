@@ -142,7 +142,36 @@ class McpOpsegTest {
             "AnketaService.istorijaZaMcp(Long, Long, Long)",
             "AnketaService.pokreniZaKloda(PokreniAnketuCmd, Integer)",
             "AnketaService.zatvori(Long)",
-            "AnketaService.prikaziRezultat(Long, boolean)");
+            "AnketaService.prikaziRezultat(Long, boolean)",
+            // McpStudenti: studenti, grupe, upis, nalog (spec "MCP: sve što i nastavnik" 4.1); kontakti samo u student_licno
+            "GrupaService.findAll()",
+            "GrupaService.findById(Long)",
+            "GrupaService.postaviWaLink(Long, WaLinkCmd)",
+            "PregledGrupeService.pregled(Long, Long)",
+            "PregledGrupeService.prisustvo(Long, Long, Integer)",
+            "RangTacnostiService.zaGrupu(Long, Long, Integer)",
+            "RangTacnostiService.zaStudenta(Long, Long, Integer)",
+            "StudentService.pretraga(StudentFilter, Pageable)",
+            "StudentService.findById(Long)",
+            "StudentService.findByIdAndPredmet(Long, Long)",
+            "StudentService.create(CreateStudentCmd)",
+            "StudentService.update(Long, UpdateStudentCmd)",
+            "OcenjivanjeService.karticeStudenta(Long)",
+            "StudentNalogServis.pregled(Long)",
+            "StudentNalogServis.kodZaDiktiranje(Long)",
+            "StudentNalogServis.posaljiKod(Long)",
+            "StudentNalogServis.opozoviUredjaje(Long)",
+            "StudentNalogServis.raskiniMoodle(Long)",
+            "BeleskaService.findByStudent(Long)",
+            "BeleskaService.create(Long, SaveBeleskaCmd)",
+            "BeleskaService.update(Long, SaveBeleskaCmd)",
+            "BeleskaService.delete(Long)",
+            "OznakePonasanja.zaStudenta(Long)",
+            "OnboardingService.sesijeGrupe(Long)",
+            "OnboardingService.details(Long)",
+            "OnboardingService.prihvati(Long, Long)",
+            "OnboardingService.odbij(Long, Long, OdbijPrijavuCmd)",
+            "OnboardingService.prihvatiSve(Long)");
 
     /** Statički čisti pomoćnici iz {@code service..} ({@code public static} u {@code final} klasi koja nije bean). */
     static final Set<String> DOZVOLJENI_POMOCNICI = Set.of(
