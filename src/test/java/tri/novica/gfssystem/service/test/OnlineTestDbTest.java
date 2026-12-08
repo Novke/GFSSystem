@@ -7,6 +7,8 @@ import org.junit.jupiter.api.function.Executable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.jdbc.core.simple.SimpleJdbcInsert;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -24,8 +26,12 @@ import tri.novica.gfssystem.service.banka.VarijantaService;
 import tri.novica.gfssystem.service.prijava.PrijavaRacunaraService;
 import tri.novica.gfssystem.service.uzivo.TokenHash;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -55,6 +61,10 @@ class OnlineTestDbTest {
     @Autowired PolaganjeRepository polaganjeRepository;
     @Autowired JsonMapper json;
     @Autowired JdbcTemplate jdbc;
+    @Autowired NamedParameterJdbcTemplate namedJdbc;
+    @Autowired PlatformTransactionManager transakcije;
+    @Autowired NadoknadaZastoja nadoknada;
+    @Autowired tri.novica.gfssystem.repository.test.TestSmenaRepository smenaRepository;
 
     long predmet, grupa, tip, koren, list;
     final List<Long> studenti = new ArrayList<>();
@@ -95,6 +105,7 @@ class OnlineTestDbTest {
 
     @AfterEach
     void tearDown() {
+        nadoknada.postaviAktivna(false);
         jdbc.update("delete from prijave_racunara where student_id in (" + ids(studenti) + ") or student_id is null and kreirano > now() - interval 1 hour and ip = 'test-" + oznaka + "'");
         jdbc.update("delete from pokusaji where kljuc = ?", "ip:test-" + oznaka);
         for (Long t : testovi) {
@@ -578,6 +589,253 @@ class OnlineTestDbTest {
         assertEquals("ISTEKAO", racunar.stanje(null, citaj, new MockHttpServletResponse()).stanje());
         greska(410, PrijavaRacunaraService.ISTEKLA, () -> racunar.odobri(ana, kodUredjaj, z.token()));
         greska(410, PrijavaRacunaraService.ISTEKLA, () -> racunar.zaOdobrenje(ana, "nepostojeci"));
+    }
+
+    // ---------------------------------------------------------------- nadoknada zastoja (V33)
+
+    /** Sat koji test pomera (hibernacija: zid sata skoči, memorija instance ostaje). */
+    static final class PomerljivSat extends Clock {
+        volatile Instant sada;
+
+        PomerljivSat(Instant sada) {
+            this.sada = sada;
+        }
+
+        @Override public ZoneId getZone() { return ZoneId.systemDefault(); }
+        @Override public Clock withZone(ZoneId zone) { return this; }
+        @Override public Instant instant() { return sada; }
+
+        void pomeri(long sekundi) {
+            sada = sada.plusSeconds(sekundi);
+        }
+
+        LocalDateTime lokalno() {
+            return LocalDateTime.ofInstant(sada, getZone()).truncatedTo(ChronoUnit.MICROS);
+        }
+    }
+
+    /** Nova instanca (prazna memorija, kao posle hladnog starta) sa sopstvenim satom i uključenim zakazanim poslom. */
+    NadoknadaZastoja instanca(Clock sat) {
+        return new NadoknadaZastoja(namedJdbc, transakcije, sat, "*/15 * * * * *", true);
+    }
+
+    /** Pokrenut test: Ana i Ceca su ušle, Bora nije. */
+    OnlineTest pokrenut() {
+        OnlineTest t = napravi();
+        online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        polaganje.ulaz(studenti.get(0), uA, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        polaganje.ulaz(studenti.get(2), uC, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.pokreni(t.testId());
+        return t;
+    }
+
+    void smena(long testId, LocalDateTime rok, LocalDateTime otkucaj) {
+        jdbc.update("update test_smene set rok = ?, otkucaj = ? where test_id = ?", rok, otkucaj, testId);
+    }
+
+    LocalDateTime rokSmene(long testId) {
+        return jdbc.queryForObject("select rok from test_smene where test_id = ?", LocalDateTime.class, testId);
+    }
+
+    LocalDateTime otkucaj(long testId) {
+        return jdbc.queryForObject("select otkucaj from test_smene where test_id = ?", LocalDateTime.class, testId);
+    }
+
+    int zastoji(long testId) {
+        return jdbc.queryForObject("select count(*) from test_dogadjaji d join test_primerci p on p.id = d.primerak_id "
+                + "where p.test_id = ? and d.vrsta = 'ZASTOJ'", Integer.class, testId);
+    }
+
+    @Test
+    void pokreniPostavljaOtkucaj() {
+        OnlineTest t = pokrenut();
+        assertNotNull(otkucaj(t.testId()));
+        assertFalse(nadoknada.aktivna(), "testovi gase zakazani posao, pa i nadoknadu");
+    }
+
+    @Test
+    void nadoknadaIspodPragaSamoOsvezavaOtkucaj() {
+        OnlineTest t = pokrenut();
+        PomerljivSat sat = new PomerljivSat(Instant.now());
+        LocalDateTime rok = sat.lokalno().plusMinutes(20);
+        smena(t.testId(), rok, sat.lokalno().minusSeconds(44));
+        instanca(sat).proveri(t.testId());
+        assertEquals(rok, rokSmene(t.testId()));
+        assertEquals(sat.lokalno(), otkucaj(t.testId()), "otkucaj stariji od 10 s se osvežava");
+        assertEquals(0, zastoji(t.testId()));
+        // otkucaj mlađi od 10 s se ne piše
+        smena(t.testId(), rok, sat.lokalno().minusSeconds(5));
+        instanca(sat).proveri(t.testId());
+        assertEquals(sat.lokalno().minusSeconds(5), otkucaj(t.testId()));
+    }
+
+    @Test
+    void nadoknadaIznadPragaPomeraRokJednom() {
+        OnlineTest t = pokrenut();
+        PomerljivSat sat = new PomerljivSat(Instant.now());
+        LocalDateTime rok = sat.lokalno().plusMinutes(20);
+        NadoknadaZastoja n = instanca(sat);
+        smena(t.testId(), rok, sat.lokalno());
+        n.proveri(t.testId());
+        // hibernacija 5 min: JVM i memorija preživljavaju, sat skoči
+        sat.pomeri(300);
+        n.proveri(t.testId());
+        assertEquals(rok.plusSeconds(300), rokSmene(t.testId()));
+        assertEquals(sat.lokalno(), otkucaj(t.testId()));
+        assertEquals(2, zastoji(t.testId()), "događaj ZASTOJ primercima koji rade (Ana, Ceca), ne Bori");
+        assertEquals("+5 min (server nije radio)", jdbc.queryForObject("select d.detalj from test_dogadjaji d join test_primerci p "
+                + "on p.id = d.primerak_id where p.test_id = ? and d.vrsta = 'ZASTOJ' limit 1", String.class, t.testId()));
+        // drugi put (ista instanca, nova instanca, zakazani posao) ništa
+        n.proveri(t.testId());
+        instanca(sat).proveri(t.testId());
+        sat.pomeri(11);
+        instanca(sat).proveriSve();
+        assertEquals(rok.plusSeconds(300), rokSmene(t.testId()));
+        assertEquals(2, zastoji(t.testId()));
+        // konzola nastavnika prikazuje događaj
+        KonzolaTesta k = online.konzola(t.testId());
+        assertEquals(StanjeOnline.U_TOKU, k.stanje());
+    }
+
+    @Test
+    void nadoknadaUTrciJednom() throws Exception {
+        OnlineTest t = pokrenut();
+        PomerljivSat sat = new PomerljivSat(Instant.now());
+        LocalDateTime rok = sat.lokalno().plusMinutes(20);
+        smena(t.testId(), rok, sat.lokalno().minusSeconds(120));
+        ExecutorService ex = Executors.newFixedThreadPool(6);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<?>> f = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                NadoknadaZastoja n = instanca(sat);
+                boolean posao = i % 3 == 0;
+                f.add(ex.submit(() -> {
+                    start.await();
+                    if (posao) n.proveriSve();
+                    else n.proveri(t.testId());
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (Future<?> x : f) x.get(30, TimeUnit.SECONDS);
+        } finally {
+            ex.shutdownNow();
+        }
+        assertEquals(rok.plusSeconds(120), rokSmene(t.testId()));
+        assertEquals(2, zastoji(t.testId()));
+    }
+
+    @Test
+    void hladanStartCitaOtkucajIzBaze() {
+        OnlineTest t = pokrenut();
+        PomerljivSat sat = new PomerljivSat(Instant.now());
+        LocalDateTime rok = sat.lokalno().plusMinutes(20);
+        smena(t.testId(), rok, null);
+        NadoknadaZastoja pre = instanca(sat);
+        pre.proveri(t.testId());
+        assertEquals(sat.lokalno(), otkucaj(t.testId()), "smena bez otkucaja (pokrenuta pre V33) dobija ga bez nadoknade");
+        assertEquals(rok, rokSmene(t.testId()));
+        // mašina stala 20 min, novi JVM bez memorije
+        sat.pomeri(1200);
+        instanca(sat).proveri(t.testId());
+        assertEquals(rok.plusSeconds(1200), rokSmene(t.testId()));
+        // stara instanca (njena memorija je stara) vidi svež otkucaj u bazi i ništa ne radi
+        pre.proveri(t.testId());
+        assertEquals(rok.plusSeconds(1200), rokSmene(t.testId()));
+    }
+
+    @Test
+    void bezZakazanogPoslaNemaNadoknade() {
+        OnlineTest t = pokrenut();
+        PomerljivSat sat = new PomerljivSat(Instant.now());
+        LocalDateTime rok = sat.lokalno().plusMinutes(20);
+        LocalDateTime staro = sat.lokalno().minusMinutes(10);
+        smena(t.testId(), rok, staro);
+        NadoknadaZastoja n = new NadoknadaZastoja(namedJdbc, transakcije, sat, "-", true);
+        assertFalse(n.aktivna());
+        n.proveri(t.testId());
+        n.proveriSve();
+        new NadoknadaZastoja(namedJdbc, transakcije, sat, "*/15 * * * * *", false).proveri(t.testId());
+        assertEquals(rok, rokSmene(t.testId()));
+        assertEquals(staro, otkucaj(t.testId()));
+        assertFalse(n.zastoj(smenaRepository.findFirstByTestIdOrderByRb(t.testId()).orElseThrow(), sat.lokalno()));
+    }
+
+    @Test
+    void nadoknadaSamoZaPokrenutuNezatvorenuSmenu() {
+        OnlineTest t = napravi();
+        PomerljivSat sat = new PomerljivSat(Instant.now());
+        online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        smena(t.testId(), null, sat.lokalno().minusMinutes(10));
+        instanca(sat).proveri(t.testId());
+        assertNull(rokSmene(t.testId()), "nije pokrenuta");
+        online.pokreni(t.testId());
+        online.zavrsi(t.testId());
+        LocalDateTime rok = rokSmene(t.testId());
+        smena(t.testId(), rok, sat.lokalno().minusMinutes(10));
+        instanca(sat).proveriSve();
+        instanca(sat).proveri(t.testId());
+        assertEquals(rok, rokSmene(t.testId()), "zatvorena smena se ne dira");
+    }
+
+    /**
+     * Zastoj preko roka: rok je prošao dok server nije radio. Zahtev zamrznut usred transakcije (smena pročitana pre
+     * zastoja) ne zaključava ništa; posle nadoknade se čuvanje prima, predati primerak se ne otvara, a student predaje sam.
+     */
+    @Test
+    void zastojPrekoRokaNeZakljucavaIPrimaOdgovore() throws Exception {
+        OnlineTest t = pokrenut();
+        long ana = studenti.get(0);
+        long ceca = studenti.get(2);
+        Long z = polaganje.stanje(ana, uA, t.testId()).zadaci().get(0).zadatakId();
+        Long zc = polaganje.stanje(ceca, uC, t.testId()).zadaci().get(0).zadatakId();
+        polaganje.predaj(ceca, uC, t.testId());
+        nadoknada.postaviAktivna(true);
+        // poslednji znak života pre 10 min, rok prošao pre 2 min (server nije radio 10 min)
+        LocalDateTime sada = LocalDateTime.now();
+        smena(t.testId(), sada.minusMinutes(2), sada.minusMinutes(10));
+
+        // pre nadoknade (zamrznut zahtev): istek se ne proglašava, ni studentu ni nastavniku ni zakazanom poslu
+        polaganje.sacuvaj(ana, uA, t.testId(), z, new CuvanjeCmd(0, Map.of("a", "1")));
+        assertEquals(FazaTesta.U_TOKU, polaganje.stanje(ana, uA, t.testId()).faza());
+        online.obradiIstekTesta(t.testId());
+        assertEquals(StanjeOnline.U_TOKU, online.konzola(t.testId()).stanje());
+        assertEquals("U_TOKU", jdbc.queryForObject("select stanje from test_primerci where test_id = ? and student_id = ?",
+                String.class, t.testId(), ana));
+
+        // zakazani posao posle buđenja: prvo nadoknada, pa istek (ništa ne ističe)
+        new IstekTestova(smenaRepository, online, nadoknada, Clock.systemDefaultZone()).obradi();
+        LocalDateTime rok = rokSmene(t.testId());
+        assertTrue(rok.isAfter(sada.plusMinutes(7)), "rok pomeren za ~10 min: " + rok);
+        assertEquals(0, ChronoUnit.SECONDS.between(sada, otkucaj(t.testId())) / 5, "otkucaj svež");
+        assertEquals(1, zastoji(t.testId()), "samo Ana radi; Cecin predati primerak se ne otvara");
+        assertEquals("PREDAT", jdbc.queryForObject("select stanje from test_primerci where test_id = ? and student_id = ?",
+                String.class, t.testId(), ceca));
+        greska(409, PolaganjeOnlineTesta.PREDAT,
+                () -> polaganje.sacuvaj(ceca, uC, t.testId(), zc, new CuvanjeCmd(0, Map.of("a", "2"))));
+
+        // odgovor otkucan za vreme zastoja stiže posle buđenja i prima se; predaja je studentova
+        polaganje.sacuvaj(ana, uA, t.testId(), z, new CuvanjeCmd(1, Map.of("a", broj(tacnoZa(t.testId(), ana)))));
+        PolaganjeStudenta p = polaganje.predaj(ana, uA, t.testId());
+        assertEquals(FazaTesta.PREDATO, p.faza());
+        assertEquals("STUDENT", jdbc.queryForObject("select nacin_predaje from test_primerci where test_id = ? and student_id = ?",
+                String.class, t.testId(), ana));
+        assertEquals(10.0, poeni(t.testId(), ana));
+    }
+
+    @Test
+    void presretacCitaIdTestaIzPutanje() {
+        MockHttpServletRequest z = new MockHttpServletRequest();
+        z.setAttribute(org.springframework.web.servlet.HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, Map.of("id", "42"));
+        assertEquals(42L, tri.novica.gfssystem.config.NadoknadaZastojaConfigTestPristup.testId(z));
+        z.setAttribute(org.springframework.web.servlet.HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE,
+                Map.of("testId", "7", "zadatakId", "9"));
+        assertEquals(7L, tri.novica.gfssystem.config.NadoknadaZastojaConfigTestPristup.testId(z));
+        z.setAttribute(org.springframework.web.servlet.HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, Map.of("id", "online"));
+        assertNull(tri.novica.gfssystem.config.NadoknadaZastojaConfigTestPristup.testId(z));
+        z.removeAttribute(org.springframework.web.servlet.HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
+        assertNull(tri.novica.gfssystem.config.NadoknadaZastojaConfigTestPristup.testId(z));
     }
 
     // ---------------------------------------------------------------- pomoćno
