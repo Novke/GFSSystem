@@ -151,20 +151,11 @@ class McpOpsegTest {
             "PoljaJson.odgovori(String)",
             "Markdown.brojStavki(String)");
 
-    /** Servisi van dozvoljenih oblasti (spec MCP 2): studenti, grupe, ocene, testovi i polaganja, predavanja i aktivnosti,
-     * onboarding i prijave, beleške i pregledi, izvođenja i njihovi rezultati, dodele i rezultati zadataka, aktivnosti bodovanog
-     * runa i identitet studenta. Po punom imenu klase, ne po prefiksu. */
+    /** Servisi van MCP-a i posle spec "MCP: sve što i nastavnik" (2026-12-08, odeljak 1): živo izvođenje (stanje, odgovori,
+     * učesnici, objavljivanje, dodele), identitet studenta, sesije nastavnika, prijava studenta i njeni kodovi, pokušaji,
+     * ključevi aplikacije, mejl i Moodle LTI. Studenti, grupe, ocene, testovi, predavanja, raspored i nalozi su dozvoljeni metodu po
+     * metodu kroz {@link #DOZVOLJENE_METODE}. Po punom imenu klase, ne po prefiksu. */
     static final Set<String> ZABRANJENE_KLASE = Set.of(
-            SERVIS + ".StudentService",
-            SERVIS + ".GrupaService",
-            SERVIS + ".OcenjivanjeService",
-            SERVIS + ".TestService",
-            SERVIS + ".PredavanjeService",
-            SERVIS + ".OnboardingService",
-            SERVIS + ".BeleskaService",
-            SERVIS + ".PregledService",
-            SERVIS + ".PregledGrupeService",
-            SERVIS + ".uzivo.IzvodjenjeService",
             SERVIS + ".uzivo.IzvodjenjeOdrzavanje",
             SERVIS + ".uzivo.StanjeService",
             SERVIS + ".uzivo.OdgovorService",
@@ -174,13 +165,12 @@ class McpOpsegTest {
             SERVIS + ".uzivo.ZadatakDodelaService",
             SERVIS + ".uzivo.ZadatakRezultatBuilder",
             KOREN + ".security.IdentitetStudenta",
-            // prijava: sesije nastavnika, nalozi i kodovi studenata, obaveštenja, mejl, Moodle LTI (ključevi i registracije)
+            // prijava: sesije nastavnika, prijava studenta i kodovi (kod za diktiranje ide samo kroz StudentNalogServis), mejl, LTI
             SERVIS + ".prijava.NastavnikSesijaServis",
             SERVIS + ".prijava.StudentskaPrijava",
             SERVIS + ".prijava.KodServis",
             SERVIS + ".prijava.PokusajiServis",
             SERVIS + ".prijava.KljuceviAplikacije",
-            SERVIS + ".prijava.ObavestenjeServis",
             SERVIS + ".prijava.MaskaMejla",
             SERVIS + ".mejl.SmtpMejlServis",
             SERVIS + ".mejl.MejlPosleCommita",
@@ -204,7 +194,18 @@ class McpOpsegTest {
             SERVIS + ".anketa.AnketaService.glasaj",
             SERVIS + ".anketa.AnketaService.zaStudenta",
             SERVIS + ".anketa.AnketaService.obrisi",
-            SERVIS + ".anketa.AnketaService.zatvoriNaKrajuPredavanja");
+            SERVIS + ".anketa.AnketaService.zatvoriNaKrajuPredavanja",
+            // spec "MCP: sve što i nastavnik" 1: brisanje i živo izvođenje ostaju u aplikaciji
+            SERVIS + ".PredavanjeService.obrisi",
+            SERVIS + ".DomaciService.obrisi",
+            SERVIS + ".TestService.obrisi",
+            SERVIS + ".raspored.RasporedService.obrisi",
+            SERVIS + ".uzivo.IzvodjenjeService.komanda",
+            SERVIS + ".uzivo.IzvodjenjeService.obrisi",
+            SERVIS + ".uzivo.IzvodjenjeService.izbaci",
+            SERVIS + ".uzivo.IzvodjenjeService.utisaj",
+            SERVIS + ".uzivo.IzvodjenjeService.sakrij",
+            SERVIS + ".uzivo.IzvodjenjeService.preimenuj");
 
     static final JavaClasses KLASE = new ClassFileImporter()
             .withImportOption(new ImportOption.DoNotIncludeTests())
@@ -386,10 +387,10 @@ class McpOpsegTest {
     @Test
     void zabranaPrepoznajeKlasuIMetoduNeIPrefiks() {
         Set<String> spisak = Set.of("VarijantaService.odobri(Long)", "PredmetService.save(CreatePredmetCmd)",
-                "StudentService.findAll()", "PredmetService.findAll()");
+                "KodServis.kodZaDiktiranje(Long)", "PredmetService.findAll()");
         List<String> nadjene = zabranjene(spisak);
         assertTrue(nadjene.containsAll(List.of("VarijantaService.odobri(Long)", "PredmetService.save(CreatePredmetCmd)",
-                "StudentService.findAll()")), nadjene.toString());
+                "KodServis.kodZaDiktiranje(Long)")), nadjene.toString());
         assertFalse(nadjene.contains("PredmetService.findAll()"), nadjene.toString());
     }
 
