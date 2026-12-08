@@ -90,7 +90,20 @@ class McpAlatiTest {
             Map.entry("ankete_istorija", new Red(true, false, true, false)),
             Map.entry("pokreni_anketu", new Red(false, false, false, false)),
             Map.entry("zatvori_anketu", new Red(false, true, true, false)),
-            Map.entry("prikazi_rezultat_ankete", new Red(false, false, true, false)));
+            Map.entry("prikazi_rezultat_ankete", new Red(false, false, true, false)),
+            Map.entry("domaci", new Red(true, false, true, false)),
+            Map.entry("evidentiraj_domaci", new Red(false, true, true, true)),
+            Map.entry("testovi", new Red(true, false, true, false)),
+            Map.entry("evidentiraj_test", new Red(false, true, true, true)),
+            Map.entry("prag_prolaza", new Red(false, true, true, true)),
+            Map.entry("online_test", new Red(true, false, true, false)),
+            Map.entry("sabloni_testa", new Red(true, false, true, false)),
+            Map.entry("ocena_online_testa", new Red(false, true, false, true)),
+            Map.entry("objava_testa", new Red(false, true, true, true)),
+            Map.entry("konzola_online_testa", new Red(false, true, false, true)),
+            Map.entry("ocene", new Red(true, false, true, false)),
+            Map.entry("koeficijenti_ocenjivanja", new Red(false, true, true, true)),
+            Map.entry("objava_ocena", new Red(false, true, true, true)));
 
     static final String SERIJA_PORUKA = "Serija mora imati 3 do 60 malih slova, cifara ili crtica.";
 
