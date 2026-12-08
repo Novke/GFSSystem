@@ -171,7 +171,37 @@ class McpOpsegTest {
             "OnboardingService.details(Long)",
             "OnboardingService.prihvati(Long, Long)",
             "OnboardingService.odbij(Long, Long, OdbijPrijavuCmd)",
-            "OnboardingService.prihvatiSve(Long)");
+            "OnboardingService.prihvatiSve(Long)",
+            // McpNastava: predavanja, raspored i termini, pregled, obaveštenja, vežbanje i rezultati izvođenja (spec 4.2);
+            // bez brisanja predavanja i rasporeda i bez komandi izvođenju
+            "PredavanjeService.pretraga(PredavanjeFilter, Pageable)",
+            "PredavanjeService.findById(Long)",
+            "PredavanjeService.startPredavanje(StartPredavanjeCmd)",
+            "PredavanjeService.zavrsiPredavanje(Long)",
+            "PredavanjeService.dodajPrisutnog(Long, Long)",
+            "PredavanjeService.skloniPrisutnog(Long, Long)",
+            "PredavanjeService.dodajZadatak(Long, Long)",
+            "PredavanjeService.skloniZadatak(Long, Long)",
+            "PredavanjeService.dodajZadatakSaZvezdicom(Long, Long)",
+            "RangTacnostiService.zaPredavanje(Long)",
+            "RangTacnostiService.zaIzvodjenje(Long)",
+            "RasporedService.lista()",
+            "RasporedService.detalj(Long)",
+            "RasporedService.kreiraj(RasporedCmd)",
+            "RasporedService.izmeni(Long, RasporedCmd)",
+            "TerminService.termini(LocalDate, Integer)",
+            "TerminService.otkazi(TerminCmd)",
+            "TerminService.vrati(TerminCmd)",
+            "PregledService.kontrolnaTabla()",
+            "PregledService.pretraga(String)",
+            "ObavestenjeServis.lista(boolean, Pageable)",
+            "ObavestenjeServis.procitano(Long)",
+            "ObavestenjeServis.reseno(Long)",
+            "StatistikaVezbanja.statistika(Long, Long, LocalDate, LocalDate)",
+            "TemeZaVezbanje.otvoreno(Long)",
+            "TemeZaVezbanje.otvori(Long, Long)",
+            "TemeZaVezbanje.zatvori(Long, Long)",
+            "IzvodjenjeService.rezultati(Long)");
 
     /** Statički čisti pomoćnici iz {@code service..} ({@code public static} u {@code final} klasi koja nije bean). */
     static final Set<String> DOZVOLJENI_POMOCNICI = Set.of(
