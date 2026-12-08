@@ -81,6 +81,7 @@ public class OnlineTestService {
     private final PotvrdaIdentiteta potvrda;
     private final PrijavaRacunaraService prijavaRacunara;
     private final NamedParameterJdbcTemplate jdbc;
+    private final NadoknadaZastoja nadoknada;
     private final Clock clock;
     private final Random random;
 
@@ -542,6 +543,7 @@ public class OnlineTestService {
         LocalDateTime sada = LocalDateTime.now(clock);
         smena.setPokrenuta(sada);
         smena.setRok(sada.plusMinutes(test.getTrajanjeMin()));
+        smena.setOtkucaj(sada);
         smenaRepository.save(smena);
         log.info("Online test pokrenut: test={}", test.getId());
         return online(test);
@@ -659,6 +661,11 @@ public class OnlineTestService {
     void obradiIstek(Test test, TestSmena smena) {
         if (smena.getPokrenuta() == null || smena.getZatvorena() != null) return;
         LocalDateTime sada = LocalDateTime.now(clock);
+        if (nadoknada.zastoj(smena, sada)) {
+            // smena pročitana pre zastoja (ili nadoknada nije uspela): istek čeka sledeće čitanje posle nadoknade
+            log.warn("Online test: istek preskočen, otkucaj smene je star (zastoj), test={}", test.getId());
+            return;
+        }
         List<TestPrimerak> primerci = primerakRepository.zaTestForUpdate(test.getId());
         Map<Long, BodovanjeZadatka.Ispravke> isp = null;
         boolean svimaIstekao = true;

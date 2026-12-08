@@ -15,7 +15,8 @@ import java.util.List;
  * Istek online testova bez otvorenog ekrana (spec 12: ocena ne zavisi od klijenta): na 15 s pronalazi pokrenute,
  * nezatvorene smene čiji je zajednički rok prošao i za svaki test u posebnoj transakciji zaključava istekle primerke i
  * zatvara smenu kad je rok prošao svima ({@link OnlineTestService#obradiIstekTesta}). Isto radi lenjo svako čitanje
- * nastavnika. Cron {@code gfs.testovi.istek.cron} ({@code -} gasi raspored, testovi ga gase).
+ * nastavnika. Pre toga osvežava otkucaj pokrenutih smena i nadoknađuje zastoj ({@link NadoknadaZastoja}). Cron
+ * {@code gfs.testovi.istek.cron} ({@code -} gasi raspored i nadoknadu, testovi ga gase).
  */
 @Component
 @RequiredArgsConstructor
@@ -24,10 +25,17 @@ public class IstekTestova {
 
     private final TestSmenaRepository smenaRepository;
     private final OnlineTestService service;
+    private final NadoknadaZastoja nadoknada;
     private final Clock clock;
 
     @Scheduled(cron = "${gfs.testovi.istek.cron:*/15 * * * * *}")
     public void obradi() {
+        // prvo otkucaj i nadoknada zastoja (posle buđenja mašine rok se pomera pre nego što se išta proglasi isteklim)
+        try {
+            nadoknada.proveriSve();
+        } catch (RuntimeException e) {
+            log.warn("Nadoknada zastoja online testova nije proverena", e);
+        }
         List<TestSmena> istekle = smenaRepository.istekle(LocalDateTime.now(clock).minusSeconds(StanjeTesta.TOLERANCIJA_SEKUNDI));
         for (TestSmena s : istekle) {
             try {

@@ -1369,6 +1369,15 @@ publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for
 - **Time:** everything through `Clock`. A deadline is `smena.rok + primerak.produzenje_min`; a save or a submit up to **10 s** after it is accepted
   (`StanjeTesta.TOLERANCIJA_SEKUNDI`), later is 409 `Vreme je isteklo.` and the primerak is closed with what was saved (`nacin_predaje = ISTEK`)
   lazily by the next read and by the job; the smena closes when every open primerak has expired (RACUNAR devices of its students then expire in 5 min).
+- **Nadoknada zastoja (V33, `NadoknadaZastoja`):** prod runs on a spot box that hibernates or cold-boots; time the server was down during a running
+  smena is given back automatically. `test_smene.otkucaj` (set by "Pokreni") is the last moment the server was provably alive; the job (`IstekTestova`,
+  first thing every tick) and every request on one test (`NadoknadaZastojaConfig` interceptor on `/test/{id}/online/**`, `/test/{id}/objava`,
+  `/public/nalog/testovi/{testId}/**`, before the controller, outside the service transaction) refresh it at most every 10 s. A gap > **45 s** moves
+  `rok` by the gap with a compare-and-set UPDATE on the old `otkucaj` (exactly once, whoever comes first), logs a WARN and writes event `ZASTOJ`
+  (`+3 min (server nije radio)`) for working primerci; submitted primerci are never reopened. JDBC only, own short transaction, never inside a service
+  transaction (no lock-order inversion, nothing stale in the persistence context; `TestSmena` is `@DynamicUpdate` so an entity save never writes back an old
+  `rok`). A transaction that read the smena before the outage (frozen mid-request) sees a stale `otkucaj` (`NadoknadaZastoja.zastoj`) and skips expiry.
+  Off when the job is off (`gfs.testovi.istek.cron=-`, all tests; also `gfs.testovi.nadoknada=false`): without a heartbeat every old mark would look like an outage.
 - **Student rules (`/public/nalog/testovi/**`, STUDENT):** student and device only from the session; a test that is not online, still in preparation,
   or without his primerak is 404 `Nije pronađeno.`. Tasks only after "Pokreni" and his entry (faza `U_TOKU`). Optional 4-digit entry code (403
   `Pogrešan ulazni kod.`, 10 wrong per primerak per 15 min, then 429). One device: another one gets 409 `Test je otvoren na drugom uređaju.` until it
@@ -1516,7 +1525,9 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   varchar(80) and `prezentacije.ispit_datum` date; idempotent and additive (an older image ignores the columns, the unheld preparation's
   files then simply disappear from the account; rollback needs no DB work). See "Priprema za ispit".
   `V32` = online testovi (`V32__online_testovi.sql`, see "Online testovi (faze 1 i 2)"; claimed V31 on its branch, renumbered at the
-  merge of `origin/staging`). **Next free version: `V33`.**
+  merge of `origin/staging`). `V33` = heartbeat of an online test shift (`V33__otkucaj_smene.sql`, same branch: nullable
+  `test_smene.otkucaj` datetime(6); additive, an older image ignores it and simply has no outage compensation; see "Online testovi", "Nadoknada
+  zastoja"). **Next free version: `V34`.**
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose

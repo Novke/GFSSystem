@@ -78,6 +78,7 @@ public class PolaganjeOnlineTesta {
     private final PokusajiServis pokusaji;
     private final PotvrdaIdentiteta potvrda;
     private final NamedParameterJdbcTemplate jdbc;
+    private final NadoknadaZastoja nadoknada;
     private final Clock clock;
 
     // ---------------------------------------------------------------- spisak i stanje
@@ -332,11 +333,14 @@ public class PolaganjeOnlineTesta {
         return new Kontekst(t, s, p);
     }
 
-    /** Lenji istek sopstvenog primerka: rok + 10 s prošao, primerak radi → predaja sa sačuvanim ({@code ISTEK}). */
+    /**
+     * Lenji istek sopstvenog primerka: rok + 10 s prošao, primerak radi → predaja sa sačuvanim ({@code ISTEK}); ne kad je
+     * otkucaj smene star ({@link NadoknadaZastoja#zastoj}), jer je tada rok još nenadoknađen.
+     */
     private boolean istek(Kontekst k, LocalDateTime sada) {
         TestPrimerak p = k.primerak();
         if (p.getStanje() == StanjePrimerka.U_TOKU && k.smena().getPokrenuta() != null && k.smena().getZatvorena() == null
-                && StanjeTesta.istekao(k.smena(), p, sada)) {
+                && StanjeTesta.istekao(k.smena(), p, sada) && !nadoknada.zastoj(k.smena(), sada)) {
             online.predaj(k.test(), p, NacinPredaje.ISTEK, sada, ocenjivanje.ispravke(k.test().getId()));
             return true;
         }
@@ -392,7 +396,11 @@ public class PolaganjeOnlineTesta {
             throw new SystemException(NIJE_U_TOKU, HttpStatus.CONFLICT);
         }
         if (!Objects.equals(p.getAktivniUredjajId(), uredjajId)) throw new SystemException(DRUGI_UREDJAJ, HttpStatus.CONFLICT);
-        if (StanjeTesta.istekao(k.smena(), p, LocalDateTime.now(clock))) throw new SystemException(ISTEKLO, HttpStatus.CONFLICT);
+        LocalDateTime sada = LocalDateTime.now(clock);
+        // smena pročitana pre zastoja: izmena se prima, rok će pomeriti nadoknada (NadoknadaZastoja)
+        if (StanjeTesta.istekao(k.smena(), p, sada) && !nadoknada.zastoj(k.smena(), sada)) {
+            throw new SystemException(ISTEKLO, HttpStatus.CONFLICT);
+        }
     }
 
     /**
