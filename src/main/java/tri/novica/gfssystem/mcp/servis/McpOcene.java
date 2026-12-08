@@ -495,7 +495,7 @@ public class McpOcene {
 
     private static KonzolaTesta konzolaSa(KonzolaTesta k, List<StudentKonzole> studenti) {
         return new KonzolaTesta(k.testId(), k.stanje(), k.smena(), k.serverVremeMs(), k.maxPoena(), k.usli(), k.predalo(),
-                k.ukupno(), studenti, k.potvrdaIdentiteta(), k.cekajuPotvrdu());
+                k.ukupno(), studenti, k.potvrdaIdentiteta(), k.cekajuPotvrdu(), k.trajanjeMin(), k.najkasnijiRokMs());
     }
 
     /** Varijante bez SVG-ova; ispravke samo za varijante na strani. */
