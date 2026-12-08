@@ -90,7 +90,22 @@ class McpAlatiTest {
             Map.entry("ankete_istorija", new Red(true, false, true, false)),
             Map.entry("pokreni_anketu", new Red(false, false, false, false)),
             Map.entry("zatvori_anketu", new Red(false, true, true, false)),
-            Map.entry("prikazi_rezultat_ankete", new Red(false, false, true, false)));
+            Map.entry("prikazi_rezultat_ankete", new Red(false, false, true, false)),
+            Map.entry("predavanja", new Red(true, false, true, false)),
+            Map.entry("predavanje", new Red(true, false, true, false)),
+            Map.entry("zapocni_predavanje", new Red(false, false, false, false)),
+            Map.entry("zavrsi_predavanje", new Red(false, false, true, false)),
+            Map.entry("aktivnost_na_predavanju", new Red(false, true, true, true)),
+            Map.entry("rasporedi", new Red(true, false, true, false)),
+            Map.entry("termini", new Red(true, false, true, false)),
+            Map.entry("sacuvaj_raspored", new Red(false, true, false, false)),
+            Map.entry("promeni_termin", new Red(false, true, true, true)),
+            Map.entry("pregled_nastave", new Red(true, false, true, false)),
+            Map.entry("pretraga_aplikacije", new Red(true, false, true, false)),
+            Map.entry("obavestenje", new Red(false, false, true, false)),
+            Map.entry("vezbanje", new Red(true, false, true, false)),
+            Map.entry("otvori_za_vezbanje", new Red(false, true, true, false)),
+            Map.entry("izvodjenje", new Red(true, false, true, false)));
 
     static final String SERIJA_PORUKA = "Serija mora imati 3 do 60 malih slova, cifara ili crtica.";
 

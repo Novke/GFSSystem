@@ -6,6 +6,7 @@ import tri.novica.gfssystem.mcp.servis.McpBanka;
 import tri.novica.gfssystem.mcp.servis.McpFajlovi;
 import tri.novica.gfssystem.mcp.servis.McpIzvodjenja;
 import tri.novica.gfssystem.mcp.servis.McpKontekst;
+import tri.novica.gfssystem.mcp.servis.McpNastava;
 import tri.novica.gfssystem.mcp.servis.McpPrezentacije;
 
 import java.lang.reflect.Method;
@@ -24,9 +25,9 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class McpFasadeTest {
 
-    static final Map<Class<?>, Set<String>> METODE = Map.of(
-            McpKontekst.class, Set.of("kontekst()", "vodic(String)", "preambula(Long)", "domaciTekstovi(Long, int)"),
-            McpBanka.class, Set.of("stablo(Long, Namena)", "grupa(Long)", "varijanta(Long, ZahtevSlike, McpPoziv)",
+    static final Map<Class<?>, Set<String>> METODE = Map.ofEntries(
+            Map.entry(McpKontekst.class, Set.of("kontekst()", "vodic(String)", "preambula(Long)", "domaciTekstovi(Long, int)")),
+            Map.entry(McpBanka.class, Set.of("stablo(Long, Namena)", "grupa(Long)", "varijanta(Long, ZahtevSlike, McpPoziv)",
                     "pretraga(BankaFilter, int)", "iskljuceneTeme(Long)", "iskljuciTemu(Long, String, Long, String)",
                     "ukljuciTemu(Long)", "napraviGrupu(GrupaCmd, String)", "izmeniGrupu(Long, GrupaPatch, String)",
                     "izmeniPoljaGrupe(Long, List, String)", "premestiGrupu(Long, PremestiCmd, String)",
@@ -37,24 +38,34 @@ class McpFasadeTest {
                     "duplirajVarijantu(Long, String)", "obrisiVarijantu(Long, String)",
                     "probaRendera(RenderProbaCmd, ZahtevSlike)", "sacuvajPrilog(byte[], String, String)",
                     "odobriNacrte(List, Long, String, Long, Integer, String)", "povuciOdobrenje(List, String)",
-                    "arhivirajVarijante(List, String)", "izmeniNivo(List, Integer, String)"),
-            McpPrezentacije.class, Set.of("prezentacije(Long)", "prezentacija(Long, int)", "slajd(Long)",
+                    "arhivirajVarijante(List, String)", "izmeniNivo(List, Integer, String)")),
+            Map.entry(McpPrezentacije.class, Set.of("prezentacije(Long)", "prezentacija(Long, int)", "slajd(Long)",
                     "napraviPrezentaciju(CreatePrezentacijaCmd, String)", "dodajSlajd(Long, Long, SlajdCmd, String)",
                     "sacuvajSliku(byte[], String, String)", "istorija(Long, Long)",
                     "izmeniPrezentaciju(Long, PrezentacijaPatch, String)", "obrisiPrezentaciju(Long, Long, String)",
                     "izmeniSlajd(Long, SlajdPatch, String, String)", "zameniPlatno(Long, JsonNode, String, String, String)",
                     "premestiSlajd(Long, Long, String)", "obrisiSlajd(Long, String)", "obrisiKoriscenSlajd(Long, String)",
-                    "vratiIzmenu(Long, String)"),
-            McpFajlovi.class, Set.of("fajloviPrezentacije(Long)", "dodajFajl(Long, String, Long, String, String)",
+                    "vratiIzmenu(Long, String)")),
+            Map.entry(McpFajlovi.class, Set.of("fajloviPrezentacije(Long)", "dodajFajl(Long, String, Long, String, String)",
                     "izmeniFajl(Long, String, Long, String)", "obrisiFajl(Long, String)",
-                    "sacuvajFajl(byte[], String, String)"),
-            McpIzvodjenja.class, Set.of("izvodjenja(Long)", "odgovori(Long)",
-                    "preoceni(Long, List, Boolean, String, String, String)", "vratiPreocenu(Long, String, String)"),
-            McpAnkete.class, Set.of("sabloni()", "sacuvajSablon(Long, String, SablonAnketeCmd, String)",
+                    "sacuvajFajl(byte[], String, String)")),
+            Map.entry(McpIzvodjenja.class, Set.of("izvodjenja(Long)", "odgovori(Long)",
+                    "preoceni(Long, List, Boolean, String, String, String)", "vratiPreocenu(Long, String, String)")),
+            Map.entry(McpAnkete.class, Set.of("sabloni()", "sacuvajSablon(Long, String, SablonAnketeCmd, String)",
                     "obrisiSablon(Long, String)", "sacuvajFolder(Long, String, String)", "obrisiFolder(Long, String)",
                     "poredjajPrecice(List, String)", "istorija(Long, Long, Long)",
                     "pokreni(PokreniAnketuCmd, String, Integer, String)", "zatvori(Long, String)",
-                    "prikaziRezultat(Long, Boolean, String)"));
+                    "prikaziRezultat(Long, Boolean, String)")),
+            Map.entry(McpNastava.class, Set.of("predavanja(Long, Long, Integer, Boolean, String, Integer)",
+                    "predavanje(Long, DeoPredavanja)",
+                    "zapocniPredavanje(Long, Long, String)", "zavrsiPredavanje(Long, String)",
+                    "aktivnost(Long, Long, VrstaAktivnosti, Boolean, String)", "rasporedi(Long)",
+                    "termini(String, Integer, Boolean, Integer)", "sacuvajRaspored(Long, RasporedCmd, String)",
+                    "promeniTermin(RadnjaTermina, Long, String, String, Boolean, String)",
+                    "pregled(DeoPregleda, Boolean, Integer)", "pretraga(String)",
+                    "obavestenje(Long, RadnjaObavestenja, String)",
+                    "vezbanje(Long, Long, String, String, Long)", "otvoriZaVezbanje(Long, Long, Boolean, String)",
+                    "izvodjenje(Long, DeoIzvodjenja, Integer)")));
 
     static String kljuc(Method m) {
         return m.getName() + Arrays.stream(m.getParameterTypes()).map(Class::getSimpleName)
