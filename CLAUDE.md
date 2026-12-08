@@ -1379,15 +1379,25 @@ publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for
   `Korišćeno na testu; arhiviraj.` before the delete (`VarijantaService`, `GrupaZadatakaService`).
 - **Locks:** teacher operations lock the test row (`TestRepository.findByIdForUpdate`), then primerci by id, then variants; student operations lock only
   their primerak (`TestPrimerakRepository.findByIdForUpdate`) and then its polaganje. Never lock the test after a primerak.
-- **Time:** everything through `Clock`. A deadline is `smena.rok + primerak.produzenje_min`; a save or a submit up to **10 s** after it is accepted
-  (`StanjeTesta.TOLERANCIJA_SEKUNDI`), later is 409 `Vreme je isteklo.` and the primerak is closed with what was saved (`nacin_predaje = ISTEK`)
-  lazily by the next read and by the job; the smena closes when every open primerak has expired (RACUNAR devices of its students then expire in 5 min).
+- **Time (individual since 2026-12-08, no migration):** everything through `Clock`. Time runs for each student from his entry, and from "Pokreni" for
+  whoever entered before it: deadline = `max(usao, pokrenuta) + trajanje + produzenje_min + outage compensation`, computed as `smena.rok` (the **base**
+  deadline = "Pokreni" + trajanje + every outage gap) + `max(0, usao - pokrenuta)` + `produzenje_min` (`StanjeTesta.rok`; `null` for a student who
+  has not entered). "Pokreni" stays the gate (no tasks before it); entry stays allowed while the smena is open. A save or a submit up to **10 s** after
+  the deadline is accepted (`StanjeTesta.TOLERANCIJA_SEKUNDI`), later is 409 `Vreme je isteklo.` and the primerak is closed with what was saved
+  (`nacin_predaje = ISTEK`) lazily by the next read and by the job (`TestSmenaRepository.istekle` still prefilters on the base deadline: no individual
+  deadline is earlier). The smena closes by itself when the base deadline has passed, every entered primerak is submitted or expired, and no
+  not-entered student is still waited for: a not-entered student keeps it open until `smena.rok + his produzenje + 2 h`
+  (`StanjeTesta.CEKANJE_NEUSLIH`, so a late student or one doing the other test of the day is never cut off, and the smena never stays open forever;
+  "Produži svima" extends it too, "Završi" ends it for everyone). RACUNAR devices of its students then expire in 5 min. DTOs: `StudentKonzole.rokMs` and
+  `PolaganjeStudenta.rokMs` are individual, `SmenaTesta.rokMs` is the base deadline, `KonzolaTesta.trajanjeMin` / `najkasnijiRokMs` (latest deadline
+  of a working primerak) feed the projector.
 - **Nadoknada zastoja (V33, `NadoknadaZastoja`):** prod runs on a spot box that hibernates or cold-boots; time the server was down during a running
   smena is given back automatically. `test_smene.otkucaj` (set by "Pokreni") is the last moment the server was provably alive; the job (`IstekTestova`,
   first thing every tick) and every request on one test (`NadoknadaZastojaConfig` interceptor on `/test/{id}/online/**`, `/test/{id}/objava`,
   `/public/nalog/testovi/{testId}/**`, before the controller, outside the service transaction) refresh it at most every 10 s. A gap > **45 s** moves
-  `rok` by the gap with a compare-and-set UPDATE on the old `otkucaj` (exactly once, whoever comes first), logs a WARN and writes event `ZASTOJ`
-  (`+3 min (server nije radio)`) for working primerci; submitted primerci are never reopened. JDBC only, own short transaction, never inside a service
+  `rok` (the base deadline, so every individual deadline moves with it) by the gap with a compare-and-set UPDATE on the old `otkucaj` (exactly once,
+  whoever comes first), logs a WARN and writes event `ZASTOJ` (`+3 min (server nije radio)`) for working primerci; a student who enters after an
+  outage also gets that gap (at most the outage length more, never less: the price of keeping no per-primerak column); submitted primerci are never reopened. JDBC only, own short transaction, never inside a service
   transaction (no lock-order inversion, nothing stale in the persistence context; `TestSmena` is `@DynamicUpdate` so an entity save never writes back an old
   `rok`). A transaction that read the smena before the outage (frozen mid-request) sees a stale `otkucaj` (`NadoknadaZastoja.zastoj`) and skips expiry.
   Off when the job is off (`gfs.testovi.istek.cron=-`, all tests; also `gfs.testovi.nadoknada=false`): without a heartbeat every old mark would look like an outage.
