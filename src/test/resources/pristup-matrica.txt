@@ -328,4 +328,10 @@ PATCH /test/{id}/polaganje ADMIN
 POST /test/{id}/polaganje ADMIN
 PATCH /test/{id}/prag-prolaza ADMIN
 DELETE /test/{tId}/polaganje/{sId} ADMIN
+GET /ucionice ADMIN
+POST /ucionice ADMIN
+DELETE /ucionice/{id} ADMIN
+PUT /ucionice/{id} ADMIN
+GET /ucionice/{id}/racunari ADMIN
+DELETE /ucionice/{id}/racunari/{rid} ADMIN
 GET /ws ADMIN
