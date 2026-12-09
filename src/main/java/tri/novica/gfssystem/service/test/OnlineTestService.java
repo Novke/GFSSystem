@@ -1022,12 +1022,25 @@ public class OnlineTestService {
                     StanjeTesta.konzola(smena, p), popunjeno, ukupno, StanjeTesta.ms(rok, clock),
                     p.getProduzenjeMin(), p.getPredato(), p.getAktivniUredjajId() != null && racunari.contains(p.getAktivniUredjajId()),
                     promena, napustanja, (int) (ms / 1000), drugaMreza.contains(p.getId()), p.isPrepisivao(), p.getPoeni(),
-                    potvrdjeni.get(p.getId())));
+                    potvrdjeni.get(p.getId()), napoljuOdMs(p.getStanje(), d, clock)));
         }
         return new KonzolaTesta(test.getId(), StanjeTesta.stanje(smena), smenaDto(smena), clock.millis(),
                 test.getMaxPoena() == null ? 0 : test.getMaxPoena(), usli, predalo, primerci.size(), List.copyOf(studenti),
                 test.isPotvrdaIdentiteta(), cekajuPotvrdu, test.getTrajanjeMin() == null ? 0 : test.getTrajanjeMin(),
                 StanjeTesta.ms(najkasniji, clock));
+    }
+
+    /**
+     * Student je SADA van testa: poslednji meki znak (po vremenu, pa po id-u; lista je već tako poređana) je NAPUSTIO, a primerak je U_TOKU.
+     * Vraća epoch ms tog znaka, inače null.
+     */
+    static Long napoljuOdMs(StanjePrimerka stanje, List<TestDogadjaj> dogadjaji, Clock clock) {
+        if (stanje != StanjePrimerka.U_TOKU) return null;
+        TestDogadjaj poslednji = null;
+        for (TestDogadjaj x : dogadjaji) {
+            if ("NAPUSTIO".equals(x.getVrsta()) || "VRATIO".equals(x.getVrsta())) poslednji = x;
+        }
+        return poslednji != null && "NAPUSTIO".equals(poslednji.getVrsta()) ? StanjeTesta.ms(poslednji.getVreme(), clock) : null;
     }
 
     /** Primerci čija se mreža razlikuje od većine u smeni (tek kad ima bar pet učesnika sa adresom). */
