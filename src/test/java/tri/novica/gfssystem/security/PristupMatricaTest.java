@@ -552,6 +552,7 @@ class PristupMatricaTest {
             "GET /public/nalog/ja",
             "POST /public/nalog/odjava",
             "GET /public/nalog/stanje",
+            "GET /public/nalog/test-u-toku",
             "POST /public/nalog/kod",
             "POST /public/nalog/prijava",
             "POST /public/nalog/pomoc",

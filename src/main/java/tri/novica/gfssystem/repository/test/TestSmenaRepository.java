@@ -25,6 +25,16 @@ public interface TestSmenaRepository extends JpaRepository<TestSmena, Long> {
     @Query("select s from TestSmena s where s.pokrenuta is not null and s.zatvorena is null and s.rok < :pre")
     List<TestSmena> istekle(@Param("pre") LocalDateTime pre);
 
+    /**
+     * Da li postoji smena online testa „samo na računaru” sa otvorenim ulazom od {@code od} naovamo koja nije zatvorena
+     * ({@code GET /public/nalog/test-u-toku}, spec prijave na računaru 4.2). Isti skup smena kao spisak testova studenta,
+     * plus donja granica ulaza, da zaboravljen otvoren ulaz ne drži karticu danima.
+     */
+    @Query("select count(s) > 0 from TestSmena s join Test t on t.id = s.testId"
+            + " where t.nacin = tri.novica.gfssystem.entity.test.NacinTesta.ONLINE and t.samoRacunar = true"
+            + " and s.ulazOtvoren is not null and s.zatvorena is null and s.ulazOtvoren >= :od")
+    boolean postojiOtvorenUlazSamoRacunar(@Param("od") LocalDateTime od);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from TestSmena s where s.id = :id")
     Optional<TestSmena> findByIdForUpdate(@Param("id") Long id);

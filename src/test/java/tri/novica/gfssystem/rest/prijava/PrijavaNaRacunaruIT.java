@@ -1,0 +1,298 @@
+package tri.novica.gfssystem.rest.prijava;
+
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.json.JsonCompareMode;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import tri.novica.gfssystem.entity.Student;
+import tri.novica.gfssystem.repository.StudentRepository;
+import tri.novica.gfssystem.security.Kolacici;
+import tri.novica.gfssystem.security.PrijavaTestUtil;
+import tri.novica.gfssystem.service.cas.CasPodaci;
+import tri.novica.gfssystem.service.mejl.LazniMejlServis;
+import tri.novica.gfssystem.service.prijava.NastavnikSesijaServis;
+import tri.novica.gfssystem.service.prijava.TestStudenti;
+
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/**
+ * Prijava na računaru u učionici (spec prijave na računaru, 7.1) kroz ceo bezbednosni lanac (MockMvc sa filterima) nad
+ * pravom MySQL bazom, sa lažnim mejlom i satom koji test pomera ({@link Sat}, daleko u budućnosti, da se ne sretne sa
+ * podacima drugih testova). {@code @BeforeEach} pomera sat 11 s, pa keš {@code test-u-toku} (10 s) istekne između testova.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import({PrijavaNaRacunaruIT.SatConfig.class, LazniMejlServis.class})
+class PrijavaNaRacunaruIT {
+
+    static final ZoneId ZONA = ZoneId.of("Europe/Belgrade");
+    static final Pattern KOD = Pattern.compile("\\b(\\d{6})\\b");
+    static final String TEST_U_TOKU = "/public/nalog/test-u-toku";
+
+    /** Sat koji test pomera ručno (zona {@code Europe/Belgrade}, početak 2031-03-10 09:00). */
+    static final class Sat extends Clock {
+        private volatile Instant sada = LocalDateTime.of(2031, 3, 10, 9, 0).atZone(ZONA).toInstant();
+
+        void pomeri(Duration d) {
+            sada = sada.plus(d);
+        }
+
+        void postavi(LocalDateTime lokalno) {
+            sada = lokalno.atZone(ZONA).toInstant();
+        }
+
+        @Override public ZoneId getZone() { return ZONA; }
+        @Override public Clock withZone(ZoneId z) { return this; }
+        @Override public Instant instant() { return sada; }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class SatConfig {
+        @Bean
+        @Primary
+        Sat sat() {
+            return new Sat();
+        }
+    }
+
+    @Autowired MockMvc mvc;
+    @Autowired Sat sat;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired LazniMejlServis mejl;
+    @Autowired StudentRepository studentRepository;
+    @Autowired NastavnikSesijaServis nastavnici;
+
+    CasPodaci podaci;
+    Long grupaId;
+    Long tipTestaId;
+    TestStudenti studenti;
+    final List<String> ipovi = new ArrayList<>();
+    String ip;
+
+    @BeforeEach
+    void setUp() {
+        sat.pomeri(Duration.ofSeconds(11));
+        mejl.ocisti();
+        studenti = new TestStudenti(studentRepository, jdbc);
+        ip = noviIp();
+        podaci = new CasPodaci(jdbc);
+        grupaId = podaci.grupa(2031);
+        String naziv = "Kolokvijum " + podaci.oznaka;
+        jdbc.update("insert into tipovi_testa (aktivan, naziv, predmet_id) values (1, ?, ?)", naziv, podaci.predmetId);
+        tipTestaId = jdbc.queryForObject("select id from tipovi_testa where naziv = ?", Long.class, naziv);
+    }
+
+    @AfterEach
+    void ocisti() {
+        jdbc.update("delete from test_smene where test_id in (select id from testovi where predmet_id = ?)", podaci.predmetId);
+        jdbc.update("delete from testovi where predmet_id = ?", podaci.predmetId);
+        jdbc.update("delete from tipovi_testa where predmet_id = ?", podaci.predmetId);
+        podaci.obrisi();
+        studenti.obrisi();
+        mejl.ocisti();
+        for (String i : ipovi) {
+            jdbc.update("delete from pokusaji where kljuc = ?", i);
+        }
+    }
+
+    LocalDateTime sada() {
+        return LocalDateTime.now(sat);
+    }
+
+    /** Test predmeta sa jednom smenom ({@code rb = 1}); vraća id smene. */
+    Long smena(String nacin, boolean samoRacunar, LocalDateTime ulazOtvoren, LocalDateTime pokrenuta, LocalDateTime zatvorena) {
+        KeyHolder test = new GeneratedKeyHolder();
+        jdbc.update(c -> {
+            PreparedStatement ps = c.prepareStatement("insert into testovi (datum, grupa_id, predmet_id, tip_testa_id, nacin, "
+                    + "samo_racunar) values (?, ?, ?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
+            ps.setObject(1, sada().toLocalDate());
+            ps.setLong(2, grupaId);
+            ps.setLong(3, podaci.predmetId);
+            ps.setLong(4, tipTestaId);
+            ps.setString(5, nacin);
+            ps.setBoolean(6, samoRacunar);
+            return ps;
+        }, test);
+        KeyHolder smena = new GeneratedKeyHolder();
+        jdbc.update(c -> {
+            PreparedStatement ps = c.prepareStatement("insert into test_smene (test_id, rb, ulaz_otvoren, pokrenuta, zatvorena) "
+                    + "values (?, 1, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
+            ps.setLong(1, test.getKey().longValue());
+            ps.setObject(2, ulazOtvoren);
+            ps.setObject(3, pokrenuta);
+            ps.setObject(4, zatvorena);
+            return ps;
+        }, smena);
+        return smena.getKey().longValue();
+    }
+
+    ResultActions testUToku(RequestPostProcessor... sa) throws Exception {
+        MockHttpServletRequestBuilder r = get(TEST_U_TOKU).with(saIp());
+        for (RequestPostProcessor p : sa) r = r.with(p);
+        return mvc.perform(r);
+    }
+
+    boolean naRacunaru() throws Exception {
+        String telo = testUToku().andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        if (telo.equals("{\"naRacunaru\":true}")) return true;
+        assertEquals("{\"naRacunaru\":false}", telo);
+        return false;
+    }
+
+    String noviIp() {
+        String i = "2001:db8::" + UUID.randomUUID().toString().substring(0, 4);
+        ipovi.add(i);
+        return i;
+    }
+
+    RequestPostProcessor saIp() {
+        return req -> {
+            req.setRemoteAddr(ip);
+            return req;
+        };
+    }
+
+    MockHttpServletRequestBuilder javniPost(String putanja, String telo) {
+        return post(putanja).with(saIp()).header(HttpHeaders.ORIGIN, PrijavaTestUtil.ORIGIN)
+                .contentType(MediaType.APPLICATION_JSON).content(telo);
+    }
+
+    /** Kod -> prijava sa datim dodatkom tela (npr. {@code ,"racunar":true}); vraća vrednost kolačića {@code gfs_student}. */
+    String prijaviSe(Student s, String dodatak) throws Exception {
+        int pre = mejl.poslate().size();
+        mvc.perform(javniPost("/public/nalog/kod", "{\"indeks\":\"" + s.getIndeks() + "\"}")).andExpect(status().isOk());
+        Matcher m = KOD.matcher(mejl.cekaj(pre + 1).get(pre).telo());
+        assertTrue(m.find());
+        MockHttpServletResponse r = mvc.perform(javniPost("/public/nalog/prijava",
+                        "{\"indeks\":\"" + s.getIndeks() + "\",\"kod\":\"" + m.group(1) + "\"" + dodatak + "}"))
+                .andExpect(status().isNoContent()).andReturn().getResponse();
+        List<String> h = r.getHeaders(HttpHeaders.SET_COOKIE).stream()
+                .filter(c -> c.startsWith(Kolacici.STUDENT + "=") && !c.contains("Max-Age=0")).toList();
+        assertEquals(1, h.size(), "Set-Cookie: " + r.getHeaders(HttpHeaders.SET_COOKIE));
+        return h.getFirst().substring(h.getFirst().indexOf('=') + 1, h.getFirst().indexOf(';'));
+    }
+
+    static RequestPostProcessor kolacic(String ime, String vrednost) {
+        return req -> {
+            req.setCookies(new Cookie(ime, vrednost));
+            return req;
+        };
+    }
+
+    // ---- GET /public/nalog/test-u-toku ----
+
+    @Test
+    void testUTokuAnonimnoFalseBezTesta() throws Exception {
+        testUToku()
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
+                .andExpect(content().json("{\"naRacunaru\":false}", JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void testUTokuTrueZaOnlineSamoRacunarSaOtvorenimUlazom() throws Exception {
+        Long id = smena("ONLINE", true, sada().minusHours(11).minusMinutes(59), null, null);
+        testUToku()
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
+                .andExpect(content().json("{\"naRacunaru\":true}", JsonCompareMode.STRICT));
+
+        // i posle „Pokreni”
+        jdbc.update("update test_smene set pokrenuta = ? where id = ?", sada(), id);
+        sat.pomeri(Duration.ofSeconds(11));
+        assertTrue(naRacunaru());
+    }
+
+    @Test
+    void testUTokuFalseZaOstalo() throws Exception {
+        smena("ONLINE", false, sada().minusMinutes(5), null, null);
+        assertFalse(naRacunaru(), "samoRacunar = false");
+
+        sat.pomeri(Duration.ofSeconds(11));
+        smena("PAPIR", true, sada().minusMinutes(5), null, null);
+        assertFalse(naRacunaru(), "PAPIR");
+
+        sat.pomeri(Duration.ofSeconds(11));
+        smena("ONLINE", true, sada().minusMinutes(50), sada().minusMinutes(45), sada().minusMinutes(1));
+        assertFalse(naRacunaru(), "zatvorena smena");
+
+        sat.pomeri(Duration.ofSeconds(11));
+        smena("ONLINE", true, sada().minusHours(12).minusMinutes(1), null, null);
+        assertFalse(naRacunaru(), "ulaz otvoren pre 12 h + 1 min");
+
+        sat.pomeri(Duration.ofSeconds(11));
+        smena("ONLINE", true, null, null, null);
+        assertFalse(naRacunaru(), "ulaz nije otvoren");
+    }
+
+    @Test
+    void testUTokuKes10s() throws Exception {
+        assertFalse(naRacunaru());
+        smena("ONLINE", true, sada(), null, null);
+        sat.pomeri(Duration.ofSeconds(9));
+        assertFalse(naRacunaru(), "keš važi 10 s");
+        sat.pomeri(Duration.ofSeconds(2));
+        assertTrue(naRacunaru(), "posle 10 s nov upit");
+    }
+
+    @Test
+    void testUTokuSaRacunarSesijom200() throws Exception {
+        Student s = studenti.napravi("racunar.test@example.test");
+        String token = prijaviSe(s, ",\"racunar\":true");
+        mvc.perform(get("/public/nalog/ja").with(saIp()).with(kolacic(Kolacici.STUDENT, token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nacin").value("RACUNAR"));
+        // RACUNAR sesija van liste dobija 403 (provera da je sesija zaista RACUNAR i da lanac radi)
+        mvc.perform(get("/public/nalog/predmeti").with(saIp()).with(kolacic(Kolacici.STUDENT, token)))
+                .andExpect(status().isForbidden());
+
+        testUToku(kolacic(Kolacici.STUDENT, token))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(content().json("{\"naRacunaru\":false}", JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void testUTokuSaNastavnikom200() throws Exception {
+        smena("ONLINE", true, sada().minusMinutes(1), null, null);
+        testUToku(PrijavaTestUtil.kaoNastavnik(PrijavaTestUtil.nastavnickiKolacic(nastavnici)))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"naRacunaru\":true}", JsonCompareMode.STRICT));
+    }
+}

@@ -180,6 +180,7 @@ class PristupMatricaKlasaTest {
         assertTrue(PristupMatrica.racunarSme(GET, "/public/nalog/ja"));
         assertTrue(PristupMatrica.racunarSme(POST, "/public/nalog/odjava"));
         assertTrue(PristupMatrica.racunarSme(GET, "/public/nalog/stanje"));
+        assertTrue(PristupMatrica.racunarSme(GET, "/public/nalog/test-u-toku"));
         assertTrue(PristupMatrica.racunarSme(POST, "/public/nalog/racunar/zahtev"));
         assertTrue(PristupMatrica.racunarSme(GET, "/public/nalog/racunar/zahtev"));
         // slike zadataka i ostalo ANONIMNO van naloga

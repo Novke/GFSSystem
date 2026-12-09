@@ -231,6 +231,7 @@ POST /public/nalog/racunar/zahtev ANONIMNO
 GET /public/nalog/racunar/{token} STUDENT
 POST /public/nalog/racunar/{token}/odobri STUDENT
 GET /public/nalog/stanje ANONIMNO
+GET /public/nalog/test-u-toku ANONIMNO
 GET /public/nalog/testovi STUDENT
 GET /public/nalog/testovi/{testId} STUDENT
 POST /public/nalog/testovi/{testId}/dogadjaj STUDENT

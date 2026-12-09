@@ -4,7 +4,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import tri.novica.gfssystem.dto.prijava.KodCmd;
 import tri.novica.gfssystem.dto.prijava.KodOdgovor;
@@ -12,6 +14,7 @@ import tri.novica.gfssystem.dto.prijava.NalogStanjeInfo;
 import tri.novica.gfssystem.dto.prijava.PomocCmd;
 import tri.novica.gfssystem.dto.prijava.PrijavaKodomCmd;
 import tri.novica.gfssystem.dto.prijava.StudentJaInfo;
+import tri.novica.gfssystem.dto.test.online.TestUTokuInfo;
 import tri.novica.gfssystem.entity.prijava.NacinPrijave;
 import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.security.Kolacici;
@@ -20,15 +23,17 @@ import tri.novica.gfssystem.security.StudentAutentikacija;
 import tri.novica.gfssystem.service.prijava.KodServis;
 import tri.novica.gfssystem.service.prijava.ObavestenjeServis;
 import tri.novica.gfssystem.service.prijava.StudentskaPrijava;
+import tri.novica.gfssystem.service.test.TestUTokuServis;
 import tri.novica.gfssystem.utility.KlijentIp;
 
 import java.util.Map;
 
 /**
- * Studentski nalog bez lozinke (spec 5.1), javno na internetu ({@code /api/public/nalog/*}): {@code kod}, {@code prijava}
- * i {@code stanje} su ANONIMNO, {@code ja}, {@code odjava} i {@code odjava-svuda} traže studentski kolačić (STUDENT u
- * {@code PristupMatrica}, lanac vraća 401 bez njega). Ništa nastavničko ovde. Telo {@code kod}, {@code prijava} i
- * {@code pomoc} nosi indeks ({@code GD5}) i godinu upisa; student se traži tačno po tom paru ({@code KodServis}).
+ * Studentski nalog bez lozinke (spec 5.1), javno na internetu ({@code /api/public/nalog/*}): {@code kod}, {@code prijava},
+ * {@code stanje} i {@code test-u-toku} su ANONIMNO, {@code ja}, {@code odjava} i {@code odjava-svuda} traže studentski
+ * kolačić (STUDENT u {@code PristupMatrica}, lanac vraća 401 bez njega). Ništa nastavničko ovde. Telo {@code kod},
+ * {@code prijava} i {@code pomoc} nosi indeks ({@code GD5}) i godinu upisa; student se traži tačno po tom paru
+ * ({@code KodServis}).
  */
 @RestController
 @RequestMapping("/public/nalog")
@@ -38,6 +43,7 @@ public class NalogPublicRest {
     private final KodServis kodovi;
     private final StudentskaPrijava prijava;
     private final ObavestenjeServis obavestenja;
+    private final TestUTokuServis testUToku;
 
     static final String ODJAVI_SE_KAO_NASTAVNIK = "Odjavi se kao nastavnik.";
 
@@ -78,6 +84,16 @@ public class NalogPublicRest {
     @ResponseStatus(HttpStatus.OK)
     public NalogStanjeInfo stanje() {
         return new NalogStanjeInfo(StudentAutentikacija.trenutna().isPresent());
+    }
+
+    /**
+     * Da li je negde u toku online test samo na računaru (spec prijave na računaru 4.2): uvek 200, telo tačno
+     * {@code {"naRacunaru": true|false}}, {@code Cache-Control: no-store}. ANONIMNO, i na listi RACUNAR (računar u učionici
+     * na {@code /prijava}); radi i sa sesijom studenta ili nastavnika. Keš od 10 s je u {@link TestUTokuServis}.
+     */
+    @GetMapping("test-u-toku")
+    public ResponseEntity<TestUTokuInfo> testUToku() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(testUToku.stanje());
     }
 
     @GetMapping("ja")

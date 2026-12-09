@@ -87,6 +87,8 @@ public final class PristupMatrica {
             new Pravilo(POST, "/public/nalog/prijava"),
             new Pravilo(POST, "/public/nalog/pomoc"),
             new Pravilo(GET, "/public/nalog/stanje"),
+            // da li je u toku test samo na računaru (kartica „Radiš test u učionici?”): samo jedan boolean, keš 10 s
+            new Pravilo(GET, "/public/nalog/test-u-toku"),
             // čekiranje QR-om: prijavljen se čekira odmah, neprijavljen dobija ključ (student iz sesije, ako postoji)
             new Pravilo(POST, "/public/nalog/cas/skeniraj"),
             // prijava računara QR-om (online testovi, faza 2): računar pravi zahtev i čita njegovo stanje po kolačiću
@@ -171,8 +173,8 @@ public final class PristupMatrica {
             new Pravilo(null, "/mcp/slike"));
 
     /**
-     * Sesija RACUNAR (student prijavljen na računaru u učionici preko {@code /r}) vidi <b>samo test</b>: ova lista, i ANONIMNO
-     * van područja naloga ({@link #PODRUCJE_NALOGA}). Sve ostalo (predmeti, materijali, Ispiti, fajlovi, vežbanje,
+     * Sesija RACUNAR (student prijavljen na računaru u učionici preko {@code /test}) vidi <b>samo test</b>: ova lista, i
+     * ANONIMNO van područja naloga ({@link #PODRUCJE_NALOGA}). Sve ostalo (predmeti, materijali, Ispiti, fajlovi, vežbanje,
      * prezentacije, prisustvo, ocena, časovi, obaveštenja, push, podešavanja, Moodle, čekiranje, ankete, i nastavničko) je za
      * nju 403 {@code Na računaru je dostupan samo test.} ({@link RacunarSamoTestFilter}). Fail-closed: nov STUDENT endpoint je
      * RACUNAR-u zabranjen dok se ovde izričito ne doda; {@code PristupMatricaTest} proverava svako mapiranje i ovaj spisak.
@@ -181,8 +183,10 @@ public final class PristupMatrica {
             // osnovno o studentu (ime za „Nisi ti? Odjavi“) i odjava
             new Pravilo(GET, "/public/nalog/ja"),
             new Pravilo(POST, "/public/nalog/odjava"),
-            // prijava (strana /r): stanje, kod, prijava kodom, „Ne stiže mi kod“; ANONIMNO, ali u području naloga
+            // prijava (strana /test): stanje, kod, prijava kodom, „Ne stiže mi kod“, da li je test u toku; ANONIMNO, ali u
+            // području naloga
             new Pravilo(GET, "/public/nalog/stanje"),
+            new Pravilo(GET, "/public/nalog/test-u-toku"),
             new Pravilo(POST, "/public/nalog/kod"),
             new Pravilo(POST, "/public/nalog/prijava"),
             new Pravilo(POST, "/public/nalog/pomoc"),
