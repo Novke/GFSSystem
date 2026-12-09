@@ -14,11 +14,15 @@ import tri.novica.gfssystem.entity.ucenje.DogadjajUcenja;
 import tri.novica.gfssystem.entity.ucenje.VrstaDogadjaja;
 import tri.novica.gfssystem.security.StudentAutentikacija;
 
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -28,12 +32,16 @@ import java.util.regex.Pattern;
  * jer MySQL {@code datetime(3)} višak zaokružuje).
  * <p>
  * <b>Upis nikad ne ruši ni ne menja odgovor studentu:</b> bez studenta (anoniman zahtev, nastavnik, MCP) i sa
- * {@code gfs.ucenje.belezi=false} ne radi ništa; svaka greška se samo zapiše kao WARN sa vrstom i klasom greške (nikad id
- * ni ime studenta) i {@link #zabelezi} se vraća normalno. Zove se <b>posle uspešnog posla</b>, najbolje iz REST sloja kad
- * je servis već vratio rezultat (van njegove transakcije: jedna veza iz pula, ništa ne čeka). Pozvan unutar transakcije,
- * upis čeka njen commit ({@link TransactionSynchronization#afterCommit()}) i izostaje ako se ona vrati, pa nema događaja za
- * posao koji nije uspeo, a upis ne čeka redove koje pozivalac drži zaključanim. Sam upis je {@link UpisUcenja}
- * ({@code REQUIRES_NEW}, kratak rok).
+ * {@code gfs.ucenje.belezi=false} ne radi ništa; svaka greška se samo zapiše kao WARN sa vrstom događaja, klasom greške i,
+ * za SQL grešku, {@code SQLState} najdubljeg uzroka (nikad poruka greške, pa ni id ni ime studenta) i {@link #zabelezi} se
+ * vraća normalno. Sam upis je {@link UpisUcenja} ({@code REQUIRES_NEW}, rok {@value UpisUcenja#ROK_SEKUNDI} s).
+ * <p>
+ * <b>Jedini podržan način poziva: iz kontrolera (ili presretača), posle uspešnog povratka servisa, van svake
+ * transakcije.</b> Tada upis uzima jednu vezu iz pula, kratko. Pozvan unutar transakcije, pozivalac i dalje drži svoju vezu
+ * dok {@code REQUIRES_NEW} uzima drugu (Hikari: 10 veza, {@code connection-timeout} 30 s): pod opterećenjem svaki zahtev
+ * drži jednu i čeka drugu, pa svi stoje do 30 s. Grana za transakciju (upis tek u
+ * {@link TransactionSynchronization#afterCommit()}, izostaje kad se transakcija vrati, ne čeka redove koje pozivalac drži
+ * zaključanim) postoji samo kao zaštita od greške pozivaoca, nije podržan način rada.
  */
 @Slf4j
 @Service
@@ -50,7 +58,8 @@ public class DnevnikUcenja {
 
     /**
      * Beleži događaj trenutnog studenta. {@code objekatId} zavisi od vrste ({@link VrstaDogadjaja}); {@code detalj} prolazi
-     * kroz {@link #ocistiDetalj}. Nikad ne baca.
+     * kroz {@link #ocistiDetalj}. Nikad ne baca. Zovi ga iz kontrolera posle uspešnog povratka servisa, van transakcije
+     * (vidi opis klase: poziv iz transakcije drži dve veze iz pula).
      */
     public void zabelezi(VrstaDogadjaja vrsta, Long objekatId, String detalj) {
         if (!svojstva.belezi()) {
@@ -130,8 +139,29 @@ public class DnevnikUcenja {
         }
     }
 
+    /**
+     * WARN bez ijedne poruke greške (poruka može nositi vrednosti): samo vrsta, klasa greške i, kad u lancu uzroka ima
+     * {@link SQLException} sa stanjem, {@code SQLState} najdubljeg takvog uzroka.
+     */
     private static void zapisiGresku(VrstaDogadjaja vrsta, RuntimeException e) {
-        log.warn("Događaj učenja {} nije upisan: {}: {}", vrsta, e.getClass().getSimpleName(), e.getMessage());
+        String sqlState = sqlState(e);
+        if (sqlState != null) {
+            log.warn("Događaj učenja {} nije upisan: {} (SQLState {})", vrsta, e.getClass().getSimpleName(), sqlState);
+        } else {
+            log.warn("Događaj učenja {} nije upisan: {}", vrsta, e.getClass().getSimpleName());
+        }
+    }
+
+    /** {@code SQLState} najdubljeg {@link SQLException} sa stanjem u lancu uzroka; {@code null} kad takvog nema. */
+    static String sqlState(Throwable e) {
+        String stanje = null;
+        Set<Throwable> vidjeni = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Throwable t = e; t != null && vidjeni.add(t); t = t.getCause()) {
+            if (t instanceof SQLException s && s.getSQLState() != null) {
+                stanje = s.getSQLState();
+            }
+        }
+        return stanje;
     }
 
     private static HttpServletRequest trenutniZahtev() {

@@ -14,8 +14,4 @@ public record UcenjeSvojstva(@DefaultValue("true") boolean belezi, @DefaultValue
     public record Stanje(@DefaultValue(PODRAZUMEVANI_CRON) String cron) {}
 
     public static final String PODRAZUMEVANI_CRON = "0 30 4 * * MON";
-
-    public UcenjeSvojstva {
-        stanje = stanje == null ? new Stanje(PODRAZUMEVANI_CRON) : stanje;
-    }
 }

@@ -40,6 +40,7 @@ import tri.novica.gfssystem.service.uzivo.PrezentacijaService;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
@@ -266,7 +267,11 @@ class DnevnikUcenjaDbTest {
     void padUpisaNeBaca(CapturedOutput izlaz) {
         kaoStudent();
         zahtev(UA_TELEFON);
-        doThrow(new DataAccessResourceFailureException("baza ne odgovara")).when(upis).upisi(any());
+        // Poruke greške nose vrednosti (ovde id i ime studenta, kao što bi ih nosio SQL ili poruka drajvera): ne smeju u log.
+        SQLException uzrok = new SQLException("Duplicate entry '" + student + "-Učenko'", "23000",
+                new SQLException("veza pala: Učenko", "08S01"));
+        doThrow(new DataAccessResourceFailureException("baza ne odgovara za studenta " + student, uzrok))
+                .when(upis).upisi(any());
 
         assertDoesNotThrow(() -> dnevnik.zabelezi(VrstaDogadjaja.PREZENTACIJA, prezentacija, null));
 
@@ -277,8 +282,37 @@ class DnevnikUcenjaDbTest {
         assertTrue(upozorenja.get(0).contains("WARN"), upozorenja.get(0));
         assertTrue(poruka.contains("PREZENTACIJA"), poruka);
         assertTrue(poruka.contains("DataAccessResourceFailureException"), poruka);
+        assertTrue(poruka.contains("(SQLState 08S01)"), "SQLState najdubljeg uzroka: " + poruka);
+        assertFalse(poruka.contains("baza ne odgovara"), poruka);
+        assertFalse(poruka.contains("Duplicate entry"), poruka);
+        assertFalse(poruka.contains("veza pala"), poruka);
         assertFalse(Pattern.compile("\\b" + student + "\\b").matcher(poruka).find(), "id studenta u logu: " + poruka);
         assertFalse(poruka.contains("Učenko"), poruka);
+    }
+
+    @Test
+    void padBezSqlUzrokaLogujeSamoVrstuIKlasu(CapturedOutput izlaz) {
+        kaoStudent();
+        zahtev(UA_TELEFON);
+        doThrow(new IllegalStateException("tajna " + student)).when(upis).upisi(any());
+
+        assertDoesNotThrow(() -> dnevnik.zabelezi(VrstaDogadjaja.PREZENTACIJA, prezentacija, null));
+
+        List<String> upozorenja = izlaz.getOut().lines().filter(l -> l.contains("nije upisan")).toList();
+        assertEquals(1, upozorenja.size(), izlaz.getOut());
+        String poruka = upozorenja.get(0).substring(upozorenja.get(0).indexOf("DnevnikUcenja"));
+        assertTrue(poruka.endsWith("Događaj učenja PREZENTACIJA nije upisan: IllegalStateException"), poruka);
+    }
+
+    @Test
+    void sqlStateNajdubljegUzroka() {
+        assertNull(DnevnikUcenja.sqlState(new IllegalStateException("x")));
+        assertNull(DnevnikUcenja.sqlState(new RuntimeException(new SQLException("bez stanja"))));
+        assertEquals("23000", DnevnikUcenja.sqlState(new RuntimeException(new SQLException("a", "23000"))));
+        assertEquals("08S01", DnevnikUcenja.sqlState(new RuntimeException(
+                new SQLException("a", "23000", new IllegalStateException(new SQLException("b", "08S01"))))));
+        assertEquals("23000", DnevnikUcenja.sqlState(new RuntimeException(
+                new SQLException("a", "23000", new SQLException("b bez stanja")))));
     }
 
     @Test
@@ -321,21 +355,31 @@ class DnevnikUcenjaDbTest {
 
     /** Spec, "Review Focus" 4: tabela zaključana dok student otvara prezentaciju; upis odustaje brzo, poziv se vraća normalno. */
     @Test
-    void zakljucanaTabelaNeZadrzavaZahtev() throws Exception {
-        kaoStudent();
-        zahtev(UA_TELEFON);
+    void zakljucanaTabelaNeZadrzavaZahtev(CapturedOutput izlaz) throws Exception {
         try (Connection druga = dataSource.getConnection(); Statement s = druga.createStatement()) {
             s.execute("LOCK TABLES dogadjaji_ucenja WRITE");
             try {
-                long pocetak = System.nanoTime();
-                assertDoesNotThrow(() -> dnevnik.zabelezi(VrstaDogadjaja.PREZENTACIJA, prezentacija, null));
-                Duration trajalo = Duration.ofNanos(System.nanoTime() - pocetak);
-                assertTrue(trajalo.compareTo(Duration.ofSeconds(10)) < 0, "upis je čekao " + trajalo);
+                // Rok upisa je 2 s; 5 s je granica posle koje test pada umesto da visi. Telo radi u drugoj niti
+                // (assertTimeoutPreemptively), pa student i zahtev moraju da se postave u njoj.
+                assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+                    try {
+                        kaoStudent();
+                        zahtev(UA_TELEFON);
+                        dnevnik.zabelezi(VrstaDogadjaja.PREZENTACIJA, prezentacija, null);
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                        RequestContextHolder.resetRequestAttributes();
+                    }
+                }, "upis je čekao zaključanu tabelu duže od 5 s");
             } finally {
                 s.execute("UNLOCK TABLES");
             }
         }
+        verify(upis).upisi(any());
         assertEquals(0, brojRedova());
+        List<String> upozorenja = izlaz.getOut().lines().filter(l -> l.contains("nije upisan")).toList();
+        assertEquals(1, upozorenja.size(), izlaz.getOut());
+        assertTrue(upozorenja.get(0).contains("QueryTimeoutException"), upozorenja.get(0));
     }
 
     @Test
