@@ -94,13 +94,17 @@ class V34MigracijaDbTest {
         assertEquals(0, flyway(null).migrate().migrationsExecuted);
         db.update("delete from flyway_schema_history where cast(version as unsigned) > " + PRE_UCENJA);
         assertTrue(flyway(null).migrate().migrationsExecuted >= 1, "ponovljena V34 nije prošla");
-        assertEquals(15, broj(db, "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA = database() "
-                + "and TABLE_NAME = 'vezbanja'"));
+        assertEquals(6, broj(db, "select count(*) from information_schema.COLUMNS where TABLE_SCHEMA = database() "
+                + "and TABLE_NAME = 'vezbanja' and COLUMN_NAME in ('nivo', 'razlog', 'prva_provera', 'poslednja_provera', "
+                + "'resenje_vreme', 'prvo_uneto')"));
 
         db.update("insert into posete_ucenja (student_id, poseta, vrsta, objekat_id, pocetak, poslednji_signal) "
                 + "values (?, 'poseta-v34', 'HTML', 1, ?, ?)", studentId, T, T);
         assertThrows(DataIntegrityViolationException.class, () -> db.update("insert into posete_ucenja (student_id, poseta, "
                 + "vrsta, objekat_id, pocetak, poslednji_signal) values (?, 'poseta-v34', 'HTML', 2, ?, ?)", studentId, T, T));
+        // poseta je utf8mb4_bin: isti id drugim slovima je druga poseta, ne duplikat
+        db.update("insert into posete_ucenja (student_id, poseta, vrsta, objekat_id, pocetak, poslednji_signal) "
+                + "values (?, 'POSETA-v34', 'HTML', 3, ?, ?)", studentId, T, T);
         db.update("insert into stanje_materijala (predmet_id, nedelja) values (?, '2026-11-30')", predmetId);
         assertThrows(DataIntegrityViolationException.class, () -> db.update(
                 "insert into stanje_materijala (predmet_id, nedelja) values (?, '2026-11-30')", predmetId));

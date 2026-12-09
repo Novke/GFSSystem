@@ -7,6 +7,8 @@
 --   predmet_id samo radi analize (bez FK), detalj je kratka oznaka, nikad slobodan tekst; uredjaj TELEFON | RACUNAR | UCIONICA.
 -- posete_ucenja: sažetak posete strani naloga koji javlja pregledač (aktivno i ukupno vreme, viđeni slajdovi, otkriveni
 --   tačni odgovori); jedan red po (student, poseta = slučajan id pregledača), ponovljen sažetak se spaja; liste su JSON.
+--   poseta je utf8mb4_bin (kao izdavac/subjekat u V14): neproziran id koji se poredi bajt po bajt, "abc" i "ABC" su
+--   dve posete i za UNIQUE ključ.
 -- vezbanja + nivo, razlog (PRVI | NIVO | NOVI), prva_provera, poslednja_provera, resenje_vreme, prvo_uneto (JSON polja, do
 --   2 000 znakova): sve nullable, stari redovi ostaju kakvi jesu.
 -- stanje_materijala: stanje materijala predmeta jednom nedeljno (nedelja = ponedeljak), bez studenata.
@@ -37,7 +39,7 @@ CREATE TABLE IF NOT EXISTS `dogadjaji_ucenja` (
 CREATE TABLE IF NOT EXISTS `posete_ucenja` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `student_id` bigint NOT NULL,
-  `poseta` varchar(40) NOT NULL,
+  `poseta` varchar(40) COLLATE utf8mb4_bin NOT NULL,
   `vrsta` varchar(20) NOT NULL,
   `predmet_id` bigint DEFAULT NULL,
   `objekat_id` bigint NOT NULL,

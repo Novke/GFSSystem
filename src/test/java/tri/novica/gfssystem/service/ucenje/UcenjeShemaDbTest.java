@@ -82,24 +82,42 @@ class UcenjeShemaDbTest {
                 "uredjaj", "varchar(12)"), kolone("dogadjaji_ucenja", "student_id", "vreme", "vrsta", "predmet_id",
                 "objekat_id", "detalj", "uredjaj"));
 
-        Map<String, String> poseta = kolone("posete_ucenja", "poseta", "vrsta", "objekat_id", "pocetak", "poslednji_signal",
-                "aktivno_sekundi", "ukupno_sekundi", "slajdova_ukupno", "slajdova_vidjeno", "najdalji_slajd", "vidjeni_slajdovi",
-                "tacnih_otkriveno", "otkriveni_tacni", "rezim", "uredjaj");
-        assertEquals("varchar(40)", poseta.get("poseta"));
-        assertEquals("varchar(20)", poseta.get("vrsta"));
-        assertEquals("datetime(3)", poseta.get("pocetak"));
-        assertEquals("datetime(3)", poseta.get("poslednji_signal"));
-        assertEquals("int", poseta.get("aktivno_sekundi"));
-        assertEquals("int", poseta.get("ukupno_sekundi"));
-        assertEquals("smallint", poseta.get("najdalji_slajd"));
-        assertEquals("json", poseta.get("vidjeni_slajdovi"));
-        assertEquals("json", poseta.get("otkriveni_tacni"));
-        assertEquals("varchar(12)", poseta.get("rezim"));
-        assertEquals(15, poseta.size());
+        assertEquals(Map.ofEntries(
+                Map.entry("student_id", "bigint"),
+                Map.entry("poseta", "varchar(40)"),
+                Map.entry("vrsta", "varchar(20)"),
+                Map.entry("predmet_id", "bigint"),
+                Map.entry("objekat_id", "bigint"),
+                Map.entry("pocetak", "datetime(3)"),
+                Map.entry("poslednji_signal", "datetime(3)"),
+                Map.entry("aktivno_sekundi", "int"),
+                Map.entry("ukupno_sekundi", "int"),
+                Map.entry("slajdova_ukupno", "smallint"),
+                Map.entry("slajdova_vidjeno", "smallint"),
+                Map.entry("najdalji_slajd", "smallint"),
+                Map.entry("vidjeni_slajdovi", "json"),
+                Map.entry("tacnih_otkriveno", "smallint"),
+                Map.entry("otkriveni_tacni", "json"),
+                Map.entry("rezim", "varchar(12)"),
+                Map.entry("uredjaj", "varchar(12)")), kolone("posete_ucenja", "student_id", "poseta", "vrsta", "predmet_id",
+                "objekat_id", "pocetak", "poslednji_signal", "aktivno_sekundi", "ukupno_sekundi", "slajdova_ukupno",
+                "slajdova_vidjeno", "najdalji_slajd", "vidjeni_slajdovi", "tacnih_otkriveno", "otkriveni_tacni", "rezim",
+                "uredjaj"));
+        // id posete je neproziran i poredi se bajt po bajt ("abc" i "ABC" su dve posete), kao LTI subjekat u V14
+        assertEquals("utf8mb4_bin", kolacija("posete_ucenja", "poseta"));
 
-        assertEquals(10, kolone("stanje_materijala", "predmet_id", "nedelja", "prezentacija", "slajdova", "priprema", "fajlova",
-                "aktivnih_varijanti", "otvorenih_tipova", "izvodjenja", "predavanja").size());
-        assertEquals("date", kolone("stanje_materijala", "nedelja").get("nedelja"));
+        assertEquals(Map.of(
+                "predmet_id", "bigint",
+                "nedelja", "date",
+                "prezentacija", "int",
+                "slajdova", "int",
+                "priprema", "int",
+                "fajlova", "int",
+                "aktivnih_varijanti", "int",
+                "otvorenih_tipova", "int",
+                "izvodjenja", "int",
+                "predavanja", "int"), kolone("stanje_materijala", "predmet_id", "nedelja", "prezentacija", "slajdova", "priprema",
+                "fajlova", "aktivnih_varijanti", "otvorenih_tipova", "izvodjenja", "predavanja"));
 
         assertTrue(indeksi("dogadjaji_ucenja").containsAll(List.of("student_id,vreme", "vrsta,objekat_id")));
         assertTrue(indeksi("posete_ucenja").contains("student_id,pocetak"));
@@ -303,6 +321,12 @@ class UcenjeShemaDbTest {
             if (trazene.contains(rs.getString(1))) m.put(rs.getString(1), rs.getString(2));
         }, tabela);
         return m;
+    }
+
+    /** Kolacija jedne kolone (null za kolone bez nje). */
+    String kolacija(String tabela, String kolona) {
+        return jdbc.queryForObject("select COLLATION_NAME from information_schema.COLUMNS where TABLE_SCHEMA = database() "
+                + "and TABLE_NAME = ? and COLUMN_NAME = ?", String.class, tabela, kolona);
     }
 
     /** Neunikatni indeksi tabele kao "kolona1,kolona2" (redosled u indeksu). */
