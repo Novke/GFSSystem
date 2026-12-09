@@ -28,7 +28,7 @@ import java.util.Optional;
  * {@link NastavnikAutentikacija} ({@code ROLE_ADMIN}); inače važeći {@code gfs_student} daje {@link StudentAutentikacija}
  * ({@code ROLE_STUDENT}, id studenta i uređaja). Nevažeći, istekao ili opozvan token: zahtev ide dalje anoniman, a
  * kolačić se briše u odgovoru. Kad se sesija ili uređaj produži (najviše jednom na 10 min), kolačić dobija nov
- * {@code Max-Age}.
+ * {@code Max-Age}; kratak studentski uređaj ({@link StudentskaPrijava#trajanjeKolacica}) ostaje sesijski, bez {@code Max-Age}.
  * <p>
  * <b>Cookie tossing:</b> sestrinski poddomen ({@code *.trif.rs}) može da podmetne kolačić istog imena za
  * {@code Domain=.trif.rs}, pa pregledač šalje dva. Zato se proba svaka vrednost ({@link Kolacici#procitajSve}) i važi prva
@@ -94,7 +94,7 @@ public class GfsAutentikacijaFilter extends OncePerRequestFilter {
             if (uredjaj.isPresent()) {
                 StudentskiUredjaj u = uredjaj.get();
                 if (!u.getPoslednjiUlaz().isBefore(pre) && smeDaPostaviKolacic(req)) {
-                    Kolacici.postavi(req, res, Kolacici.STUDENT, token, studenti.trajanje(u.getNacin()), "Lax");
+                    Kolacici.postavi(req, res, Kolacici.STUDENT, token, studenti.trajanjeKolacica(u), "Lax");
                 }
                 return new StudentAutentikacija(u.getStudent().getId(), u.getId(), u.getNacin() == NacinPrijave.RACUNAR);
             }

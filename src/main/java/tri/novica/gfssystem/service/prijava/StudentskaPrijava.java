@@ -33,6 +33,12 @@ import java.util.Optional;
  * Zapamćeni uređaji studenta (spec 2.2, 5.1): posle prijave kodom (ili iz Moodle-a) uređaj dobija kolačić
  * {@code gfs_student} (KOD 365 dana, LTI {@code gfs.nalog.lti-trajanje}, podrazumevano 12 h), a u {@code studentski_uredjaji} ostaje samo SHA-256 tokena. Korišćenje pomera
  * {@code istice} (najviše jednom na 10 minuta). Nalog nema lozinku ni svoje stanje: uređaji vise direktno o studentu.
+ * <p>
+ * <b>Kratak uređaj</b> (prijava kodom bez kvačice „Zapamti me”, spec prijave na računaru 3; {@link #kratka}): {@code KOD} uređaj
+ * čiji {@code istice} nije više od jednog dana posle {@code prviUlaz}. Traje {@code gfs.nalog.kratka-trajanje} (podrazumevano
+ * 12 h) od prijave, ne produžava se, a kolačić mu je sesijski ({@link #DO_ZATVARANJA}). Nema nove kolone: pravilo se izvodi iz
+ * postojećih, jer običan {@code KOD} uređaj uvek ima {@code istice} bar 365 dana posle {@code prviUlaz}.
+ * <p>
  * Log ima samo id-jeve, nikad token.
  */
 @Service
@@ -45,6 +51,17 @@ public class StudentskaPrijava {
      */
     public static final Duration TRAJANJE = Duration.ofDays(365);
     static final Duration PRODUZENJE_NAJCESCE = Duration.ofMinutes(10);
+    /**
+     * Trajanje kolačića kratkog uređaja: negativno, pa {@code ResponseCookie} ne piše ni {@code Max-Age} ni {@code Expires}
+     * (sesijski kolačić, nestaje kad se pregledač zatvori). Granica je ipak red u bazi, jer Chrome i Edge sa „Nastavi gde si
+     * stao” vraćaju i sesijske kolačiće.
+     */
+    public static final Duration DO_ZATVARANJA = Duration.ofSeconds(-1);
+    /**
+     * Najduže {@code istice - prviUlaz} kratkog uređaja ({@link #kratka}). Konstanta, a ne podešavanje: promena
+     * {@code gfs.nalog.kratka-trajanje} ne sme da prekvalifikuje stare redove.
+     */
+    static final Duration GRANICA_KRATKE = Duration.ofDays(1);
 
     private final StudentskiUredjajRepository uredjaji;
     private final PushPretplataRepository pretplate;
@@ -55,21 +72,27 @@ public class StudentskaPrijava {
     private final Clock clock;
     private final Duration ltiTrajanje;
     private final Duration racunarTrajanje;
+    private final Duration kratkaTrajanje;
 
     /**
      * {@code gfs.nalog.lti-trajanje} (ISO-8601, podrazumevano {@code PT12H}): uređaj iz Moodle-a često stoji na zajedničkom
      * računaru u učionici, pa se posle celog dana rada (klizno od poslednjeg korišćenja) ili jedne noći sam odjavljuje.
+     * {@code gfs.nalog.kratka-trajanje} (podrazumevano {@code PT12H}, veće od 0 i najviše 1 dan): kratak KOD uređaj od prijave.
      */
     public StudentskaPrijava(StudentskiUredjajRepository uredjaji, PushPretplataRepository pretplate,
                              StudentRepository studenti, SpoljniIdentitetRepository identiteti,
                              TokenGenerator tokenGenerator, MaskaMejla maska, Clock clock,
                              @Value("${gfs.nalog.lti-trajanje:PT12H}") Duration ltiTrajanje,
-                             @Value("${gfs.nalog.racunar-trajanje:PT4H}") Duration racunarTrajanje) {
+                             @Value("${gfs.nalog.racunar-trajanje:PT4H}") Duration racunarTrajanje,
+                             @Value("${gfs.nalog.kratka-trajanje:PT12H}") Duration kratkaTrajanje) {
         if (ltiTrajanje.isZero() || ltiTrajanje.isNegative() || ltiTrajanje.compareTo(TRAJANJE) > 0) {
             throw new IllegalStateException("gfs.nalog.lti-trajanje mora biti između 0 i 365 dana");
         }
         if (racunarTrajanje.isZero() || racunarTrajanje.isNegative() || racunarTrajanje.compareTo(Duration.ofDays(1)) > 0) {
             throw new IllegalStateException("gfs.nalog.racunar-trajanje mora biti između 0 i 1 dana");
+        }
+        if (kratkaTrajanje.isZero() || kratkaTrajanje.isNegative() || kratkaTrajanje.compareTo(GRANICA_KRATKE) > 0) {
+            throw new IllegalStateException("gfs.nalog.kratka-trajanje mora biti između 0 i 1 dana");
         }
         this.uredjaji = uredjaji;
         this.pretplate = pretplate;
@@ -80,6 +103,7 @@ public class StudentskaPrijava {
         this.clock = clock;
         this.ltiTrajanje = ltiTrajanje;
         this.racunarTrajanje = racunarTrajanje;
+        this.kratkaTrajanje = kratkaTrajanje;
     }
 
     /**
@@ -94,9 +118,42 @@ public class StudentskaPrijava {
         };
     }
 
+    /**
+     * Kratak uređaj: {@code KOD} čiji {@code istice} nije više od jednog dana ({@link #GRANICA_KRATKE}) posle
+     * {@code prviUlaz}. LTI i RACUNAR nikad nisu kratki (imaju svoja pravila).
+     */
+    public static boolean kratka(StudentskiUredjaj u) {
+        return u.getNacin() == NacinPrijave.KOD && !u.getIstice().isAfter(u.getPrviUlaz().plus(GRANICA_KRATKE));
+    }
+
+    /**
+     * Trajanje kolačića {@code gfs_student} za postojeći uređaj (obnova u {@code GfsAutentikacijaFilter}): kratak uređaj
+     * {@link #DO_ZATVARANJA} (obnova nikad ne dodaje {@code Max-Age}), ostali {@link #trajanje} svog načina.
+     */
+    public Duration trajanjeKolacica(StudentskiUredjaj u) {
+        return kratka(u) ? DO_ZATVARANJA : trajanje(u.getNacin());
+    }
+
     /** Nov uređaj studenta i kolačić {@code gfs_student} ({@code SameSite=Lax}, {@link #trajanje}, {@code Secure} na HTTPS-u). */
     @Transactional
     public void prijavi(Long studentId, NacinPrijave nacin, HttpServletRequest req, HttpServletResponse res) {
+        StudentskiUredjaj u = novUredjaj(studentId, Objects.requireNonNull(nacin), trajanje(nacin), trajanje(nacin), req, res);
+        log.info("Prijava studenta, student={}, uredjaj={}, nacin={}", studentId, u.getId(), nacin);
+    }
+
+    /**
+     * Prijava kodom bez kvačice „Zapamti me” (računar u učionici): {@code KOD} uređaj koji traje
+     * {@code gfs.nalog.kratka-trajanje} od prijave i ne produžava se ({@link #kratka}), sa sesijskim kolačićem
+     * ({@link #DO_ZATVARANJA}).
+     */
+    @Transactional
+    public void prijaviKratko(Long studentId, HttpServletRequest req, HttpServletResponse res) {
+        StudentskiUredjaj u = novUredjaj(studentId, NacinPrijave.KOD, kratkaTrajanje, DO_ZATVARANJA, req, res);
+        log.info("Prijava studenta, student={}, uredjaj={}, nacin=KOD, kratka", studentId, u.getId());
+    }
+
+    private StudentskiUredjaj novUredjaj(Long studentId, NacinPrijave nacin, Duration trajanjeUredjaja,
+                                         Duration trajanjeKolacica, HttpServletRequest req, HttpServletResponse res) {
         Student s = studenti.findById(studentId).orElseThrow(() -> new SystemException("Ne postoji.", 404));
         String token = tokenGenerator.novi();
         LocalDateTime sada = LocalDateTime.now(clock);
@@ -104,19 +161,20 @@ public class StudentskaPrijava {
         u.setStudent(s);
         u.setTokenHes(TokenHash.od(token));
         u.setOpis(OpisUredjaja.iz(req.getHeader(HttpHeaders.USER_AGENT)));
-        u.setNacin(Objects.requireNonNull(nacin));
+        u.setNacin(nacin);
         u.setPrviUlaz(sada);
         u.setPoslednjiUlaz(sada);
-        u.setIstice(sada.plus(trajanje(nacin)));
+        u.setIstice(sada.plus(trajanjeUredjaja));
         uredjaji.save(u);
-        Kolacici.postavi(req, res, Kolacici.STUDENT, token, trajanje(nacin), "Lax");
-        log.info("Prijava studenta, student={}, uredjaj={}, nacin={}", s.getId(), u.getId(), nacin);
+        Kolacici.postavi(req, res, Kolacici.STUDENT, token, trajanjeKolacica, "Lax");
+        return u;
     }
 
     /**
      * Važeći uređaj za token iz kolačića (nije opozvan, {@code istice} je u budućnosti). Korišćenje pomera
-     * {@code poslednjiUlaz} i {@code istice} najviše jednom na 10 minuta; RACUNAR uređaj samo {@code poslednjiUlaz}
-     * (sesija računara traje od prijave, spec online testova 11).
+     * {@code poslednjiUlaz} i {@code istice} najviše jednom na 10 minuta; RACUNAR uređaj (sesija računara traje od prijave,
+     * spec online testova 11) i kratak KOD uređaj ({@link #kratka}: 12 h od prijave, spec prijave na računaru 3) samo
+     * {@code poslednjiUlaz}.
      */
     @Transactional
     public Optional<StudentskiUredjaj> potvrdi(String token) {
@@ -129,7 +187,7 @@ public class StudentskaPrijava {
         nadjen.ifPresent(u -> {
             if (!u.getPoslednjiUlaz().plus(PRODUZENJE_NAJCESCE).isAfter(sada)) {
                 u.setPoslednjiUlaz(sada);
-                if (u.getNacin() != NacinPrijave.RACUNAR) {
+                if (u.getNacin() != NacinPrijave.RACUNAR && !kratka(u)) {
                     u.setIstice(sada.plus(trajanje(u.getNacin())));
                 }
                 uredjaji.save(u);
