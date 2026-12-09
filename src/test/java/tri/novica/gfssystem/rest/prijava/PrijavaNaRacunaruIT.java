@@ -425,6 +425,10 @@ class PrijavaNaRacunaruIT {
     void kratakTelefonOdobravaRacunar() throws Exception {
         Student s = studenti.napravi("telefon@example.test");
         String telefon = prijaviSe(s, ",\"zapamti\":false");
+        ja(telefon)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nacin").value("KOD"))
+                .andExpect(jsonPath("$.kratkaSesija").value(true));
 
         // anonimni računar na /test
         MvcResult zahtev = mvc.perform(post("/public/nalog/racunar/zahtev").with(saIp())
