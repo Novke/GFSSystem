@@ -56,7 +56,9 @@ if [[ -z "$jar" ]]; then
   exit 2
 fi
 
-mysql_exec() { docker exec -i "$MYSQL_CONTAINER" mysql -uroot "$@"; }
+# klijent u kontejneru bez lokala podrazumeva latin1: migracije nemaju SET NAMES, pa bi ne-ASCII literal (npr. naziv
+# učionice iz V34) u scenariju vec_migrirana bio dvostruko kodiran UTF-8
+mysql_exec() { docker exec -i "$MYSQL_CONTAINER" mysql -uroot --default-character-set=utf8mb4 "$@"; }
 
 app_pid=""
 log=""
