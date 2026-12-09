@@ -1003,7 +1003,8 @@ Spec `docs/superpowers/specs/2026-10-28-studentski-portal-design.md` (deploy rep
   (non-expelled participants plus students on class who are neither participants nor expelled; without a lecture just the participants) and
   `brojCekiranih` (`null` without a lecture). `JavnoStanje` and every phone snapshot are unchanged.
 - **REST:** `CasPublicRest` `/public/nalog/cas`: `POST skeniraj` ANONIMNO (409 `Odjavi se kao nastavnik.` with a teacher session), `POST potvrdi`
-  and `GET ""` STUDENT; `skeniraj`/`potvrdi` set `gfs_uredjaj` (`Kolacici.UREDJAJ`, 365 days, `Lax`) when missing. `CekiranjeRest`
+  and `GET ""` STUDENT; `skeniraj`/`potvrdi` set `gfs_uredjaj` (`Kolacici.UREDJAJ`, 400 days = `OznakaUredjaja.TRAJE`, `Lax`) when missing
+  (the javadoc of `Kolacici.UREDJAJ` still says 365 days and stays stale: neither package A nor B changes `Kolacici`). `CekiranjeRest`
   `GET /predavanja/{id}/cekiranje` ADMIN. Messages: `QR je istekao. Skeniraj ponovo sa table.` (410), `Čekiranje za ovaj čas je završeno.` (410),
   `Nisi u grupi ovog predavanja. Javi se nastavniku.` (403), `Čekiranje je isteklo. Skeniraj QR ponovo.` (410). Cleanup: `CiscenjePrijave` deletes
   keys expired or used more than 1 h ago.
@@ -1452,7 +1453,7 @@ publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for
     nije ušao u test.`), after the smena closed a napomena (400 `Potvrda posle završetka testa traži napomenu.`), not `pregledan` / not PONISTEN (409);
     withdrawing clears the linked primerci too (locked in id order); events `IDENTITET_POTVRDJEN` / `IDENTITET_POVUCEN`. `POST /test/{id}/online/racunar`
     (`RacunarCmd {studentId, broj, identitet}`, ADMIN) approves an open `prijave_racunara` request by its 4 digits (`PrijavaRacunaraService.odobriOdNastavnika`,
-    404 `Nema računara sa tim brojem. Osveži stranu /r na računaru.`, 409 `Dva računara imaju isti broj. Osveži stranu /r na jednom.`), event
+    404 `Nema računara sa tim brojem. Osveži stranu /test na računaru.`, 409 `Dva računara imaju isti broj. Osveži stranu /test na jednom.`), event
     `RACUNAR_OD_NASTAVNIKA`, and with `identitet` (default true) confirms at once. "Završi evidentiranje" is 409 `N predatih primeraka nema potvrđen
     identitet: potvrdi ih ili poništi.` (`OnlineTestPravila`). Console: `KonzolaTesta.potvrdaIdentiteta`, `cekajuPotvrdu`; `StudentKonzole` and
     `StudentRezultata.identitetPotvrdjen` (effective time).
