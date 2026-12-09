@@ -606,6 +606,56 @@ class OnlineTestDbTest {
         assertTrue(polaganjeRepository.findByTestIdAndStudentId(drugi.testId(), ana).isPresent());
     }
 
+    /**
+     * Stejdžing 9.12.2026 (Ana na računaru): zadaci predati, teorija otvorena i pokrenuta, a ekran je pisao „Sledi: Teorija.
+     * Sačekaj da nastavnik otvori ulaz.“ jer je istog dana postojala i teorija koju nastavnik nikad nije otvorio, sa manjim
+     * id-jem. Teoriju je Ana pre toga otvorila sa drugog računara; svaka nova prijava računara je nov uređaj, pa stanje
+     * vraća 409, a jedini izlaz je ulaz sa {@code preuzmi} (nastavnik vidi promenu uređaja).
+     */
+    @Test
+    void drugiTestPosleOdjaveIPrijaveNaDrugomRacunaru() {
+        LocalDate danas = LocalDate.now();
+        OnlineTest zadaci = napraviPodrazumevano(danas);
+        OnlineTest zaboravljena = napraviPodrazumevano(danas);
+        OnlineTest teorija = napraviPodrazumevano(danas);
+        long ana = studenti.get(0);
+        long rA3 = uredjaj(ana, "RACUNAR");
+        online.otvoriUlaz(zadaci.testId(), new OtvoriUlazCmd(false));
+        online.otvoriUlaz(teorija.testId(), new OtvoriUlazCmd(false));
+        polaganje.ulaz(ana, rA, zadaci.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.pokreni(zadaci.testId());
+        PolaganjeStudenta predato = polaganje.predaj(ana, rA, zadaci.testId());
+        assertEquals(teorija.testId(), predato.sledeci().testId(), "otvoren ulaz ima prednost nad manjim id-jem bez ulaza");
+        assertTrue(predato.sledeci().ulazOtvoren());
+
+        // teoriju otvara sa drugog računara (rA2), pa se tamo odjavi; nastavnik pokreće teoriju
+        polaganje.ulaz(ana, rA2, teorija.testId(), new UlazCmd(null, false), "2.2.2.2");
+        online.pokreni(teorija.testId());
+        // nova prijava (rA3): izbor testa vidi teoriju u toku, „Sledi“ na predatim zadacima je teorija, ulaz otvoren
+        assertEquals(FazaTesta.U_TOKU, polaganje.spisak(ana).stream().filter(x -> x.testId().equals(teorija.testId()))
+                .findFirst().orElseThrow().faza());
+        PolaganjeStudenta zadaciSaNovog = polaganje.stanje(ana, rA3, zadaci.testId());
+        assertEquals(FazaTesta.PREDATO, zadaciSaNovog.faza());
+        assertEquals(teorija.testId(), zadaciSaNovog.sledeci().testId());
+        assertTrue(zadaciSaNovog.sledeci().ulazOtvoren());
+        greska(409, PolaganjeOnlineTesta.DRUGI_UREDJAJ, () -> polaganje.stanje(ana, rA3, teorija.testId()));
+        greska(409, PolaganjeOnlineTesta.DRUGI_UREDJAJ,
+                () -> polaganje.ulaz(ana, rA3, teorija.testId(), new UlazCmd(null, false), "3.3.3.3"));
+        // „Nastavi na ovom računaru“
+        PolaganjeStudenta ovde = polaganje.ulaz(ana, rA3, teorija.testId(), new UlazCmd(null, true), "3.3.3.3");
+        assertEquals(FazaTesta.U_TOKU, ovde.faza());
+        assertNotNull(ovde.zadaci());
+        assertEquals(FazaTesta.U_TOKU, polaganje.stanje(ana, rA3, teorija.testId()).faza());
+        greska(409, PolaganjeOnlineTesta.DRUGI_UREDJAJ, () -> polaganje.stanje(ana, rA2, teorija.testId()));
+        assertEquals(1, red(online.konzola(teorija.testId()), ana).promenaUredjaja());
+        polaganje.sacuvaj(ana, rA3, teorija.testId(), ovde.zadaci().get(0).zadatakId(), new CuvanjeCmd(0, Map.of("a", "1")));
+
+        // posle teorije ostaje samo zaboravljena (ulaz zatvoren): „Sledi“ bez ulaza, računar se ne odjavljuje sam
+        PolaganjeStudenta kraj = polaganje.predaj(ana, rA3, teorija.testId());
+        assertEquals(zaboravljena.testId(), kraj.sledeci().testId());
+        assertFalse(kraj.sledeci().ulazOtvoren());
+    }
+
     @Test
     void potvrdaSeNePrenosiSaDrugogUredjajaNiDana() {
         LocalDate danas = LocalDate.now();
