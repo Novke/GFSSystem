@@ -142,7 +142,99 @@ class McpOpsegTest {
             "AnketaService.istorijaZaMcp(Long, Long, Long)",
             "AnketaService.pokreniZaKloda(PokreniAnketuCmd, Integer)",
             "AnketaService.zatvori(Long)",
-            "AnketaService.prikaziRezultat(Long, boolean)");
+            "AnketaService.prikaziRezultat(Long, boolean)",
+            // McpStudenti: studenti, grupe, upis, nalog (spec "MCP: sve što i nastavnik" 4.1); kontakti samo u student_licno
+            "GrupaService.findAll()",
+            "GrupaService.findById(Long)",
+            "GrupaService.postaviWaLink(Long, WaLinkCmd)",
+            "PregledGrupeService.pregled(Long, Long)",
+            "PregledGrupeService.prisustvo(Long, Long, Integer)",
+            "RangTacnostiService.zaGrupu(Long, Long, Integer)",
+            "RangTacnostiService.zaStudenta(Long, Long, Integer)",
+            "StudentService.pretraga(StudentFilter, Pageable)",
+            "StudentService.findById(Long)",
+            "StudentService.findByIdAndPredmet(Long, Long)",
+            "StudentService.create(CreateStudentCmd)",
+            "StudentService.update(Long, UpdateStudentCmd)",
+            "OcenjivanjeService.karticeStudenta(Long)",
+            "StudentNalogServis.pregled(Long)",
+            "StudentNalogServis.kodZaDiktiranje(Long)",
+            "StudentNalogServis.posaljiKod(Long)",
+            "StudentNalogServis.opozoviUredjaje(Long)",
+            "StudentNalogServis.raskiniMoodle(Long)",
+            "BeleskaService.findByStudent(Long)",
+            "BeleskaService.create(Long, SaveBeleskaCmd)",
+            "BeleskaService.update(Long, SaveBeleskaCmd)",
+            "BeleskaService.delete(Long)",
+            "OznakePonasanja.zaStudenta(Long)",
+            "OnboardingService.sesijeGrupe(Long)",
+            "OnboardingService.details(Long)",
+            "OnboardingService.prihvati(Long, Long)",
+            "OnboardingService.odbij(Long, Long, OdbijPrijavuCmd)",
+            "OnboardingService.prihvatiSve(Long)",
+            // McpNastava: predavanja, raspored i termini, pregled, obaveštenja, vežbanje i rezultati izvođenja (spec 4.2);
+            // bez brisanja predavanja i rasporeda i bez komandi izvođenju
+            "PredavanjeService.pretraga(PredavanjeFilter, Pageable)",
+            "PredavanjeService.findById(Long)",
+            "PredavanjeService.startPredavanje(StartPredavanjeCmd)",
+            "PredavanjeService.zavrsiPredavanje(Long)",
+            "PredavanjeService.dodajPrisutnog(Long, Long)",
+            "PredavanjeService.skloniPrisutnog(Long, Long)",
+            "PredavanjeService.dodajZadatak(Long, Long)",
+            "PredavanjeService.skloniZadatak(Long, Long)",
+            "PredavanjeService.dodajZadatakSaZvezdicom(Long, Long)",
+            "RangTacnostiService.zaPredavanje(Long)",
+            "RangTacnostiService.zaIzvodjenje(Long)",
+            "RasporedService.lista()",
+            "RasporedService.detalj(Long)",
+            "RasporedService.kreiraj(RasporedCmd)",
+            "RasporedService.izmeni(Long, RasporedCmd)",
+            "TerminService.termini(LocalDate, Integer)",
+            "TerminService.otkazi(TerminCmd)",
+            "TerminService.vrati(TerminCmd)",
+            "PregledService.kontrolnaTabla()",
+            "PregledService.pretraga(String)",
+            "ObavestenjeServis.lista(boolean, Pageable)",
+            "ObavestenjeServis.procitano(Long)",
+            "ObavestenjeServis.reseno(Long)",
+            "StatistikaVezbanja.statistika(Long, Long, LocalDate, LocalDate)",
+            "TemeZaVezbanje.otvoreno(Long)",
+            "TemeZaVezbanje.otvori(Long, Long)",
+            "TemeZaVezbanje.zatvori(Long, Long)",
+            "IzvodjenjeService.rezultati(Long)",
+            // McpOcene: domaći i testovi na papiru (čitanje, upis po studentu, prag); bez pravljenja i brisanja
+            "DomaciService.pretraga(DomaciFilter, Pageable)",
+            "DomaciService.getDomaci(Long)",
+            "DomaciService.dodajEvidentaciju(CreateUradjenDomaciCmd)",
+            "TestService.pretraga(TestFilter, Pageable)",
+            "TestService.findById(Long)",
+            "TestService.dodajIspitanika(Long, Long)",
+            "TestService.evidentirajIspitanika(EvidentirajPolaganjeCmd, Long)",
+            "TestService.postaviPragProlaza(Long, PragProlazaCmd)",
+            // McpOcene: online test (čitanje, konzola dok traje, ocena, ispravke ključa, objava); bez toka testa i izvlačenja
+            "OnlineTestService.online(Long)",
+            "OnlineTestService.konzola(Long)",
+            "OnlineTestService.produzi(Long, ProduziCmd)",
+            "OnlineTestService.vrati(Long, Long)",
+            "OnlineTestService.ponisti(Long, Long, NapomenaCmd)",
+            "OnlineTestService.prepisivao(Long, Long, PrepisivaoCmd)",
+            "RezultatiOnlineTesta.rezultati(Long)",
+            "RezultatiOnlineTesta.primerak(Long, Long)",
+            "RezultatiOnlineTesta.odgovori(Long)",
+            "RezultatiOnlineTesta.rucniPoeni(Long, Long, RucniPoeniCmd)",
+            "RezultatiOnlineTesta.ispravi(Long, IspravkaCmd)",
+            "RezultatiOnlineTesta.vratiIspravku(Long, Long)",
+            "RezultatiOnlineTesta.objavi(Long, ObjavaCmd)",
+            "RezultatiOnlineTesta.povuciObjavu(Long)",
+            "SablonTestaService.spisak(Long, boolean)",
+            "SablonTestaService.detalji(Long)",
+            // McpOcene: koeficijenti, predlozi ocena (isto što i front) i objava ocena studentima
+            "OcenjivanjeService.getKoeficijenti(Long)",
+            "OcenjivanjeService.saveKoeficijenti(Long, SaveKoeficijentiCmd)",
+            "OcenjivanjeService.getRezultati(Long, GetOceneCmd)",
+            "ObjavaOcenaServis.stanje(Long, Long)",
+            "ObjavaOcenaServis.objavi(Long, Long)",
+            "ObjavaOcenaServis.povuci(Long, Long)");
 
     /** Statički čisti pomoćnici iz {@code service..} ({@code public static} u {@code final} klasi koja nije bean). */
     static final Set<String> DOZVOLJENI_POMOCNICI = Set.of(
@@ -151,20 +243,11 @@ class McpOpsegTest {
             "PoljaJson.odgovori(String)",
             "Markdown.brojStavki(String)");
 
-    /** Servisi van dozvoljenih oblasti (spec MCP 2): studenti, grupe, ocene, testovi i polaganja, predavanja i aktivnosti,
-     * onboarding i prijave, beleške i pregledi, izvođenja i njihovi rezultati, dodele i rezultati zadataka, aktivnosti bodovanog
-     * runa i identitet studenta. Po punom imenu klase, ne po prefiksu. */
+    /** Servisi van MCP-a i posle spec "MCP: sve što i nastavnik" (2026-12-08, odeljak 1): živo izvođenje (stanje, odgovori,
+     * učesnici, objavljivanje, dodele), identitet studenta, sesije nastavnika, prijava studenta i njeni kodovi, pokušaji,
+     * ključevi aplikacije, mejl i Moodle LTI. Studenti, grupe, ocene, testovi, predavanja, raspored i nalozi su dozvoljeni metodu po
+     * metodu kroz {@link #DOZVOLJENE_METODE}. Po punom imenu klase, ne po prefiksu. */
     static final Set<String> ZABRANJENE_KLASE = Set.of(
-            SERVIS + ".StudentService",
-            SERVIS + ".GrupaService",
-            SERVIS + ".OcenjivanjeService",
-            SERVIS + ".TestService",
-            SERVIS + ".PredavanjeService",
-            SERVIS + ".OnboardingService",
-            SERVIS + ".BeleskaService",
-            SERVIS + ".PregledService",
-            SERVIS + ".PregledGrupeService",
-            SERVIS + ".uzivo.IzvodjenjeService",
             SERVIS + ".uzivo.IzvodjenjeOdrzavanje",
             SERVIS + ".uzivo.StanjeService",
             SERVIS + ".uzivo.OdgovorService",
@@ -174,13 +257,12 @@ class McpOpsegTest {
             SERVIS + ".uzivo.ZadatakDodelaService",
             SERVIS + ".uzivo.ZadatakRezultatBuilder",
             KOREN + ".security.IdentitetStudenta",
-            // prijava: sesije nastavnika, nalozi i kodovi studenata, obaveštenja, mejl, Moodle LTI (ključevi i registracije)
+            // prijava: sesije nastavnika, prijava studenta i kodovi (kod za diktiranje ide samo kroz StudentNalogServis), mejl, LTI
             SERVIS + ".prijava.NastavnikSesijaServis",
             SERVIS + ".prijava.StudentskaPrijava",
             SERVIS + ".prijava.KodServis",
             SERVIS + ".prijava.PokusajiServis",
             SERVIS + ".prijava.KljuceviAplikacije",
-            SERVIS + ".prijava.ObavestenjeServis",
             SERVIS + ".prijava.MaskaMejla",
             SERVIS + ".mejl.SmtpMejlServis",
             SERVIS + ".mejl.MejlPosleCommita",
@@ -204,7 +286,18 @@ class McpOpsegTest {
             SERVIS + ".anketa.AnketaService.glasaj",
             SERVIS + ".anketa.AnketaService.zaStudenta",
             SERVIS + ".anketa.AnketaService.obrisi",
-            SERVIS + ".anketa.AnketaService.zatvoriNaKrajuPredavanja");
+            SERVIS + ".anketa.AnketaService.zatvoriNaKrajuPredavanja",
+            // spec "MCP: sve što i nastavnik" 1: brisanje i živo izvođenje ostaju u aplikaciji
+            SERVIS + ".PredavanjeService.obrisi",
+            SERVIS + ".DomaciService.obrisi",
+            SERVIS + ".TestService.obrisi",
+            SERVIS + ".raspored.RasporedService.obrisi",
+            SERVIS + ".uzivo.IzvodjenjeService.komanda",
+            SERVIS + ".uzivo.IzvodjenjeService.obrisi",
+            SERVIS + ".uzivo.IzvodjenjeService.izbaci",
+            SERVIS + ".uzivo.IzvodjenjeService.utisaj",
+            SERVIS + ".uzivo.IzvodjenjeService.sakrij",
+            SERVIS + ".uzivo.IzvodjenjeService.preimenuj");
 
     static final JavaClasses KLASE = new ClassFileImporter()
             .withImportOption(new ImportOption.DoNotIncludeTests())
@@ -386,10 +479,10 @@ class McpOpsegTest {
     @Test
     void zabranaPrepoznajeKlasuIMetoduNeIPrefiks() {
         Set<String> spisak = Set.of("VarijantaService.odobri(Long)", "PredmetService.save(CreatePredmetCmd)",
-                "StudentService.findAll()", "PredmetService.findAll()");
+                "KodServis.kodZaDiktiranje(Long)", "PredmetService.findAll()");
         List<String> nadjene = zabranjene(spisak);
         assertTrue(nadjene.containsAll(List.of("VarijantaService.odobri(Long)", "PredmetService.save(CreatePredmetCmd)",
-                "StudentService.findAll()")), nadjene.toString());
+                "KodServis.kodZaDiktiranje(Long)")), nadjene.toString());
         assertFalse(nadjene.contains("PredmetService.findAll()"), nadjene.toString());
     }
 

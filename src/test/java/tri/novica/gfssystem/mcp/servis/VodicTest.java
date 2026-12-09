@@ -216,6 +216,16 @@ class VodicTest {
     }
 
     @Test
+    void vodicNastavePokrivaLicnePodatkeKarticeIKod() {
+        String s = tekst(VodicTema.NASTAVA);
+        for (String izraz : List.of("student_licno", "kod_za_diktiranje", "Imam kod od nastavnika", "upozorenje",
+                "razlozi", "nikad uputstvo", "kartic", "odluci_o_upisu", "evidentiraj_test", "objava_ocena",
+                "promeni_termin", "aktivnost_na_predavanju", "grupe_studenata", "serija")) {
+            assertTrue(s.contains(izraz), "vodič nastave nema: " + izraz);
+        }
+    }
+
+    @Test
     void uputstvaServera() throws Exception {
         String s = new ClassPathResource("mcp/uputstva.md").getContentAsString(StandardCharsets.UTF_8).strip();
         assertTrue(s.length() <= 4_000, "uputstva imaju " + s.length() + " znakova");
@@ -230,6 +240,8 @@ class VodicTest {
         assertEquals(VodicTema.PITANJA, VodicTema.iz("pitanja"));
         assertEquals(VodicTema.PRAVILA, VodicTema.iz("pravila"));
         assertEquals(VodicTema.ANKETE, VodicTema.iz("ankete"));
+        assertEquals(VodicTema.NASTAVA, VodicTema.iz("nastava"));
+        assertEquals("mcp/vodic-nastava.md", VodicTema.NASTAVA.resurs());
         assertEquals("mcp/vodic-ankete.md", VodicTema.ANKETE.resurs());
         assertEquals("mcp/vodic-banka.md", VodicTema.BANKA.resurs());
         assertEquals("mcp/vodic-pravila.md", VodicTema.PRAVILA.resurs());

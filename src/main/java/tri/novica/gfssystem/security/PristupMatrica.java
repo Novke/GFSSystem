@@ -3,6 +3,8 @@ package tri.novica.gfssystem.security;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.server.PathContainer;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.AndRequestMatcher;
+import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.util.pattern.PathPattern;
@@ -30,21 +32,34 @@ import java.util.Set;
  */
 public final class PristupMatrica {
 
-    /** Jedno pravilo: metoda ({@code null} = sve) i PathPattern uzorak. */
-    public record Pravilo(HttpMethod metod, String uzorak) {
+    /**
+     * Jedno pravilo: metoda ({@code null} = sve), PathPattern uzorak i opcioni uzorak {@code osim} koji se iz pravila
+     * izuzima (npr. {@code /public/nalog/racunar/{token}} osim {@code /public/nalog/racunar/zahtev}, koji je ANONIMNO).
+     */
+    public record Pravilo(HttpMethod metod, String uzorak, String osim) {
         public Pravilo {
             Objects.requireNonNull(uzorak, "uzorak");
         }
 
+        public Pravilo(HttpMethod metod, String uzorak) {
+            this(metod, uzorak, null);
+        }
+
         boolean pogadja(HttpMethod m, PathContainer putanja) {
             if (metod != null && !metod.equals(m)) return false;
-            PathPattern sablon = UZORCI.get(uzorak);
-            return (sablon != null ? sablon : PathPatternParser.defaultInstance.parse(uzorak)).matches(putanja);
+            if (osim != null && sablon(osim).matches(putanja)) return false;
+            return sablon(uzorak).matches(putanja);
+        }
+
+        private static PathPattern sablon(String u) {
+            PathPattern sablon = UZORCI.get(u);
+            return sablon != null ? sablon : PathPatternParser.defaultInstance.parse(u);
         }
 
         RequestMatcher matcher() {
             PathPatternRequestMatcher.Builder b = PathPatternRequestMatcher.withDefaults();
-            return metod == null ? b.matcher(uzorak) : b.matcher(metod, uzorak);
+            RequestMatcher m = metod == null ? b.matcher(uzorak) : b.matcher(metod, uzorak);
+            return osim == null ? m : new AndRequestMatcher(m, new NegatedRequestMatcher(b.matcher(osim)));
         }
     }
 
@@ -74,6 +89,9 @@ public final class PristupMatrica {
             new Pravilo(GET, "/public/nalog/stanje"),
             // čekiranje QR-om: prijavljen se čekira odmah, neprijavljen dobija ključ (student iz sesije, ako postoji)
             new Pravilo(POST, "/public/nalog/cas/skeniraj"),
+            // prijava računara QR-om (online testovi, faza 2): računar pravi zahtev i čita njegovo stanje po kolačiću
+            new Pravilo(POST, "/public/nalog/racunar/zahtev"),
+            new Pravilo(GET, "/public/nalog/racunar/zahtev"),
             // Moodle LTI 1.3 (prijava i start su i izuzeti iz provere porekla)
             new Pravilo(GET, "/public/lti/prijava"),
             new Pravilo(POST, "/public/lti/prijava"),
@@ -127,6 +145,18 @@ public final class PristupMatrica {
             // brza anketa (spec brze ankete 5): ankete za koje student sme da glasa i glas; student samo iz sesije
             new Pravilo(GET, "/public/nalog/ankete"),
             new Pravilo(POST, "/public/nalog/ankete/{id}/glas"),
+            // online test (plan online testova 5): polaganje i objavljeni rezultati; student samo iz sesije, tuđe = 404
+            new Pravilo(GET, "/public/nalog/testovi"),
+            new Pravilo(GET, "/public/nalog/testovi/{testId}"),
+            new Pravilo(POST, "/public/nalog/testovi/{testId}/ulaz"),
+            new Pravilo(PUT, "/public/nalog/testovi/{testId}/zadaci/{zadatakId}"),
+            new Pravilo(POST, "/public/nalog/testovi/{testId}/predaj"),
+            new Pravilo(POST, "/public/nalog/testovi/{testId}/dogadjaj"),
+            new Pravilo(GET, "/public/nalog/testovi/{testId}/rezultat"),
+            new Pravilo(GET, "/public/nalog/predmeti/{id}/testovi"),
+            // telefon prijavljen kodom odobrava računar (zahtev je ANONIMNO, zato je izuzet)
+            new Pravilo(GET, "/public/nalog/racunar/{token}", "/public/nalog/racunar/zahtev"),
+            new Pravilo(POST, "/public/nalog/racunar/{token}/odobri"),
             // povezivanje traži i studenta i važeći __Host-gfs_lti_par (proverava servis)
             new Pravilo(POST, "/public/lti/povezi"));
 
@@ -140,12 +170,51 @@ public final class PristupMatrica {
             new Pravilo(null, "/mcp/prilozi"),
             new Pravilo(null, "/mcp/slike"));
 
+    /**
+     * Sesija RACUNAR (student prijavljen na računaru u učionici preko {@code /r}) vidi <b>samo test</b>: ova lista, i ANONIMNO
+     * van područja naloga ({@link #PODRUCJE_NALOGA}). Sve ostalo (predmeti, materijali, Ispiti, fajlovi, vežbanje,
+     * prezentacije, prisustvo, ocena, časovi, obaveštenja, push, podešavanja, Moodle, čekiranje, ankete, i nastavničko) je za
+     * nju 403 {@code Na računaru je dostupan samo test.} ({@link RacunarSamoTestFilter}). Fail-closed: nov STUDENT endpoint je
+     * RACUNAR-u zabranjen dok se ovde izričito ne doda; {@code PristupMatricaTest} proverava svako mapiranje i ovaj spisak.
+     */
+    private static final List<Pravilo> RACUNAR = List.of(
+            // osnovno o studentu (ime za „Nisi ti? Odjavi“) i odjava
+            new Pravilo(GET, "/public/nalog/ja"),
+            new Pravilo(POST, "/public/nalog/odjava"),
+            // prijava (strana /r): stanje, kod, prijava kodom, „Ne stiže mi kod“; ANONIMNO, ali u području naloga
+            new Pravilo(GET, "/public/nalog/stanje"),
+            new Pravilo(POST, "/public/nalog/kod"),
+            new Pravilo(POST, "/public/nalog/prijava"),
+            new Pravilo(POST, "/public/nalog/pomoc"),
+            // tok prijave računara (zahtev je ANONIMNO; odobravanje odbija servis za sesiju koja nije KOD)
+            new Pravilo(POST, "/public/nalog/racunar/zahtev"),
+            new Pravilo(GET, "/public/nalog/racunar/zahtev"),
+            new Pravilo(GET, "/public/nalog/racunar/{token}"),
+            new Pravilo(POST, "/public/nalog/racunar/{token}/odobri"),
+            // online test: spisak, ulaz, stanje, čuvanje, predaja, meki znaci, rezultat
+            new Pravilo(GET, "/public/nalog/testovi"),
+            new Pravilo(GET, "/public/nalog/testovi/{testId}"),
+            new Pravilo(POST, "/public/nalog/testovi/{testId}/ulaz"),
+            new Pravilo(PUT, "/public/nalog/testovi/{testId}/zadaci/{zadatakId}"),
+            new Pravilo(POST, "/public/nalog/testovi/{testId}/predaj"),
+            new Pravilo(POST, "/public/nalog/testovi/{testId}/dogadjaj"),
+            new Pravilo(GET, "/public/nalog/testovi/{testId}/rezultat"),
+            // kartica „ostali testovi danas“ na ekranu rezultata: samo dozvoljeni rezultati testova predmeta (poeni, bez
+            // zadataka i materijala); predmet testa nosi sam rezultat ({@code predmetId}), pa GET /predmeti ne treba
+            new Pravilo(GET, "/public/nalog/predmeti/{id}/testovi"));
+
+    /** Područje naloga: ovde RACUNAR sme samo ono sa liste {@link #RACUNAR}, i kad je putanja ANONIMNO (čekiranje QR-om). */
+    private static final List<Pravilo> PODRUCJE_NALOGA = List.of(
+            new Pravilo(null, "/public/nalog/**"),
+            new Pravilo(null, "/public/lti/**"));
+
     private static final Map<String, PathPattern> UZORCI = new LinkedHashMap<>();
 
     static {
-        for (List<Pravilo> lista : List.of(ANONIMNO, STUDENT, MCP)) {
+        for (List<Pravilo> lista : List.of(ANONIMNO, STUDENT, MCP, RACUNAR, PODRUCJE_NALOGA)) {
             for (Pravilo p : lista) {
                 UZORCI.computeIfAbsent(p.uzorak(), PathPatternParser.defaultInstance::parse);
+                if (p.osim() != null) UZORCI.computeIfAbsent(p.osim(), PathPatternParser.defaultInstance::parse);
             }
         }
     }
@@ -162,6 +231,27 @@ public final class PristupMatrica {
 
     public static List<Pravilo> mcp() {
         return MCP;
+    }
+
+    public static List<Pravilo> racunar() {
+        return RACUNAR;
+    }
+
+    /**
+     * Da li sesija RACUNAR sme na {@code metod putanja} (putanja ili uzorak): pravilo sa liste {@link #RACUNAR}, ili ANONIMNO
+     * van područja naloga ({@code /public/uzivo}, {@code /public/mediji}, {@code /public/fajlovi}, {@code /public/upis},
+     * {@code /public/ws}, {@code /auth/*}). Sve ostalo (i ADMIN) je zabranjeno.
+     */
+    public static boolean racunarSme(HttpMethod metod, String putanja) {
+        PathContainer p = PathContainer.parsePath(putanja);
+        if (pogadja(RACUNAR, metod, p)) return true;
+        return klasa(metod, putanja) == KlasaPristupa.ANONIMNO && !pogadja(PODRUCJE_NALOGA, metod, p);
+    }
+
+    /** Matcher za lanac, isto pravilo kao {@link #racunarSme}: RACUNAR lista ili ANONIMNO van područja naloga. */
+    static RequestMatcher racunarDozvoljeno() {
+        return new OrRequestMatcher(matcher(RACUNAR),
+                new AndRequestMatcher(matcher(ANONIMNO), new NegatedRequestMatcher(matcher(PODRUCJE_NALOGA))));
     }
 
     /** Klasa zahteva {@code metod putanja} (putanja ili uzorak, npr. {@code /studenti/{id}}); ADMIN kad ništa ne pogodi. */

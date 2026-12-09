@@ -9,6 +9,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
+import tri.novica.gfssystem.entity.prijava.NacinPrijave;
 import tri.novica.gfssystem.entity.prijava.NastavnickaSesija;
 import tri.novica.gfssystem.entity.prijava.StudentskiUredjaj;
 import tri.novica.gfssystem.service.prijava.NastavnikSesijaServis;
@@ -95,7 +96,7 @@ public class GfsAutentikacijaFilter extends OncePerRequestFilter {
                 if (!u.getPoslednjiUlaz().isBefore(pre) && smeDaPostaviKolacic(req)) {
                     Kolacici.postavi(req, res, Kolacici.STUDENT, token, studenti.trajanje(u.getNacin()), "Lax");
                 }
-                return new StudentAutentikacija(u.getStudent().getId(), u.getId());
+                return new StudentAutentikacija(u.getStudent().getId(), u.getId(), u.getNacin() == NacinPrijave.RACUNAR);
             }
         }
         obrisiAkoNijedanNeVazi(req, res, Kolacici.STUDENT, tokeni);
