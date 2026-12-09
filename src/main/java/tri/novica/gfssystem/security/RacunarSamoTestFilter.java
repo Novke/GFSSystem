@@ -14,7 +14,7 @@ import tri.novica.gfssystem.utility.KlijentIp;
 import java.io.IOException;
 
 /**
- * Sesija RACUNAR (student prijavljen na računaru u učionici preko {@code /r}) vidi <b>samo test</b>: posle
+ * Sesija RACUNAR (student prijavljen na računaru u učionici preko {@code /test}) vidi <b>samo test</b>: posle
  * {@link GfsAutentikacijaFilter}-a, a pre pravila pristupa, zahtev studenta čiji je uređaj RACUNAR prolazi samo kad ga
  * {@link PristupMatrica#racunarDozvoljeno()} pušta; inače 403 {@value #SAMO_TEST}, bez dolaska do kontrolera. Jedno mesto i
  * fail-closed: nov STUDENT endpoint je zabranjen RACUNAR-u dok se ne doda na listu u {@link PristupMatrica}.
