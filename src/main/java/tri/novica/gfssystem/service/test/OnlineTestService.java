@@ -83,6 +83,7 @@ public class OnlineTestService {
     private final PrijavaRacunaraService prijavaRacunara;
     private final NamedParameterJdbcTemplate jdbc;
     private final NadoknadaZastoja nadoknada;
+    private final MestaTesta mestaTesta;
     private final Clock clock;
     private final Random random;
 
@@ -779,7 +780,7 @@ public class OnlineTestService {
     }
 
     /**
-     * „Prijavi računar umesto studenta“ (spec 24.3): zahtev sa brojem sa strane /r odobrava se za studenta ovog testa;
+     * „Prijavi računar umesto studenta“ (spec 24.3): zahtev sa brojem sa strane /test odobrava se za studenta ovog testa;
      * uz {@code identitet} (podrazumevano da) identitet je odmah potvrđen.
      */
     public KonzolaTesta racunar(Long testId, RacunarCmd cmd) {
@@ -987,6 +988,7 @@ public class OnlineTestService {
                 .filter(u -> u.getNacin() == NacinPrijave.RACUNAR).map(StudentskiUredjaj::getId).collect(Collectors.toSet());
         Set<Long> drugaMreza = drugaMreza(primerci);
         Map<Long, LocalDateTime> potvrdjeni = potvrda.vremena(primerci);
+        Map<Long, MestoInfo> mestaPrimeraka = mestaTesta.zaPrimerke(ids);
         int cekajuPotvrdu = 0;
         List<StudentKonzole> studenti = new ArrayList<>();
         int usli = 0;
@@ -1022,7 +1024,8 @@ public class OnlineTestService {
                     StanjeTesta.konzola(smena, p), popunjeno, ukupno, StanjeTesta.ms(rok, clock),
                     p.getProduzenjeMin(), p.getPredato(), p.getAktivniUredjajId() != null && racunari.contains(p.getAktivniUredjajId()),
                     promena, napustanja, (int) (ms / 1000), drugaMreza.contains(p.getId()), p.isPrepisivao(), p.getPoeni(),
-                    potvrdjeni.get(p.getId()), napoljuOdMs(p.getStanje(), d, clock)));
+                    potvrdjeni.get(p.getId()), napoljuOdMs(p.getStanje(), d, clock), mestaPrimeraka.get(p.getId()),
+                    p.getNacinPredaje() == null ? null : p.getNacinPredaje().name()));
         }
         return new KonzolaTesta(test.getId(), StanjeTesta.stanje(smena), smenaDto(smena), clock.millis(),
                 test.getMaxPoena() == null ? 0 : test.getMaxPoena(), usli, predalo, primerci.size(), List.copyOf(studenti),

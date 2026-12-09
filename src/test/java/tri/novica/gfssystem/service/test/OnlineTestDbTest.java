@@ -25,11 +25,13 @@ import tri.novica.gfssystem.entity.test.RezimTesta;
 import tri.novica.gfssystem.entity.test.VrstaIspravke;
 import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.security.Kolacici;
+import tri.novica.gfssystem.security.PrijavaTestUtil;
 import tri.novica.gfssystem.security.RacunarSamoTestFilter;
 import tri.novica.gfssystem.repository.PolaganjeRepository;
 import tri.novica.gfssystem.service.TestService;
 import tri.novica.gfssystem.service.banka.GrupaZadatakaService;
 import tri.novica.gfssystem.service.banka.VarijantaService;
+import tri.novica.gfssystem.service.prijava.NastavnikSesijaServis;
 import tri.novica.gfssystem.service.prijava.PrijavaRacunaraService;
 import tri.novica.gfssystem.service.uzivo.TokenHash;
 
@@ -77,6 +79,7 @@ class OnlineTestDbTest {
     @Autowired NadoknadaZastoja nadoknada;
     @Autowired tri.novica.gfssystem.repository.test.TestSmenaRepository smenaRepository;
     @Autowired MockMvc mvc;
+    @Autowired NastavnikSesijaServis nastavnici;
 
     long predmet, grupa, tip, tipTeorija, koren, list;
     final List<Long> studenti = new ArrayList<>();
@@ -1226,6 +1229,91 @@ class OnlineTestDbTest {
         PolaganjeStudenta c = polaganje.ulaz(ceca, uC, teorija.testId(), new UlazCmd(null, false), "1.1.1.1");
         assertEquals(FazaTesta.U_TOKU, c.faza());
         oko(sada.plusMinutes(10), c.rokMs(), "Ceca ima punih 10 min teorije");
+    }
+
+    // ---------------------------------------------------------------- učionice (spec učionica 7.1)
+
+    /**
+     * Konzola nosi mesto iz {@code mesta_na_testu} (sa nazivom učionice, bez oznake računara i heša) i način predaje po primerku:
+     * {@code null} dok nije predat i posle „Vrati“, {@code STUDENT}, {@code ISTEK}, {@code NASTAVNIK}.
+     */
+    @Test
+    void konzolaNosiMestoINacinPredaje() throws Exception {
+        OnlineTest t = napravi();   // 30 min
+        long ana = studenti.get(0);
+        long bora = studenti.get(1);
+        long ceca = studenti.get(2);
+        online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        polaganje.ulaz(ana, uA, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        polaganje.ulaz(bora, uB, t.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.pokreni(t.testId());
+        KonzolaTesta k = online.konzola(t.testId());
+        long pa = red(k, ana).primerakId();
+        long pb = red(k, bora).primerakId();
+        long glavna = jdbc.queryForObject("select min(id) from ucionice", Long.class);
+        long smena = jdbc.queryForObject("select id from test_smene where test_id = ?", Long.class, t.testId());
+        LocalDateTime postavljeno = LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS);
+        jdbc.update("insert into mesta_na_testu (primerak_id, smena_id, ucionica_id, red, kolona, postavio, postavljeno) "
+                + "values (?, ?, ?, 2, 3, 'NASTAVNIK', ?)", pa, smena, glavna, postavljeno);
+        String kolacic = PrijavaTestUtil.nastavnickiKolacic(nastavnici);
+
+        String telo = konzolaJson(t.testId(), kolacic);
+        assertFalse(telo.contains("oznaka"), telo);
+        assertFalse(telo.contains("hes"), telo);
+        Map<String, Object> a = redJson(telo, ana);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> mesto = (Map<String, Object>) a.get("mesto");
+        assertNotNull(mesto, telo);
+        assertEquals(List.of("ucionicaId", "ucionica", "red", "kolona", "postavio", "postavljeno"), List.copyOf(mesto.keySet()));
+        assertEquals(glavna, ((Number) mesto.get("ucionicaId")).longValue());
+        assertEquals("Glavna učionica", mesto.get("ucionica"));
+        assertEquals(2, ((Number) mesto.get("red")).intValue());
+        assertEquals(3, ((Number) mesto.get("kolona")).intValue());
+        assertEquals(MestaTesta.NASTAVNIK, mesto.get("postavio"));
+        assertEquals(postavljeno, LocalDateTime.parse((String) mesto.get("postavljeno")));
+        List<String> kljucevi = List.copyOf(a.keySet());
+        assertEquals(List.of("mesto", "nacinPredaje"), kljucevi.subList(kljucevi.size() - 2, kljucevi.size()), "dva polja na kraju");
+        assertTrue(a.containsKey("nacinPredaje"));
+        assertNull(a.get("nacinPredaje"), "nije predato");
+        assertTrue(redJson(telo, bora).containsKey("mesto"));
+        assertNull(redJson(telo, bora).get("mesto"), "Bora nema mesto");
+        assertNull(redJson(telo, ceca).get("mesto"), "Ceca nije ni ušla");
+
+        polaganje.predaj(ana, uA, t.testId());
+        assertEquals("STUDENT", redJson(konzolaJson(t.testId(), kolacic), ana).get("nacinPredaje"));
+        online.vrati(t.testId(), pa);
+        Map<String, Object> vracena = redJson(konzolaJson(t.testId(), kolacic), ana);
+        assertNull(vracena.get("nacinPredaje"), "posle „Vrati“");
+        assertNotNull(vracena.get("mesto"), "mesto ostaje");
+
+        // Bori +20 min, pa 35 min kasnije: Anin rok (30 min) je prošao, Bora još radi
+        online.produzi(t.testId(), new ProduziCmd(20, pb));
+        unazad(t.testId(), 35);
+        telo = konzolaJson(t.testId(), kolacic);
+        assertEquals("ISTEK", redJson(telo, ana).get("nacinPredaje"));
+        assertNull(redJson(telo, bora).get("nacinPredaje"));
+
+        online.zavrsi(t.testId());
+        telo = konzolaJson(t.testId(), kolacic);
+        assertEquals("NASTAVNIK", redJson(telo, bora).get("nacinPredaje"));
+        assertEquals("ISTEK", redJson(telo, ana).get("nacinPredaje"));
+        assertNull(redJson(telo, ceca).get("nacinPredaje"), "Ceca nije ni ušla");
+    }
+
+    /** {@code GET /test/{id}/online/konzola} kroz pravi lanac, kao nastavnik. */
+    String konzolaJson(long testId, String kolacic) throws Exception {
+        MvcResult r = mvc.perform(get("/test/" + testId + "/online/konzola").with(PrijavaTestUtil.kaoNastavnik(kolacic))).andReturn();
+        String telo = r.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(200, r.getResponse().getStatus(), telo);
+        return telo;
+    }
+
+    /** Red studenta iz JSON-a konzole, ključevi redom kao u odgovoru. */
+    @SuppressWarnings("unchecked")
+    Map<String, Object> redJson(String telo, long studentId) {
+        Map<String, Object> k = json.readValue(telo, LinkedHashMap.class);
+        return ((List<Map<String, Object>>) k.get("studenti")).stream()
+                .filter(x -> ((Number) x.get("studentId")).longValue() == studentId).findFirst().orElseThrow();
     }
 
     // ---------------------------------------------------------------- pomoćno
