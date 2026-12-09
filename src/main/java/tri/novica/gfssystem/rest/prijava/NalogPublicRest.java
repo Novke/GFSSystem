@@ -58,15 +58,25 @@ public class NalogPublicRest {
         return kodovi.posalji(cmd.indeks(), cmd.godina(), KlijentIp.iz(req));
     }
 
-    /** Tačan kod: nov uređaj i kolačić {@code gfs_student}; uređaj kojim je ovaj pregledač već bio prijavljen se odjavljuje.
-     * 409 {@value #ODJAVI_SE_KAO_NASTAVNIK} kad zahtev nosi važeću nastavničku sesiju. */
+    /**
+     * Tačan kod: nov uređaj i kolačić {@code gfs_student}; uređaj kojim je ovaj pregledač već bio prijavljen se odjavljuje.
+     * Vrsta uređaja samo po telu, nikad po User-Agent-u (spec prijave na računaru 4.1): {@code racunar: true} = RACUNAR
+     * (4 h, ima prednost), inače {@code zapamti: false} = kratak KOD (12 h od prijave, sesijski kolačić), inače KOD od
+     * 365 dana. 409 {@value #ODJAVI_SE_KAO_NASTAVNIK} kad zahtev nosi važeću nastavničku sesiju.
+     */
     @PostMapping("prijava")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void prijava(@Valid @RequestBody PrijavaKodomCmd cmd, HttpServletRequest req, HttpServletResponse res) {
         nijeNastavnik();
         Long studentId = kodovi.proveri(cmd.indeks(), cmd.godina(), cmd.kod(), KlijentIp.iz(req));
         StudentAutentikacija.trenutna().ifPresent(s -> prijava.odjaviUredjaj(s.uredjajId()));
-        prijava.prijavi(studentId, Boolean.TRUE.equals(cmd.racunar()) ? NacinPrijave.RACUNAR : NacinPrijave.KOD, req, res);
+        if (Boolean.TRUE.equals(cmd.racunar())) {
+            prijava.prijavi(studentId, NacinPrijave.RACUNAR, req, res);
+        } else if (Boolean.FALSE.equals(cmd.zapamti())) {
+            prijava.prijaviKratko(studentId, req, res);
+        } else {
+            prijava.prijavi(studentId, NacinPrijave.KOD, req, res);
+        }
     }
 
     /**

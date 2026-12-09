@@ -227,28 +227,36 @@ public class StudentskaPrijava {
         return vazecih;
     }
 
-    /** Važeći uređaji studenta, najskorije korišćen prvi; {@code trenutni} je uređaj sa id-jem {@code trenutniId}. */
+    /**
+     * Važeći uređaji studenta, najskorije korišćen prvi; {@code trenutni} je uređaj sa id-jem {@code trenutniId}. Svaki nosi
+     * {@code kratka} ({@link #kratka}) i {@code istice}; isti spisak vidi i nastavnik na kartonu ({@code StudentNalogServis}).
+     */
     @Transactional(readOnly = true)
     public List<UredjajInfo> uredjaji(Long studentId, Long trenutniId) {
         return uredjaji.findAllByStudentIdAndOpozvanIsNullAndIsticeAfter(studentId, LocalDateTime.now(clock)).stream()
                 .sorted(Comparator.comparing(StudentskiUredjaj::getPoslednjiUlaz).reversed()
                         .thenComparing(StudentskiUredjaj::getId, Comparator.reverseOrder()))
                 .map(u -> new UredjajInfo(u.getId(), u.getOpis(), u.getNacin(), u.getPrviUlaz(), u.getPoslednjiUlaz(),
-                        u.getId().equals(trenutniId)))
+                        u.getId().equals(trenutniId), kratka(u), u.getIstice()))
                 .toList();
     }
 
-    /** Nalog prijavljenog studenta za {@code GET /public/nalog/ja}: mejl samo kao maska. */
+    /**
+     * Nalog prijavljenog studenta za {@code GET /public/nalog/ja}: mejl samo kao maska. Trenutni uređaj se čita jednom; iz
+     * njega su {@code nacin} i {@code kratkaSesija} ({@link #kratka}).
+     */
     @Transactional(readOnly = true)
     public StudentJaInfo ja(Long studentId, Long trenutniUredjajId) {
         Student s = studenti.findById(studentId).orElseThrow(() -> new SystemException("Potrebna je prijava.", 401));
-        NacinPrijave nacin = trenutniUredjajId == null ? null
-                : uredjaji.findById(trenutniUredjajId).map(StudentskiUredjaj::getNacin).orElse(null);
+        Optional<StudentskiUredjaj> trenutni = trenutniUredjajId == null ? Optional.empty()
+                : uredjaji.findById(trenutniUredjajId);
+        NacinPrijave nacin = trenutni.map(StudentskiUredjaj::getNacin).orElse(null);
+        boolean kratkaSesija = trenutni.map(StudentskaPrijava::kratka).orElse(false);
         return new StudentJaInfo(s.getIndeks(), s.getIme(), s.getPrezime(), maska.maska(s.getEmail()),
                 uredjaji(studentId, trenutniUredjajId), !identiteti.findAllByStudentId(studentId).isEmpty(), s.getGodina(),
                 s.getGrupa() == null ? null : s.getGrupa().getNaziv(),
                 s.getGrupa() == null ? null : s.getGrupa().getGodinaUpisa(),
-                s.getGrupa() == null ? null : s.getGrupa().getWaLink(), nacin);
+                s.getGrupa() == null ? null : s.getGrupa().getWaLink(), nacin, kratkaSesija);
     }
 
     private void opozovi(StudentskiUredjaj u) {

@@ -1,5 +1,6 @@
 package tri.novica.gfssystem.rest.prijava;
 
+import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +20,7 @@ import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -29,6 +31,7 @@ import tri.novica.gfssystem.security.PrijavaTestUtil;
 import tri.novica.gfssystem.service.cas.CasPodaci;
 import tri.novica.gfssystem.service.mejl.LazniMejlServis;
 import tri.novica.gfssystem.service.prijava.NastavnikSesijaServis;
+import tri.novica.gfssystem.service.prijava.PrijavaRacunaraService;
 import tri.novica.gfssystem.service.prijava.TestStudenti;
 
 import java.sql.PreparedStatement;
@@ -38,12 +41,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -53,6 +60,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Prijava na računaru u učionici (spec prijave na računaru, 7.1) kroz ceo bezbednosni lanac (MockMvc sa filterima) nad
  * pravom MySQL bazom, sa lažnim mejlom i satom koji test pomera ({@link Sat}, daleko u budućnosti, da se ne sretne sa
  * podacima drugih testova). {@code @BeforeEach} pomera sat 11 s, pa keš {@code test-u-toku} (10 s) istekne između testova.
+ * Svaki test pravi svoje studente, pa ograničenje od 3 koda na sat po studentu ne smeta.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -125,7 +133,8 @@ class PrijavaNaRacunaruIT {
         studenti.obrisi();
         mejl.ocisti();
         for (String i : ipovi) {
-            jdbc.update("delete from pokusaji where kljuc = ?", i);
+            jdbc.update("delete from pokusaji where kljuc in (?, ?)", i, "ip:" + i);
+            jdbc.update("delete from prijave_racunara where ip = ?", i);
         }
     }
 
@@ -191,19 +200,48 @@ class PrijavaNaRacunaruIT {
                 .contentType(MediaType.APPLICATION_JSON).content(telo);
     }
 
-    /** Kod -> prijava sa datim dodatkom tela (npr. {@code ,"racunar":true}); vraća vrednost kolačića {@code gfs_student}. */
-    String prijaviSe(Student s, String dodatak) throws Exception {
+    /** Kod -> prijava sa datim dodatkom tela (npr. {@code ,"racunar":true}); vraća odgovor prijave (204). */
+    MvcResult prijava(Student s, String dodatak) throws Exception {
         int pre = mejl.poslate().size();
         mvc.perform(javniPost("/public/nalog/kod", "{\"indeks\":\"" + s.getIndeks() + "\"}")).andExpect(status().isOk());
         Matcher m = KOD.matcher(mejl.cekaj(pre + 1).get(pre).telo());
         assertTrue(m.find());
-        MockHttpServletResponse r = mvc.perform(javniPost("/public/nalog/prijava",
+        return mvc.perform(javniPost("/public/nalog/prijava",
                         "{\"indeks\":\"" + s.getIndeks() + "\",\"kod\":\"" + m.group(1) + "\"" + dodatak + "}"))
-                .andExpect(status().isNoContent()).andReturn().getResponse();
+                .andExpect(status().isNoContent()).andReturn();
+    }
+
+    /** Kao {@link #prijava}, ali vraća vrednost kolačića {@code gfs_student}. */
+    String prijaviSe(Student s, String dodatak) throws Exception {
+        MockHttpServletResponse r = prijava(s, dodatak).getResponse();
         List<String> h = r.getHeaders(HttpHeaders.SET_COOKIE).stream()
                 .filter(c -> c.startsWith(Kolacici.STUDENT + "=") && !c.contains("Max-Age=0")).toList();
         assertEquals(1, h.size(), "Set-Cookie: " + r.getHeaders(HttpHeaders.SET_COOKIE));
-        return h.getFirst().substring(h.getFirst().indexOf('=') + 1, h.getFirst().indexOf(';'));
+        return vrednost(h.getFirst());
+    }
+
+    /** Samo {@code Set-Cookie} redovi kolačića {@code gfs_student}. */
+    static List<String> kolaciStudenta(MvcResult r) {
+        return r.getResponse().getHeaders(HttpHeaders.SET_COOKIE).stream()
+                .filter(c -> c.startsWith(Kolacici.STUDENT + "=")).toList();
+    }
+
+    /** Vrednost kolačića iz {@code Set-Cookie} reda. */
+    static String vrednost(String setCookie) {
+        return setCookie.substring(setCookie.indexOf('=') + 1, setCookie.indexOf(';'));
+    }
+
+    ResultActions ja(String token) throws Exception {
+        return mvc.perform(get("/public/nalog/ja").with(saIp()).with(kolacic(Kolacici.STUDENT, token)));
+    }
+
+    LocalDateTime isticeUredjaja(Student s) {
+        return jdbc.queryForObject("select istice from studentski_uredjaji where student_id = ?", LocalDateTime.class, s.getId());
+    }
+
+    static void bezMaxAgeIExpires(String setCookie) {
+        assertFalse(setCookie.contains("Max-Age"), setCookie);
+        assertFalse(setCookie.contains("Expires"), setCookie);
     }
 
     static RequestPostProcessor kolacic(String ime, String vrednost) {
@@ -294,5 +332,154 @@ class PrijavaNaRacunaruIT {
         testUToku(PrijavaTestUtil.kaoNastavnik(PrijavaTestUtil.nastavnickiKolacic(nastavnici)))
                 .andExpect(status().isOk())
                 .andExpect(content().json("{\"naRacunaru\":true}", JsonCompareMode.STRICT));
+    }
+
+    // ---- POST /public/nalog/prijava: zapamti (spec 3 i 4.1) ----
+
+    @Test
+    void bezZapamtiIZapamtiTrueDugKod() throws Exception {
+        for (String dodatak : List.of("", ",\"zapamti\":true")) {
+            Student s = studenti.napravi("dug@example.test");
+            List<String> k = kolaciStudenta(prijava(s, dodatak));
+            assertEquals(1, k.size(), dodatak + ": " + k);
+            assertTrue(k.getFirst().contains("Max-Age=31536000"), dodatak + ": " + k.getFirst());
+            ja(vrednost(k.getFirst()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.nacin").value("KOD"))
+                    .andExpect(jsonPath("$.kratkaSesija").value(false))
+                    .andExpect(jsonPath("$.uredjaji", hasSize(1)))
+                    .andExpect(jsonPath("$.uredjaji[0].kratka").value(false));
+        }
+    }
+
+    @Test
+    void zapamtiFalseDajeKratkuSesiju() throws Exception {
+        Student s = studenti.napravi("kratka@example.test");
+        LocalDateTime prijava = sada();
+        List<String> k = kolaciStudenta(prijava(s, ",\"zapamti\":false"));
+        assertEquals(1, k.size(), k.toString());
+        String c = k.getFirst();
+        assertTrue(c.contains("HttpOnly"), c);
+        assertTrue(c.contains("SameSite=Lax"), c);
+        assertTrue(c.contains("Path=/"), c);
+        bezMaxAgeIExpires(c);
+        assertEquals(43200L, jdbc.queryForObject(
+                "select timestampdiff(SECOND, prvi_ulaz, istice) from studentski_uredjaji where student_id = ?",
+                Long.class, s.getId()));
+        ja(vrednost(c))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nacin").value("KOD"))
+                .andExpect(jsonPath("$.kratkaSesija").value(true))
+                .andExpect(jsonPath("$.uredjaji", hasSize(1)))
+                .andExpect(jsonPath("$.uredjaji[0].kratka").value(true))
+                .andExpect(jsonPath("$.uredjaji[0].istice",
+                        startsWith(prijava.plusHours(12).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")))));
+    }
+
+    @Test
+    void kratakSeNeProduzavaIIsticeZa12h() throws Exception {
+        Student s = studenti.napravi("kratka@example.test");
+        LocalDateTime prijava = sada();
+        String token = prijaviSe(s, ",\"zapamti\":false");
+        LocalDateTime istice = isticeUredjaja(s);
+        assertEquals(prijava.plusHours(12), istice);
+
+        sat.pomeri(Duration.ofMinutes(11));
+        MvcResult r = ja(token).andExpect(status().isOk()).andReturn();
+        assertEquals(istice, isticeUredjaja(s), "kratak uređaj se ne produžava");
+        List<String> k = kolaciStudenta(r);
+        assertFalse(k.isEmpty(), "posle 10 min filter obnavlja kolačić");
+        k.forEach(PrijavaNaRacunaruIT::bezMaxAgeIExpires);
+
+        sat.postavi(prijava.plusHours(12).plusSeconds(1));
+        ja(token).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void dugKodSeProduzava() throws Exception {
+        Student s = studenti.napravi("dug@example.test");
+        String token = prijaviSe(s, "");
+        sat.pomeri(Duration.ofMinutes(11));
+        MvcResult r = ja(token).andExpect(status().isOk()).andReturn();
+        assertEquals(sada().plusDays(365), isticeUredjaja(s));
+        List<String> k = kolaciStudenta(r);
+        assertEquals(1, k.size(), k.toString());
+        assertTrue(k.getFirst().contains("Max-Age=31536000"), k.getFirst());
+    }
+
+    @Test
+    void racunarImaPrednost() throws Exception {
+        for (String zapamti : List.of("false", "true")) {
+            Student s = studenti.napravi("racunar@example.test");
+            List<String> k = kolaciStudenta(prijava(s, ",\"racunar\":true,\"zapamti\":" + zapamti));
+            assertEquals(1, k.size(), zapamti + ": " + k);
+            assertTrue(k.getFirst().contains("Max-Age=14400"), zapamti + ": " + k.getFirst());
+            ja(vrednost(k.getFirst()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.nacin").value("RACUNAR"))
+                    .andExpect(jsonPath("$.kratkaSesija").value(false));
+        }
+    }
+
+    @Test
+    void kratakTelefonOdobravaRacunar() throws Exception {
+        Student s = studenti.napravi("telefon@example.test");
+        String telefon = prijaviSe(s, ",\"zapamti\":false");
+
+        // anonimni računar na /test
+        MvcResult zahtev = mvc.perform(post("/public/nalog/racunar/zahtev").with(saIp())
+                        .header(HttpHeaders.ORIGIN, PrijavaTestUtil.ORIGIN))
+                .andExpect(status().isOk()).andReturn();
+        String qr = JsonPath.read(zahtev.getResponse().getContentAsString(), "$.token");
+        Cookie tajna = zahtev.getResponse().getCookie(PrijavaRacunaraService.KOLACIC);
+        assertNotNull(tajna);
+
+        // telefon sa kratkom sesijom (KOD) odobrava
+        mvc.perform(get("/public/nalog/racunar/{token}", qr).with(saIp()).with(kolacic(Kolacici.STUDENT, telefon)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.indeks").value(s.getIndeks()));
+        mvc.perform(post("/public/nalog/racunar/{token}/odobri", qr).with(saIp())
+                        .header(HttpHeaders.ORIGIN, PrijavaTestUtil.ORIGIN).with(kolacic(Kolacici.STUDENT, telefon)))
+                .andExpect(status().isNoContent());
+
+        // računar preuzima sesiju RACUNAR
+        MvcResult stanje = mvc.perform(get("/public/nalog/racunar/zahtev").with(saIp()).cookie(tajna))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stanje").value("ODOBREN"))
+                .andReturn();
+        List<String> k = kolaciStudenta(stanje);
+        assertEquals(1, k.size(), k.toString());
+        assertTrue(k.getFirst().contains("Max-Age=14400"), k.getFirst());
+        ja(vrednost(k.getFirst()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nacin").value("RACUNAR"));
+    }
+
+    @Test
+    void kartonNastavnikaVidiKratkaIIstice() throws Exception {
+        Student s = studenti.napravi("karton@example.test");
+        prijaviSe(s, "");
+        prijaviSe(s, ",\"zapamti\":false");
+        mvc.perform(get("/studenti/{id}/nalog", s.getId())
+                        .with(PrijavaTestUtil.kaoNastavnik(PrijavaTestUtil.nastavnickiKolacic(nastavnici))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.uredjaji", hasSize(2)))
+                .andExpect(jsonPath("$.uredjaji[*].kratka", containsInAnyOrder(true, false)))
+                .andExpect(jsonPath("$.uredjaji[0].istice").isString())
+                .andExpect(jsonPath("$.uredjaji[1].istice").isString());
+    }
+
+    @Test
+    void zapamtiPogresanTip400() throws Exception {
+        Student s = studenti.napravi("tip@example.test");
+        int pre = mejl.poslate().size();
+        mvc.perform(javniPost("/public/nalog/kod", "{\"indeks\":\"" + s.getIndeks() + "\"}")).andExpect(status().isOk());
+        Matcher m = KOD.matcher(mejl.cekaj(pre + 1).get(pre).telo());
+        assertTrue(m.find());
+        mvc.perform(javniPost("/public/nalog/prijava",
+                        "{\"indeks\":\"" + s.getIndeks() + "\",\"kod\":\"" + m.group(1) + "\",\"zapamti\":\"da\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.reason").value("Neispravan format podataka."))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
     }
 }

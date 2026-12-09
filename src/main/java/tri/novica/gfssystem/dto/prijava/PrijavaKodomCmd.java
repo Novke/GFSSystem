@@ -19,22 +19,35 @@ public record PrijavaKodomCmd(
         @NotNull(message = "Kod je obavezan.")
         @Pattern(regexp = "^[0-9]{6}$", message = "Kod ima 6 cifara.")
         String kod,
-        /** Prijava sa strane /r (računar u učionici): sesija RACUNAR od 4 h umesto uređaja od 365 dana. */
-        Boolean racunar) {
+        /**
+         * Prijava sa strane /test (računar u učionici): sesija RACUNAR od 4 h umesto uređaja od 365 dana; ima prednost
+         * nad {@code zapamti}.
+         */
+        Boolean racunar,
+        /**
+         * Kvačica „Zapamti me na ovom uređaju” (spec prijave na računaru 4.1): {@code false} = kratak KOD uređaj (12 h od
+         * prijave, bez produžavanja, sesijski kolačić); {@code null} (stari SPA) ili {@code true} = KOD od 365 dana.
+         */
+        Boolean zapamti) {
 
-    /** Bez oznake računara (prijava telefona ili kućnog računara). */
+    /** Bez oznake računara i kvačice (prijava telefona ili kućnog računara). */
     public PrijavaKodomCmd(String indeks, Integer godina, String kod) {
-        this(indeks, godina, kod, null);
+        this(indeks, godina, kod, null, null);
     }
 
     /** Stari oblik (jedno polje, bez godine). */
     public PrijavaKodomCmd(String indeks, String kod) {
-        this(indeks, null, kod, null);
+        this(indeks, null, kod, null, null);
+    }
+
+    /** Sa oznakom računara, bez kvačice. */
+    public PrijavaKodomCmd(String indeks, Integer godina, String kod, Boolean racunar) {
+        this(indeks, godina, kod, racunar, null);
     }
 
     /** Bez indeksa i koda u {@code toString} (log, izuzeci). */
     @Override
     public String toString() {
-        return "PrijavaKodomCmd[indeks=***, godina=" + godina + ", kod=***, racunar=" + racunar + "]";
+        return "PrijavaKodomCmd[indeks=***, godina=" + godina + ", kod=***, racunar=" + racunar + ", zapamti=" + zapamti + "]";
     }
 }
