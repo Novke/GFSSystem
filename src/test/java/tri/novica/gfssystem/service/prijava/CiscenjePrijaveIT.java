@@ -287,6 +287,26 @@ class CiscenjePrijaveIT {
         assertFalse(postoji("obavestenja", bezStudenta));
     }
 
+    /** Spec učionica 5.7: računar koji 400 dana nije viđen se briše (kolačić mu je ionako istekao), mlađi ostaje. */
+    @Test
+    void racunariStarijiOd400Dana() {
+        long ucionica = ubaci("insert into ucionice (naziv, redovi, kolone) values (?, 5, 3)", "T9-" + slucajan().substring(0, 12));
+        try {
+            long star = ubaci("insert into racunari (oznaka_hes, ucionica_id, red, kolona, naucio, poslednji_put) values (?, ?, 1, 1, ?, ?)",
+                    TokenHash.od(slucajan()), ucionica, ts(sada.minusDays(500)), ts(sada.minusDays(401)));
+            long mladji = ubaci("insert into racunari (oznaka_hes, ucionica_id, red, kolona, naucio, poslednji_put) values (?, ?, 1, 2, ?, ?)",
+                    TokenHash.od(slucajan()), ucionica, ts(sada.minusDays(500)), ts(sada.minusDays(399)));
+
+            ciscenje.ocisti();
+
+            assertFalse(postoji("racunari", star));
+            assertTrue(postoji("racunari", mladji));
+            assertTrue(postoji("ucionice", ucionica), "učionica ostaje");
+        } finally {
+            jdbc.update("delete from ucionice where id = ?", ucionica);
+        }
+    }
+
     // ---------------------------------------------------------------- pravila koja čitaju stare redove
 
     /** Pravilo "najviše 1 mejl na sat po (vrsta, indeks)" čita {@code MEJL_NASTAVNIKU*} brojače: oni ostaju bar sat vremena. */

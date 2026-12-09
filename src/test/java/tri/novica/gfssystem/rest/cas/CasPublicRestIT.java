@@ -88,7 +88,7 @@ class CasPublicRestIT {
         assertTrue(kolacic.startsWith("gfs_uredjaj="), kolacic);
         assertTrue(kolacic.contains("HttpOnly"), kolacic);
         assertTrue(kolacic.contains("SameSite=Lax"), kolacic);
-        assertTrue(kolacic.contains("Max-Age=31536000"), kolacic);
+        assertTrue(kolacic.contains("Max-Age=34560000"), kolacic);
         assertTrue(kolacic.contains("Path=/"), kolacic);
     }
 

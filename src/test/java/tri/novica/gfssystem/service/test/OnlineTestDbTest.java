@@ -34,6 +34,7 @@ import tri.novica.gfssystem.service.banka.VarijantaService;
 import tri.novica.gfssystem.service.prijava.NastavnikSesijaServis;
 import tri.novica.gfssystem.service.prijava.PrijavaRacunaraService;
 import tri.novica.gfssystem.service.uzivo.TokenHash;
+import tri.novica.gfssystem.utility.TokenGenerator;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -1314,6 +1315,100 @@ class OnlineTestDbTest {
         Map<String, Object> k = json.readValue(telo, LinkedHashMap.class);
         return ((List<Map<String, Object>>) k.get("studenti")).stream()
                 .filter(x -> ((Number) x.get("studentId")).longValue() == studentId).findFirst().orElseThrow();
+    }
+
+    // ---------------------------------------------------------------- oznaka računara (spec učionica 6)
+
+    /**
+     * Zahtev sa strane /test (anonimni računar) postavlja oznaku {@code gfs_uredjaj} na 400 dana i obnavlja postojeću; pregledač
+     * sa nastavničkom sesijom dobija 409 pre servisa i nikakvu oznaku. Anonimni zahtev ne pravi red u {@code racunari}.
+     */
+    @Test
+    void oznakaRacunaraNaZahtevu() throws Exception {
+        int racunaraPre = jdbc.queryForObject("select count(*) from racunari", Integer.class);
+        String prvi = kolacicUredjaja(zahtevRacunara(null));
+        assertNotNull(prvi, "zahtev bez kolačića dobija oznaku");
+        assertTrue(prvi.contains("Max-Age=34560000"), prvi);
+        assertTrue(prvi.contains("HttpOnly"), prvi);
+        assertTrue(prvi.contains("SameSite=Lax"), prvi);
+        assertTrue(prvi.contains("Path=/"), prvi);
+        String vrednost = vrednostKolacica(prvi);
+        assertTrue(TokenGenerator.FORMAT.matcher(vrednost).matches(), prvi);
+
+        // obnova: isti pregledač zadržava oznaku, ponovo na 400 dana
+        String drugi = kolacicUredjaja(zahtevRacunara(new Cookie(Kolacici.UREDJAJ, vrednost)));
+        assertNotNull(drugi, "postojeća oznaka se ponovo postavlja");
+        assertEquals(vrednost, vrednostKolacica(drugi));
+        assertTrue(drugi.contains("Max-Age=34560000"), drugi);
+        assertEquals(racunaraPre, jdbc.queryForObject("select count(*) from racunari", Integer.class),
+                "računar nastaje samo nastavnikovim postavljanjem");
+
+        MvcResult nastavnik = mvc.perform(post("/public/nalog/racunar/zahtev")
+                .with(PrijavaTestUtil.kaoNastavnik(PrijavaTestUtil.nastavnickiKolacic(nastavnici)))
+                .with(r -> { r.setRemoteAddr("test-" + oznaka); return r; })).andReturn();
+        assertEquals(409, nastavnik.getResponse().getStatus());
+        assertNull(kolacicUredjaja(nastavnik.getResponse()), "nastavnikov pregledač ne dobija oznaku");
+    }
+
+    /** Review Focus 2: obrisan pregledač (bez kolačića) ili prepisana vrednost neispravnog oblika dobija novu oznaku. */
+    @Test
+    void zahtevBezKolacicaDajeNovuOznaku() throws Exception {
+        String prva = vrednostKolacica(kolacicUredjaja(zahtevRacunara(null)));
+        String druga = vrednostKolacica(kolacicUredjaja(zahtevRacunara(null)));
+        assertTrue(TokenGenerator.FORMAT.matcher(druga).matches(), druga);
+        assertNotEquals(prva, druga, "bez kolačića je oznaka nova");
+        for (String losa : List.of(prva.substring(1), prva + "x", prva.substring(0, 31) + "-")) {
+            String nova = vrednostKolacica(kolacicUredjaja(zahtevRacunara(new Cookie(Kolacici.UREDJAJ, losa))));
+            assertTrue(TokenGenerator.FORMAT.matcher(nova).matches(), nova);
+            assertNotEquals(losa, nova);
+            assertNotEquals(prva, nova, "neispravna vrednost se ne popravlja u staru oznaku");
+        }
+    }
+
+    /** Zahtev sa oznakom poznatog računara osveži njegov {@code poslednji_put}; ostali računari ostaju kakvi su. */
+    @Test
+    void zahtevOsvezavaPoslednjiPut() throws Exception {
+        LocalDateTime pocetak = LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS);
+        String vrednost = new TokenGenerator().novi();
+        long ucionica = insert("ucionice", Map.of("naziv", "OT " + oznaka, "redovi", 5, "kolone", 3));
+        try {
+            LocalDateTime juce = LocalDateTime.now().minusDays(1);
+            long ovaj = insert("racunari", Map.of("oznaka_hes", TokenHash.od(vrednost), "ucionica_id", ucionica, "red", 2,
+                    "kolona", 3, "naucio", juce.minusDays(1), "poslednji_put", juce));
+            long drugi = insert("racunari", Map.of("oznaka_hes", TokenHash.od(new TokenGenerator().novi()), "ucionica_id", ucionica,
+                    "red", 1, "kolona", 1, "naucio", juce.minusDays(1), "poslednji_put", juce));
+
+            assertEquals(vrednost, vrednostKolacica(kolacicUredjaja(zahtevRacunara(new Cookie(Kolacici.UREDJAJ, vrednost)))));
+
+            LocalDateTime osvezen = jdbc.queryForObject("select poslednji_put from racunari where id = ?", LocalDateTime.class, ovaj);
+            assertFalse(osvezen.isBefore(pocetak), osvezen + " < " + pocetak);
+            assertTrue(jdbc.queryForObject("select poslednji_put from racunari where id = ?", LocalDateTime.class, drugi)
+                    .isBefore(pocetak), "drugi računar nije viđen");
+            assertTrue(jdbc.queryForObject("select naucio from racunari where id = ?", LocalDateTime.class, ovaj)
+                    .isBefore(pocetak), "viđen računar ne uči ponovo");
+        } finally {
+            jdbc.update("delete from ucionice where id = ?", ucionica);
+        }
+    }
+
+    /** {@code POST /public/nalog/racunar/zahtev} kroz lanac kao anonimni računar (IP testa: tearDown čisti zahtev i brojač). */
+    MockHttpServletResponse zahtevRacunara(Cookie uredjaj) throws Exception {
+        MockHttpServletRequestBuilder b = post("/public/nalog/racunar/zahtev").header("Sec-Fetch-Site", "same-origin")
+                .with(r -> { r.setRemoteAddr("test-" + oznaka); return r; });
+        if (uredjaj != null) b.cookie(uredjaj);
+        MvcResult r = mvc.perform(b).andReturn();
+        assertEquals(200, r.getResponse().getStatus(), r.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        return r.getResponse();
+    }
+
+    /** Zaglavlje {@code Set-Cookie} oznake {@code gfs_uredjaj} ili {@code null}. */
+    static String kolacicUredjaja(MockHttpServletResponse res) {
+        return res.getHeaders(org.springframework.http.HttpHeaders.SET_COOKIE).stream()
+                .filter(h -> h.startsWith(Kolacici.UREDJAJ + "=")).findFirst().orElse(null);
+    }
+
+    static String vrednostKolacica(String zaglavlje) {
+        return zaglavlje.substring(zaglavlje.indexOf('=') + 1, zaglavlje.indexOf(';'));
     }
 
     // ---------------------------------------------------------------- pomoćno

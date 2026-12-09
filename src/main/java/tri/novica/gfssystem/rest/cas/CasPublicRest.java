@@ -13,22 +13,23 @@ import tri.novica.gfssystem.dto.cas.SkeniranjeOdgovor;
 import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.security.Kolacici;
 import tri.novica.gfssystem.security.NastavnikAutentikacija;
+import tri.novica.gfssystem.security.OznakaUredjaja;
 import tri.novica.gfssystem.security.StudentAutentikacija;
 import tri.novica.gfssystem.service.anketa.AnketaService;
 import tri.novica.gfssystem.service.cas.CekiranjeService;
 import tri.novica.gfssystem.service.uzivo.TokenHash;
 import tri.novica.gfssystem.utility.TokenGenerator;
 
-import java.time.Duration;
 import java.util.Optional;
 
 /**
  * Čekiranje na času sa telefona studenta (spec studentskog dela 4.2, 4.10), javno na internetu
  * ({@code /api/public/nalog/cas*}): {@code skeniraj} je ANONIMNO (prijavljen student se čekira odmah, neprijavljen dobija
  * ključ), {@code potvrdi} i stanje traže studentski kolačić (STUDENT u {@code PristupMatrica}). Student se uzima samo iz
- * sesije. {@code skeniraj} i {@code potvrdi} postavljaju kolačić {@code gfs_uredjaj} (oznaka telefona, 365 dana) kad ga
- * nema; servis dobija samo njegov SHA-256. Svako stanje časa nosi i ankete studenta ({@code CasStanje.ankete}, brza
- * anketa), pročitane posle čekiranja (u sopstvenoj kratkoj transakciji, bez brave predavanja).
+ * sesije. {@code skeniraj} i {@code potvrdi} postavljaju kolačić {@code gfs_uredjaj} (oznaka uređaja,
+ * {@link OznakaUredjaja#TRAJE}) samo kad ga nema (postojeći se ne šalje ponovo); servis dobija samo njegov SHA-256. Svako
+ * stanje časa nosi i ankete studenta ({@code CasStanje.ankete}, brza anketa), pročitane posle čekiranja (u sopstvenoj kratkoj
+ * transakciji, bez brave predavanja).
  */
 @RestController
 @RequestMapping("/public/nalog/cas")
@@ -36,7 +37,6 @@ import java.util.Optional;
 public class CasPublicRest {
 
     static final String ODJAVI_SE_KAO_NASTAVNIK = "Odjavi se kao nastavnik.";
-    static final Duration UREDJAJ_TRAJE = Duration.ofDays(365);
 
     private final CekiranjeService cekiranje;
     private final AnketaService ankete;
@@ -85,7 +85,7 @@ public class CasPublicRest {
                 .filter(v -> TokenGenerator.FORMAT.matcher(v).matches());
         String vrednost = postojeci.orElseGet(tokenGenerator::novi);
         if (postojeci.isEmpty()) {
-            Kolacici.postavi(req, res, Kolacici.UREDJAJ, vrednost, UREDJAJ_TRAJE, "Lax");
+            Kolacici.postavi(req, res, Kolacici.UREDJAJ, vrednost, OznakaUredjaja.TRAJE, "Lax");
         }
         return TokenHash.od(vrednost);
     }

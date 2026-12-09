@@ -30,6 +30,7 @@ import java.time.Period;
  *   <li>push (spec aplikacije 6.7): {@code push_pretplate} čiji uređaj ili sesija ne važi (istekao ili opozvan) duže od 30
  *       dana (brišu se pre uređaja i sesija; FK CASCADE bi ih i onako odneo), {@code studentska_obavestenja} starija od 90
  *       dana (zvono pokazuje 30 poslednjih) i {@code posle_casa_poslato} stariji od 60 dana.</li>
+ *   <li>{@code racunari} (računari u učionicama, spec učionica 5.7): neviđeni ({@code poslednji_put}) duže od 400 dana.</li>
  * </ul>
  * Brisanje ide u grupama (podrazumevano 5000 redova, svaka grupa je svoj commit), da navala redova ne drži dugo
  * zaključane tabele. Greška jednog koraka se samo loguje (klasa izuzetka), ostali koraci rade. Log: samo brojevi.
@@ -45,6 +46,8 @@ public class CiscenjePrijave {
     static final Duration ZABRANE_GOSTIJU = Duration.ofDays(2);
     static final Duration KODOVI = Duration.ofDays(1);
     static final Duration PRIJAVE_RACUNARA = Duration.ofDays(1);
+    /** Računar u učionici koji toliko nije viđen (spec učionica 5.7): kolačić {@code gfs_uredjaj} mu je ionako istekao. */
+    static final Duration RACUNARI = Duration.ofDays(400);
     /** Koliko posle isteka (ili korišćenja) se čuvaju LTI stanja i povezivanja. */
     static final Duration LTI_NAKON_ISTEKA = Duration.ofHours(1);
     static final Duration SESIJE_I_UREDJAJI = Duration.ofDays(30);
@@ -110,7 +113,9 @@ public class CiscenjePrijave {
         int zabrane = brisi("zabrane_gostiju", "delete from zabrane_gostiju where kreirano < ?", sada.minus(ZABRANE_GOSTIJU));
         // zahtevi za prijavu računara (online testovi, važe 2 minuta)
         int racunari = brisi("prijave_racunara", "delete from prijave_racunara where kreirano < ?", sada.minus(PRIJAVE_RACUNARA));
-        log.info("Čišćenje prijave: {}, zabrane_gostiju={}, prijave_racunara={}", o, zabrane, racunari);
+        // računari u učionicama neviđeni 400 dana (spec učionica 5.7; indeks idx_racunari_poslednji_put)
+        int racunariUcionica = brisi("racunari", "delete from racunari where poslednji_put < ?", sada.minus(RACUNARI));
+        log.info("Čišćenje prijave: {}, zabrane_gostiju={}, prijave_racunara={}, racunari={}", o, zabrane, racunari, racunariUcionica);
         return o;
     }
 

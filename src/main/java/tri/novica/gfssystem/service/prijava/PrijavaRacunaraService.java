@@ -19,6 +19,8 @@ import tri.novica.gfssystem.repository.StudentRepository;
 import tri.novica.gfssystem.repository.prijava.PrijavaRacunaraRepository;
 import tri.novica.gfssystem.repository.prijava.StudentskiUredjajRepository;
 import tri.novica.gfssystem.security.Kolacici;
+import tri.novica.gfssystem.security.OznakaUredjaja;
+import tri.novica.gfssystem.service.ucionica.Racunari;
 import tri.novica.gfssystem.service.uzivo.TokenHash;
 import tri.novica.gfssystem.utility.TokenGenerator;
 
@@ -42,8 +44,8 @@ public class PrijavaRacunaraService {
     public static final String KOLACIC = "gfs_racunar";
     public static final String ISTEKLA = "Prijava je istekla. Osveži stranu na računaru.";
     public static final String SA_TELEFONA = "Računar se odobrava sa telefona.";
-    public static final String NEMA_RACUNARA = "Nema računara sa tim brojem. Osveži stranu /r na računaru.";
-    public static final String DVA_RACUNARA = "Dva računara imaju isti broj. Osveži stranu /r na jednom.";
+    public static final String NEMA_RACUNARA = "Nema računara sa tim brojem. Osveži stranu /test na računaru.";
+    public static final String DVA_RACUNARA = "Dva računara imaju isti broj. Osveži stranu /test na jednom.";
     static final Duration VAZI = Duration.ofMinutes(2);
     /** Posle odobrenja računar ima još ovoliko da preuzme sesiju, i kad je odobreno u poslednjoj sekundi. */
     static final Duration PREUZIMANJE = Duration.ofMinutes(1);
@@ -57,9 +59,15 @@ public class PrijavaRacunaraService {
     private final StudentskaPrijava prijava;
     private final PokusajiServis pokusaji;
     private final TokenGenerator tokenGenerator;
+    private final OznakaUredjaja oznaka;
+    private final Racunari racunari;
     private final Clock clock;
 
-    /** Nov zahtev; 429 posle {@value #MAX_NA_SAT} zahteva na sat sa iste adrese. */
+    /**
+     * Nov zahtev sa strane /test; 429 posle {@value #MAX_NA_SAT} zahteva na sat sa iste adrese. Obnavlja i oznaku računara
+     * {@code gfs_uredjaj} (400 dana, spec učionica 6) i, kao poslednja naredba, {@code poslednji_put} računara sa tom oznakom
+     * ako ima naučeno mesto; nov red u {@code racunari} ne pravi.
+     */
     @Transactional
     public ZahtevRacunara zahtev(String ip, HttpServletRequest req, HttpServletResponse res) {
         String kljuc = "ip:" + ip;
@@ -79,6 +87,7 @@ public class PrijavaRacunaraService {
         p.setIstice(sada.plus(VAZI));
         repository.save(p);
         Kolacici.postavi(req, res, KOLACIC, tajna, KOLACIC_TRAJE, "Lax");
+        racunari.vidjen(oznaka.obnovi(req, res));
         return new ZahtevRacunara(token, p.getBroj(), ms(p.getIstice()), clock.millis());
     }
 
@@ -133,7 +142,7 @@ public class PrijavaRacunaraService {
     }
 
     /**
-     * Nastavnik prijavljuje računar umesto studenta (spec online testova 24.3): zahtev sa brojem sa strane /r se odobrava
+     * Nastavnik prijavljuje računar umesto studenta (spec online testova 24.3): zahtev sa brojem sa strane /test se odobrava
      * kao da ga je odobrio telefon tog studenta; računar pri sledećem čitanju dobija sesiju RACUNAR. 404 kad takvog
      * zahteva nema, 409 kad dva računara imaju isti broj.
      */
