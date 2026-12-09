@@ -1031,14 +1031,17 @@ public class OnlineTestService {
     }
 
     /**
-     * Student je SADA van testa: poslednji meki znak (po vremenu, pa po id-u; lista je već tako poređana) je NAPUSTIO, a primerak je U_TOKU.
-     * Vraća epoch ms tog znaka, inače null.
+     * Student je SADA van testa: poslednji znak prisustva (po vremenu, pa po id-u; lista je već tako poređana) je NAPUSTIO, a primerak je U_TOKU.
+     * Znaci prisustva su NAPUSTIO, VRATIO, USAO i PREUZEO: student koji je izašao pa prešao na drugi računar ili uređaj („Nastavi na ovom
+     * računaru“) ne šalje VRATIO, a radi, pa PREUZEO briše crveno. Vraća epoch ms tog NAPUSTIO, inače null.
      */
+    private static final Set<String> ZNACI_PRISUSTVA = Set.of("NAPUSTIO", "VRATIO", "USAO", "PREUZEO");
+
     static Long napoljuOdMs(StanjePrimerka stanje, List<TestDogadjaj> dogadjaji, Clock clock) {
         if (stanje != StanjePrimerka.U_TOKU) return null;
         TestDogadjaj poslednji = null;
         for (TestDogadjaj x : dogadjaji) {
-            if ("NAPUSTIO".equals(x.getVrsta()) || "VRATIO".equals(x.getVrsta())) poslednji = x;
+            if (ZNACI_PRISUSTVA.contains(x.getVrsta())) poslednji = x;
         }
         return poslednji != null && "NAPUSTIO".equals(poslednji.getVrsta()) ? StanjeTesta.ms(poslednji.getVreme(), clock) : null;
     }

@@ -51,4 +51,9 @@ class NapoljuOdTest {
     void bezZnakova_dajeNull() {
         assertNull(OnlineTestService.napoljuOdMs(StanjePrimerka.U_TOKU, List.of(), SAT));
     }
+
+    @Test
+    void napustioPaPreuzeoNaDrugomRacunaru_dajeNull() {
+        assertNull(OnlineTestService.napoljuOdMs(StanjePrimerka.U_TOKU, List.of(d("USAO", 0), d("NAPUSTIO", 5), d("PREUZEO", 30)), SAT));
+    }
 }
