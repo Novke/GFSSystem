@@ -78,7 +78,7 @@ class OnlineTestDbTest {
     @Autowired tri.novica.gfssystem.repository.test.TestSmenaRepository smenaRepository;
     @Autowired MockMvc mvc;
 
-    long predmet, grupa, tip, koren, list;
+    long predmet, grupa, tip, tipTeorija, koren, list;
     final List<Long> studenti = new ArrayList<>();
     final List<Long> varijanteIds = new ArrayList<>();
     final Map<Long, Double> tacno = new HashMap<>();
@@ -97,6 +97,7 @@ class OnlineTestDbTest {
         predmet = insert("predmeti", Map.of("naziv", "Online test DB " + oznaka));
         grupa = insert("grupe", Map.of("naziv", "OT " + oznaka, "godina_upisa", 2026));
         tip = insert("tipovi_testa", Map.of("naziv", "Kolokvijum " + oznaka, "predmet_id", predmet, "aktivan", true));
+        tipTeorija = insert("tipovi_testa", Map.of("naziv", "Teorija " + oznaka, "predmet_id", predmet, "aktivan", true));
         for (String ime : List.of("Ana", "Bora", "Ceca")) {
             studenti.add(insert("studenti", Map.of("ime", ime, "prezime", "Online" + oznaka, "godina", 2026,
                     "indeks", "GD" + (100 + studenti.size()) + oznaka.substring(0, 3), "grupa_id", grupa)));
@@ -131,7 +132,7 @@ class OnlineTestDbTest {
         jdbc.update("delete from grupe_zadataka where predmet_id = ?", predmet);
         for (String m : mediji) jdbc.update("delete from mediji where id = ?", m);
         jdbc.update("delete from studenti where id in (" + ids(studenti) + ")");
-        jdbc.update("delete from tipovi_testa where id = ?", tip);
+        jdbc.update("delete from tipovi_testa where id in (?, ?)", tip, tipTeorija);
         jdbc.update("delete from grupe where id = ?", grupa);
         jdbc.update("delete from predmeti where id = ?", predmet);
     }
@@ -561,7 +562,7 @@ class OnlineTestDbTest {
     void dvaTestaZaredom() {
         LocalDate danas = LocalDate.now();
         OnlineTest prvi = napraviPodrazumevano(danas);
-        OnlineTest drugi = napraviPodrazumevano(danas);
+        OnlineTest drugi = napraviPodrazumevano(danas, tipTeorija);
         long ana = studenti.get(0);
         long bora = studenti.get(1);
         online.otvoriUlaz(prvi.testId(), new OtvoriUlazCmd(false));
@@ -616,8 +617,8 @@ class OnlineTestDbTest {
     void drugiTestPosleOdjaveIPrijaveNaDrugomRacunaru() {
         LocalDate danas = LocalDate.now();
         OnlineTest zadaci = napraviPodrazumevano(danas);
-        OnlineTest zaboravljena = napraviPodrazumevano(danas);
-        OnlineTest teorija = napraviPodrazumevano(danas);
+        OnlineTest zaboravljena = napraviPodrazumevano(danas, tipTeorija);
+        OnlineTest teorija = napraviPodrazumevano(danas, tipTeorija);
         long ana = studenti.get(0);
         long rA3 = uredjaj(ana, "RACUNAR");
         online.otvoriUlaz(zadaci.testId(), new OtvoriUlazCmd(false));
@@ -650,10 +651,35 @@ class OnlineTestDbTest {
         assertEquals(1, red(online.konzola(teorija.testId()), ana).promenaUredjaja());
         polaganje.sacuvaj(ana, rA3, teorija.testId(), ovde.zadaci().get(0).zadatakId(), new CuvanjeCmd(0, Map.of("a", "1")));
 
-        // posle teorije ostaje samo zaboravljena (ulaz zatvoren): „Sledi“ bez ulaza, računar se ne odjavljuje sam
+        // posle teorije ostaje samo zaboravljena teorija (ulaz zatvoren, isti tip kao predata): ne nudi se, nema na šta da čeka
         PolaganjeStudenta kraj = polaganje.predaj(ana, rA3, teorija.testId());
-        assertEquals(zaboravljena.testId(), kraj.sledeci().testId());
-        assertFalse(kraj.sledeci().ulazOtvoren());
+        assertNull(kraj.sledeci());
+        // kad nastavnik ipak otvori ulaz, nudi se
+        online.otvoriUlaz(zaboravljena.testId(), new OtvoriUlazCmd(false));
+        assertEquals(zaboravljena.testId(), polaganje.stanje(ana, rA3, teorija.testId()).sledeci().testId());
+    }
+
+    /**
+     * Stejdžing 9.12.2026: Ana predala zadatke i teoriju svog termina, a na spisku je i zadataka drugog termina (u pripremi).
+     * Ekran nije smeo da kaže „Sledi: zadaci. Sačekaj da nastavnik otvori ulaz.“: isti tip je već predat danas.
+     */
+    @Test
+    void drugiTerminIstogTipaSeNeNudiPosleOba() {
+        LocalDate danas = LocalDate.now();
+        OnlineTest zadaci = napraviPodrazumevano(danas);
+        OnlineTest teorija = napraviPodrazumevano(danas, tipTeorija);
+        OnlineTest zadaciDrugiTermin = napraviPodrazumevano(danas);
+        long ana = studenti.get(0);
+        for (OnlineTest t : List.of(zadaci, teorija)) online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        polaganje.ulaz(ana, rA, zadaci.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.pokreni(zadaci.testId());
+        PolaganjeStudenta posleZadataka = polaganje.predaj(ana, rA, zadaci.testId());
+        assertEquals(teorija.testId(), posleZadataka.sledeci().testId());
+        polaganje.ulaz(ana, rA, teorija.testId(), new UlazCmd(null, false), "1.1.1.1");
+        online.pokreni(teorija.testId());
+        assertNull(polaganje.predaj(ana, rA, teorija.testId()).sledeci(), "zadaci drugog termina se ne nude");
+        assertNull(polaganje.stanje(ana, rA, zadaci.testId()).sledeci());
+        assertNotNull(zadaciDrugiTermin);
     }
 
     @Test
@@ -1217,7 +1243,11 @@ class OnlineTestDbTest {
 
     /** Test sa podrazumevanim podešavanjima (samo računar, potvrda identiteta, poeni odmah, vidi netačno). */
     OnlineTest napraviPodrazumevano(LocalDate datum) {
-        OnlineTest t = online.kreiraj(new NoviOnlineTestCmd(sablon, grupa, tip, datum, 30, null, null, studenti.subList(0, 3),
+        return napraviPodrazumevano(datum, tip);
+    }
+
+    OnlineTest napraviPodrazumevano(LocalDate datum, long tipTesta) {
+        OnlineTest t = online.kreiraj(new NoviOnlineTestCmd(sablon, grupa, tipTesta, datum, 30, null, null, studenti.subList(0, 3),
                 null, null, null, null));
         testovi.add(t.testId());
         return t;

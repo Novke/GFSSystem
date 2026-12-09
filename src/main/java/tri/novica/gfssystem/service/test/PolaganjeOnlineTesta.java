@@ -372,7 +372,10 @@ public class PolaganjeOnlineTesta {
      * tačka 2). Kad ih ima više: prvo započet (student je već ušao, i sa drugog uređaja), pa onaj sa otvorenim ulazom, pa
      * ostali; među jednakima najmanji id. Ulaz je ispred id-ja (9.12.2026): test istog dana koji nastavnik nikad ne otvori
      * (npr. napravljen pa zaboravljen) inače zauvek drži „Sledi: … Sačekaj da nastavnik otvori ulaz“, a otvoreni test se ne
-     * nudi (stejdžing 9.12.: zadaci 15, zaboravljena teorija 16, prava teorija 17).
+     * nudi (stejdžing 9.12.: zadaci 15, zaboravljena teorija 16, prava teorija 17). Test bez otvorenog ulaza istog tipa kao
+     * test koji je student danas već predao se ne nudi (9.12.2026): to je drugi termin istog kolokvijuma (student je na spisku
+     * oba), pa posle zadataka i teorije ne čeka „Sledi: zadaci“ drugog termina; ulaz koji se otvori kasnije i dalje se nudi.
+     * Trenutni test se računa kao predat i pre nego što se stanje primerka upiše (poziva se samo za PREDAT).
      */
     SledeciTest sledeci(Test t, TestPrimerak p) {
         if (t.getDatum() == null) return null;
@@ -382,6 +385,9 @@ public class PolaganjeOnlineTesta {
                   JOIN tipovi_testa tt ON tt.id = t.tip_testa_id
                   JOIN test_smene sm ON sm.id = q.smena_id AND sm.zatvorena IS NULL
                 WHERE q.student_id = :student AND q.stanje IN ('DODELJEN', 'U_TOKU')
+                  AND (q.stanje = 'U_TOKU' OR sm.ulaz_otvoren IS NOT NULL OR NOT EXISTS (
+                        SELECT 1 FROM test_primerci r JOIN testovi u ON u.id = r.test_id AND u.nacin = 'ONLINE' AND u.datum = :datum
+                        WHERE r.student_id = :student AND (r.stanje = 'PREDAT' OR r.test_id = :test) AND u.tip_testa_id = t.tip_testa_id))
                 ORDER BY CASE WHEN q.stanje = 'U_TOKU' THEN 0 WHEN sm.ulaz_otvoren IS NOT NULL THEN 1 ELSE 2 END, t.id
                 LIMIT 1""", new MapSqlParameterSource("datum", t.getDatum()).addValue("test", t.getId())
                         .addValue("student", p.getStudent().getId()),
