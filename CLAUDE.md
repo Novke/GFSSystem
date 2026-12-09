@@ -1422,7 +1422,7 @@ publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for
   `racunar: true` makes one too; `GET /public/nalog/ja` carries `nacin`. `PristupMatrica.Pravilo` got an optional `osim` pattern so
   `/public/nalog/racunar/{token}` (STUDENT) excludes `/public/nalog/racunar/zahtev` (ANONIMNO). `CiscenjePrijave` deletes requests older than 1 day.
 - **Computer = test only (9.12.2026, branch `fix/racunar-samo-test`):** a RACUNAR session may use only `PristupMatrica.racunar()` inside the account
-  area (`/public/nalog/**`, `/public/lti/**`): `ja`, `odjava`, the login steps of `/r` (`stanje`, `kod`, `prijava`, `pomoc`), the computer flow
+  area (`/public/nalog/**`, `/public/lti/**`): `ja`, `odjava`, the login steps of `/test` (`stanje`, `kod`, `prijava`, `pomoc`), the computer flow
   `racunar/*`, `testovi[/{id}[/ulaz|zadaci/{z}|predaj|dogadjaj|rezultat]]` and `predmeti/{id}/testovi` (the "other tests today" card: allowed results
   only, no tasks or materials). Outside that area it keeps the ANONIMNO paths (`/public/mediji`, `/public/uzivo`, `/public/fajlovi`, `/public/upis`,
   `/public/ws`, `/auth/*`). Everything else, ADMIN too, is 403 `Na računaru je dostupan samo test.` from `RacunarSamoTestFilter` (right after
@@ -1630,3 +1630,66 @@ Angular frontend expected at `http://localhost:4200` (CORS configured).
 - Repositories extend Spring Data JPA interfaces
 - Services contain business logic, REST controllers are thin
 - Serbian language used in domain naming (Predmet, Grupa, Domaci, etc.)
+
+## Prijava na računaru (T21)
+
+Branch `feature/prijava-na-racunaru` in all three repos (package B; package A, "Učionice i mesta", is a separate branch). Spec: deploy repo
+`docs/superpowers/specs/2026-12-09-prijava-na-racunaru-design.md` (model: section 3, API: section 4, tests: 7.1), plan and contract
+`docs/superpowers/plans/2026-12-09-prijava-na-racunaru.md` (binding for names, JSON and messages). **No Flyway migration**: everything is derived
+from existing columns or computed. The front's address for a lab computer is `/test` (`/r` stays an alias in the SPA); the server has no route
+of its own for either.
+- **Short device (`StudentskaPrijava.kratka(u)`):** a `KOD` device whose `istice` is not later than `prviUlaz + 1 day`
+  (`u.getNacin() == KOD && !u.getIstice().isAfter(u.getPrviUlaz().plus(GRANICA_KRATKE))`, `GRANICA_KRATKE = Duration.ofDays(1)`). The one-day
+  limit is a **constant, not a setting**, so changing the duration never reclassifies old rows; an ordinary `KOD` device always has `istice` at
+  least 365 days after `prviUlaz` (`potvrdi` only moves it forward), `LTI` and `RACUNAR` are never short.
+  - `prijaviKratko(studentId, req, res)` creates it: `istice = now + gfs.nalog.kratka-trajanje` (default `PT12H` in `application.properties`;
+    the constructor checks it like `gfs.nalog.racunar-trajanje`: zero, negative or more than 1 day is `IllegalStateException` `gfs.nalog.kratka-trajanje
+    mora biti između 0 i 1 dana` and the app does not start). Log line `Prijava studenta, student=..., uredjaj=..., nacin=KOD, kratka`.
+    `prijavi(studentId, nacin, req, res)` keeps its signature and behaviour; both use the private helper `novUredjaj`.
+  - **Session cookie:** `gfs_student` of a short device is written with `StudentskaPrijava.DO_ZATVARANJA = Duration.ofSeconds(-1)`;
+    `ResponseCookie.maxAge` with a negative duration writes neither `Max-Age` nor `Expires` (spring-web 7.0.x), the rest as always (`HttpOnly;
+    Path=/; SameSite=Lax`, `Secure` on HTTPS).
+  - **Never extended:** `potvrdi` moves only `poslednjiUlaz` (at most once per 10 min) of a short device, never `istice`, like `RACUNAR`. The
+    cookie renewal in `GfsAutentikacijaFilter` uses `studenti.trajanjeKolacica(u)` (short device -> `DO_ZATVARANJA`, otherwise
+    `trajanje(nacin)`), so a renewal never turns the session cookie into a persistent one. Chrome and Edge with "Continue where you left off"
+    restore session cookies after a restart, so the **real limit is the DB row** (12 h from login); the session cookie is only the first line.
+- **`zapamti` in the code login (`POST /public/nalog/prijava`):** `PrijavaKodomCmd(indeks, godina, kod, racunar, zapamti)`, `zapamti` is the last
+  field (`Boolean`, optional; the helper constructors give `null`, new `(indeks, godina, kod, racunar)`; the masked `toString` also prints it).
+  `NalogPublicRest.prijava()`, after the code check and signing out this browser's old device, decides **only by the body, never by the
+  User-Agent**: `racunar: true` -> `RACUNAR` (4 h, `Max-Age=14400`; wins over `zapamti`), else `zapamti: false` -> short `KOD` (session cookie),
+  else (`null` from an old SPA, or `true`) -> `KOD` of 365 days (`Max-Age=31536000`). The same rule holds everywhere a code is typed (mail code,
+  dictated code, Moodle pairing before "Poveži"); the LTI launch is unchanged. A wrong type (`"zapamti": "da"`) is the existing 400 `Neispravan
+  format podataka.`. A short device is `KOD`, so a phone signed in without the checkbox still approves a computer (`racunar/{token}/odobri`).
+- **`GET /public/nalog/test-u-toku`** (new, `NalogPublicRest.testUToku()`): always 200, body exactly `{"naRacunaru": true|false}`
+  (`dto/test/online/TestUTokuInfo`, no other field), `Cache-Control: no-store`, no `Set-Cookie` for an anonymous caller; 200 also with a
+  STUDENT, RACUNAR or teacher session. `true` when a shift exists of an `ONLINE` test with `samoRacunar = true`, `ulazOtvoren` not null and
+  within the last 12 h, `zatvorena` null: one JPQL `TestSmenaRepository.postojiOtvorenUlazSamoRacunar(od)` (`count(s) > 0` over `TestSmena join
+  Test`). `service/test/TestUTokuServis.stanje()` caches the answer in memory for `KES` = 10 s (one volatile record of value and instant,
+  double-checked refresh under a lock, so a burst after expiry sends one query; valid for `[od, od + KES)` by the `Clock`, a clock moved back
+  asks again), the bound is `LocalDateTime.now(clock).minus(PROZOR)` with `PROZOR` = 12 h; no Spring cache, no `@Transactional` (OSIV is off
+  for `/public/nalog/**`). At most one query per 10 s whatever the number of computers. In `PristupMatrica` it is ANONIMNO **and** on the
+  RACUNAR list (`racunar()`; it lies in `PODRUCJE_NALOGA`, so without it `RacunarSamoTestFilter` would answer 403 to a lab computer on
+  `/prijava`); snapshot row `GET /public/nalog/test-u-toku ANONIMNO`. It is not under `/public/nalog/racunar/...` (that would need a second
+  `osim` exception next to `zahtev`).
+- **New DTO fields (all additive):** `UredjajInfo(id, opis, nacin, prviUlaz, poslednjiUlaz, trenutni, kratka, istice)`: `kratka` (boolean) and
+  `istice` (`LocalDateTime`, ISO local time without a zone: seconds always, milliseconds when the `datetime(3)` value has them, e.g.
+  `2031-03-10T21:00:11` or `2026-12-09T22:40:00.123`; the front shows `HH:mm` as `istice.slice(11, 16)`, no time-zone conversion). The same record goes to the student (`StudentJaInfo.uredjaji`, tab Ja) and to the teacher's
+  card (`GET /studenti/{id}/nalog`, `StudentNalogServis` -> `StudentskaPrijava.uredjaji`). `StudentJaInfo` ends with `kratkaSesija` (boolean: this
+  device is short); `ja` reads the current device once and takes `nacin` and `kratkaSesija` from it. A front on an old backend sees `undefined`.
+- **Rollback to an image from before this release:** the older image would extend a short device to 365 days on first use and give it a
+  persistent cookie. Before the rollback (with a fresh `gfs-backup`) revoke the short devices:
+  `update studentski_uredjaji set opozvan = now(3) where nacin = 'KOD' and opozvan is null and istice <= prvi_ulaz + interval 1 day;`
+  (those students sign in with a code again). Nothing else needs DB work.
+- **Package A boundary:** B does not touch `PrijavaRacunaraService`, `NalogTestoviRest`, `CasPublicRest`, `CiscenjePrijave`, `OnlineTestService`,
+  `OnlineTestRest`, `StudentKonzole`, `OceneAlati`, `StudentskiUredjaj.java`, `RacunarPublicRest` or `Kolacici`; shared files only get new rows
+  (`pristup-matrica.txt`) and new sections (this file).
+- **Tests:** `service/prijava/StudentskaPrijavaKratkaTest` (no Spring, no DB: the one-day boundary of `kratka`, `trajanjeKolacica`, the constructor
+  check of `gfs.nalog.kratka-trajanje`, `DO_ZATVARANJA` writes no `Max-Age`/`Expires`, `potvrdi` does not extend a short device and does extend a
+  long one, the filter renewal keeps a short cookie session-only), `service/test/TestUTokuServisTest` (Mockito: 12 h bound, 10 s cache, clock
+  moved back), `dto/prijava/PrijavaKodomCmdTest` (helper constructors, masked `toString`), `rest/prijava/PrijavaNaRacunaruIT` (MockMvc with the
+  real filters over MySQL; own movable clock `Sat` with `pomeri`/`postavi` and `@Primary` `SatConfig`, because `PomerljivSat` is package-private in
+  `service/prijava`; `@BeforeEach` moves it 11 s so the `test-u-toku` cache expires between tests; `test-u-toku` anonymous/with RACUNAR/with the
+  teacher, every condition of the query and the cache; long and short `KOD`, `racunar` precedence, the short device after 11 min and after
+  12 h + 1 s, a short phone approving a computer, the teacher card, `zapamti` of a wrong type), plus `PristupMatricaTest` (snapshot row,
+  `RACUNAR_SME_U_NALOGU`) and `PristupMatricaKlasaTest.racunarSmeSamoTest`. Database `gftest_racunar` on the throwaway MySQL:
+  `SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3307/gftest_racunar ./mvnw -B -Dtest='StudentskaPrijavaKratkaTest,TestUTokuServisTest,PrijavaNaRacunaruIT' test`.
