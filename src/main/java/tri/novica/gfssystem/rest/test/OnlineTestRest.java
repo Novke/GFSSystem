@@ -1,10 +1,15 @@
 package tri.novica.gfssystem.rest.test;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import tri.novica.gfssystem.dto.test.online.*;
+import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.service.test.OnlineTestService;
+import tri.novica.gfssystem.service.test.RasporedMesta;
 import tri.novica.gfssystem.service.test.RezultatiOnlineTesta;
 
 /**
@@ -14,10 +19,12 @@ import tri.novica.gfssystem.service.test.RezultatiOnlineTesta;
 @RestController
 @RequestMapping("/test")
 @RequiredArgsConstructor
+@Slf4j
 public class OnlineTestRest {
 
     private final OnlineTestService service;
     private final RezultatiOnlineTesta rezultati;
+    private final RasporedMesta raspored;
 
     // ---------------------------------------------------------------- pravljenje i priprema
 
@@ -107,6 +114,39 @@ public class OnlineTestRest {
     @ResponseStatus(HttpStatus.OK)
     public KonzolaTesta identitet(@PathVariable Long id, @PathVariable Long pid, @RequestBody IdentitetCmd cmd) {
         return service.identitet(id, pid, cmd);
+    }
+
+    /**
+     * Mesto studenta na testu (spec učionica 7.1), sa prenosom na online testove istog dana i opcionom potvrdom indeksa posle
+     * upisa mesta (neuspela potvrda je {@code potvrda.greska} uz 200). Zastoj, isteklo čekanje i jedinstveni ključ su 409
+     * {@value RasporedMesta#MESTO_SE_MENJA} samo ovde i u {@link #ukloniMesto}.
+     */
+    @PutMapping("/{id}/online/primerci/{pid}/mesto")
+    @ResponseStatus(HttpStatus.OK)
+    public PostavljenoMesto postaviMesto(@PathVariable Long id, @PathVariable Long pid, @RequestBody MestoCmd cmd) {
+        try {
+            return raspored.postavi(id, pid, cmd);
+        } catch (PessimisticLockingFailureException | jakarta.persistence.PessimisticLockException
+                 | jakarta.persistence.LockTimeoutException | DuplicateKeyException e) {
+            throw mestoSeMenja(id, e);
+        }
+    }
+
+    @DeleteMapping("/{id}/online/primerci/{pid}/mesto")
+    @ResponseStatus(HttpStatus.OK)
+    public KonzolaTesta ukloniMesto(@PathVariable Long id, @PathVariable Long pid) {
+        try {
+            return raspored.ukloni(id, pid);
+        } catch (PessimisticLockingFailureException | jakarta.persistence.PessimisticLockException
+                 | jakarta.persistence.LockTimeoutException | DuplicateKeyException e) {
+            throw mestoSeMenja(id, e);
+        }
+    }
+
+    /** U log samo test i klasa izuzetka; sledeće osvežavanje konzole pokaže pravo stanje. */
+    private static SystemException mestoSeMenja(Long testId, RuntimeException e) {
+        log.info("Mesto na testu zauzeto: test={}, {}", testId, e.getClass().getSimpleName());
+        return new SystemException(RasporedMesta.MESTO_SE_MENJA, HttpStatus.CONFLICT);
     }
 
     /** „Prijavi računar umesto studenta“ (spec 24.3). */

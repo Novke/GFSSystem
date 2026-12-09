@@ -314,6 +314,8 @@ PATCH /test/{id}/online/podesavanja ADMIN
 POST /test/{id}/online/pokreni ADMIN
 GET /test/{id}/online/primerci/{pid} ADMIN
 POST /test/{id}/online/primerci/{pid}/identitet ADMIN
+DELETE /test/{id}/online/primerci/{pid}/mesto ADMIN
+PUT /test/{id}/online/primerci/{pid}/mesto ADMIN
 POST /test/{id}/online/primerci/{pid}/ponisti ADMIN
 PATCH /test/{id}/online/primerci/{pid}/prepisivao ADMIN
 POST /test/{id}/online/primerci/{pid}/vrati ADMIN
