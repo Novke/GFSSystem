@@ -99,7 +99,9 @@ public class NalogPublicRest {
     /**
      * Da li je negde u toku online test samo na računaru (spec prijave na računaru 4.2): uvek 200, telo tačno
      * {@code {"naRacunaru": true|false}}, {@code Cache-Control: no-store}. ANONIMNO, i na listi RACUNAR (računar u učionici
-     * na {@code /prijava}); radi i sa sesijom studenta ili nastavnika. Keš od 10 s je u {@link TestUTokuServis}.
+     * na {@code /prijava}). Kartica ga pita na 30 s, pa {@code GfsAutentikacijaFilter} ovde ne čita kolačiće
+     * ({@code BEZ_IDENTITETA}): sesija studenta ili nastavnika se ne potvrđuje ni produžava, odgovor nema {@code Set-Cookie}.
+     * Keš od 10 s je u {@link TestUTokuServis}.
      */
     @GetMapping("test-u-toku")
     public ResponseEntity<TestUTokuInfo> testUToku() {

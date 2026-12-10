@@ -5,9 +5,11 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tri.novica.gfssystem.entity.prijava.NacinPrijave;
 import tri.novica.gfssystem.entity.prijava.NastavnickaSesija;
@@ -36,9 +38,25 @@ import java.util.Optional;
  * <p>
  * Grane su redom ({@link #autentikuj}): prva koja vrati identitet odlučuje. Nije Spring bean (lanac ga pravi sam, da ga
  * Boot ne registruje još jednom kao servlet filter).
+ * <p>
+ * <b>Bez identiteta</b> ({@link #BEZ_IDENTITETA}): putanje koje stranice pitaju u krug bez prijave, a odgovor im ne zavisi
+ * od toga ko pita. Tu se kolačići ni ne čitaju: sesija se ne potvrđuje, ne produžava i ne briše, a odgovor nema
+ * {@code Set-Cookie}. Inače bi otvoren tab (kartica testa na {@code /prijava}, upit na 30 s) držao zaostalu tuđu sesiju
+ * (LTI uređaj na deljenom računaru, klizno 12 h) živom zauvek. Zahtev ide dalje anoniman.
  */
 @Slf4j
 public class GfsAutentikacijaFilter extends OncePerRequestFilter {
+
+    /**
+     * Tačno ove putanje (isti uzorak i matcher kao u {@link PristupMatrica}, pa kosa crta na kraju, velika slova i druga
+     * metoda nisu izuzeti; {@code ;} odbija firewall pre lanca) idu bez identiteta. Sme samo ANONIMNO putanja čiji odgovor ne
+     * zavisi od identiteta: {@code GET /public/nalog/test-u-toku} (kartica „Radiš test u učionici?”, spec prijave na
+     * računaru 4.2 i 5.2). Klasa koja nije ANONIMNO ruši start ({@link #proveriBezIdentiteta}).
+     */
+    static final List<PristupMatrica.Pravilo> BEZ_IDENTITETA = List.of(
+            new PristupMatrica.Pravilo(HttpMethod.GET, "/public/nalog/test-u-toku"));
+
+    private static final RequestMatcher BEZ_IDENTITETA_MATCHER = PristupMatrica.matcher(proveriBezIdentiteta(BEZ_IDENTITETA));
 
     private final NastavnikSesijaServis nastavnici;
     private final StudentskaPrijava studenti;
@@ -48,6 +66,25 @@ public class GfsAutentikacijaFilter extends OncePerRequestFilter {
         this.nastavnici = Objects.requireNonNull(nastavnici);
         this.studenti = Objects.requireNonNull(studenti);
         this.clock = Objects.requireNonNull(clock);
+    }
+
+    /**
+     * Putanja bez identiteta mora biti ANONIMNO: inače bi svako sa nje dobio 401/403, a izuzetak bi sakrio grešku u matrici.
+     * Pravilo sa {@code osim} se ne prima (izuzetak treba da bude tačna putanja).
+     */
+    static List<PristupMatrica.Pravilo> proveriBezIdentiteta(List<PristupMatrica.Pravilo> pravila) {
+        for (PristupMatrica.Pravilo p : pravila) {
+            if (p.metod() == null || p.osim() != null
+                    || PristupMatrica.klasa(p.metod(), p.uzorak()) != KlasaPristupa.ANONIMNO) {
+                throw new IllegalStateException("Bez identiteta sme samo tačna ANONIMNO putanja sa metodom: " + p);
+            }
+        }
+        return pravila;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest req) {
+        return BEZ_IDENTITETA_MATCHER.matches(req);
     }
 
     @Override

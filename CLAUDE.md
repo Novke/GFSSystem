@@ -848,7 +848,8 @@ Spec: `docs/superpowers/specs/2026-10-19-prijava-design.md` in the wrapper repo 
   own `nacin` (`StudentskaPrijava.trajanje`, **sliding**: LTI = 12 h from the last use, so a school day of activity keeps it alive and a
   lab PC left overnight is logged out; the Moodle launch is one click away; KOD = 365 days, the student's own phone). The filter does
   not write or delete cookies on `GET|HEAD /public/mediji/**` (publicly cacheable responses must not carry `Set-Cookie`; the cookie is
-  renewed or deleted on the next ordinary request).
+  renewed or deleted on the next ordinary request), and does not read them at all on `GET /public/nalog/test-u-toku` (`BEZ_IDENTITETA`, see
+  "Prijava na računaru (T21)": a polled anonymous path must not keep a session alive).
 - **Teacher:** `AuthRest` (`POST /auth/prijava`, `GET /auth/ja`, `POST /auth/odjava`, `GET /auth/sesije`, `DELETE /auth/sesije/{id}`,
   `POST /auth/sesije/odjavi-sve`), user and bcrypt hash from `GFS_NASTAVNIK_KORISNIK` / `GFS_NASTAVNIK_LOZINKA_BCRYPT` (empty =
   login not configured, 503-style message; a non-bcrypt value fails the start), `GFS_NASTAVNIK_MEJL` = address for notification mail.
@@ -1661,8 +1662,12 @@ of its own for either.
   dictated code, Moodle pairing before "Poveži"); the LTI launch is unchanged. A wrong type (`"zapamti": "da"`) is the existing 400 `Neispravan
   format podataka.`. A short device is `KOD`, so a phone signed in without the checkbox still approves a computer (`racunar/{token}/odobri`).
 - **`GET /public/nalog/test-u-toku`** (new, `NalogPublicRest.testUToku()`): always 200, body exactly `{"naRacunaru": true|false}`
-  (`dto/test/online/TestUTokuInfo`, no other field), `Cache-Control: no-store`, no `Set-Cookie` for an anonymous caller; 200 also with a
-  STUDENT, RACUNAR or teacher session. `true` when a shift exists of an `ONLINE` test with `samoRacunar = true`, `ulazOtvoren` not null and
+  (`dto/test/online/TestUTokuInfo`, no other field), `Cache-Control: no-store`, **never `Set-Cookie`**; 200 also with a STUDENT, RACUNAR or
+  teacher cookie, because `GfsAutentikacijaFilter` does not read cookies on this exact path (`BEZ_IDENTITETA` + `shouldNotFilter`, same
+  `PathPatternRequestMatcher` as `PristupMatrica`: a trailing slash, upper case or another method go through identity as before, `;` is refused by
+  the firewall): no session or device is confirmed, extended or deleted there, otherwise the card asking every 30 s from `/prijava` would keep a
+  stale LTI device (12 h sliding) on a shared computer alive forever. `proveriBezIdentiteta` fails the start for a path that is not exactly
+  ANONIMNO with a method. `true` when a shift exists of an `ONLINE` test with `samoRacunar = true`, `ulazOtvoren` not null and
   within the last 12 h, `zatvorena` null: one JPQL `TestSmenaRepository.postojiOtvorenUlazSamoRacunar(od)` (`count(s) > 0` over `TestSmena join
   Test`). `service/test/TestUTokuServis.stanje()` caches the answer in memory for `KES` = 10 s (one volatile record of value and instant,
   double-checked refresh under a lock, so a burst after expiry sends one query; valid for `[od, od + KES)` by the `Clock`, a clock moved back
@@ -1686,10 +1691,11 @@ of its own for either.
 - **Tests:** `service/prijava/StudentskaPrijavaKratkaTest` (no Spring, no DB: the one-day boundary of `kratka`, `trajanjeKolacica`, the constructor
   check of `gfs.nalog.kratka-trajanje`, `DO_ZATVARANJA` writes no `Max-Age`/`Expires`, `potvrdi` does not extend a short device and does extend a
   long one, the filter renewal keeps a short cookie session-only), `service/test/TestUTokuServisTest` (Mockito: 12 h bound, 10 s cache, clock
-  moved back), `dto/prijava/PrijavaKodomCmdTest` (helper constructors, masked `toString`), `rest/prijava/PrijavaNaRacunaruIT` (MockMvc with the
+  moved back), `security/GfsAutentikacijaFilterBezIdentitetaTest` (no Spring: the exact path reads no cookie, the start check), `dto/prijava/PrijavaKodomCmdTest` (helper constructors, masked `toString`), `rest/prijava/PrijavaNaRacunaruIT` (MockMvc with the
   real filters over MySQL; own movable clock `Sat` with `pomeri`/`postavi` and `@Primary` `SatConfig`, because `PomerljivSat` is package-private in
   `service/prijava`; `@BeforeEach` moves it 11 s so the `test-u-toku` cache expires between tests; `test-u-toku` anonymous/with RACUNAR/with the
-  teacher, every condition of the query and the cache; long and short `KOD`, `racunar` precedence, the short device after 11 min and after
+  teacher, every condition of the query and the cache, an LTI device and a teacher session 11 min later not extended and no `Set-Cookie`, the
+  exception only for the exact path; long and short `KOD`, `racunar` precedence, the short device after 11 min and after
   12 h + 1 s, a short phone approving a computer, the teacher card, `zapamti` of a wrong type), plus `PristupMatricaTest` (snapshot row,
   `RACUNAR_SME_U_NALOGU`) and `PristupMatricaKlasaTest.racunarSmeSamoTest`. Database `gftest_racunar` on the throwaway MySQL:
-  `SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3307/gftest_racunar ./mvnw -B -Dtest='StudentskaPrijavaKratkaTest,TestUTokuServisTest,PrijavaNaRacunaruIT' test`.
+  `SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3307/gftest_racunar ./mvnw -B -Dtest='StudentskaPrijavaKratkaTest,TestUTokuServisTest,GfsAutentikacijaFilterBezIdentitetaTest,PrijavaNaRacunaruIT' test`.

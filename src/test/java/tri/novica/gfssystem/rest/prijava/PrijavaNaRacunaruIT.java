@@ -17,6 +17,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
@@ -25,14 +26,19 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import tri.novica.gfssystem.entity.Student;
+import tri.novica.gfssystem.entity.prijava.NacinPrijave;
 import tri.novica.gfssystem.repository.StudentRepository;
 import tri.novica.gfssystem.security.Kolacici;
 import tri.novica.gfssystem.security.PrijavaTestUtil;
+import tri.novica.gfssystem.security.RacunarSamoTestFilter;
 import tri.novica.gfssystem.service.cas.CasPodaci;
 import tri.novica.gfssystem.service.mejl.LazniMejlServis;
 import tri.novica.gfssystem.service.prijava.NastavnikSesijaServis;
 import tri.novica.gfssystem.service.prijava.PrijavaRacunaraService;
+import tri.novica.gfssystem.service.prijava.StudentskaPrijava;
 import tri.novica.gfssystem.service.prijava.TestStudenti;
+import tri.novica.gfssystem.service.uzivo.TokenHash;
+import tri.novica.gfssystem.utility.TokenGenerator;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
@@ -44,6 +50,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -103,6 +110,7 @@ class PrijavaNaRacunaruIT {
     @Autowired LazniMejlServis mejl;
     @Autowired StudentRepository studentRepository;
     @Autowired NastavnikSesijaServis nastavnici;
+    @Autowired StudentskaPrijava studentskaPrijava;
 
     CasPodaci podaci;
     Long grupaId;
@@ -332,6 +340,81 @@ class PrijavaNaRacunaruIT {
         testUToku(PrijavaTestUtil.kaoNastavnik(PrijavaTestUtil.nastavnickiKolacic(nastavnici)))
                 .andExpect(status().isOk())
                 .andExpect(content().json("{\"naRacunaru\":true}", JsonCompareMode.STRICT));
+    }
+
+    /**
+     * Kartica testa pita {@code test-u-toku} na 30 s i sa {@code /prijava} i sa koraka {@code /nalog}, pa zaostao kolačić tu
+     * ne sme da se potvrdi ni produži (nalaz 3 završnog pregleda): LTI uređaj (klizno 12 h, deljen računar) inače nikad ne bi
+     * istekao dok je tab otvoren. Ni nastavnička sesija se ne produžava, i odgovor nikad nema {@code Set-Cookie}.
+     */
+    @Test
+    void testUTokuNePotvrdjujeNiProduzavaSesije() throws Exception {
+        Student s = studenti.napravi("lti@example.test");
+        MockHttpServletResponse prijavaLti = new MockHttpServletResponse();
+        studentskaPrijava.prijavi(s.getId(), NacinPrijave.LTI, new MockHttpServletRequest(), prijavaLti);
+        String lti = prijavaLti.getCookie(Kolacici.STUDENT).getValue();
+        String nastavnik = PrijavaTestUtil.nastavnickiKolacic(nastavnici);
+        String nastavnikToken = nastavnik.substring(nastavnik.indexOf('=') + 1);
+        Map<String, Object> uredjajPre = uredjajIstice(s);
+        Map<String, Object> sesijaPre = sesijaIstice(nastavnikToken);
+
+        sat.pomeri(Duration.ofMinutes(11));
+        for (RequestPostProcessor sa : List.of(kolacic(Kolacici.STUDENT, lti), PrijavaTestUtil.kaoNastavnik(nastavnik),
+                // nevažeći kolačić se ovde ni ne briše: obrisaće ga sledeći običan zahtev
+                kolacic(Kolacici.STUDENT, new TokenGenerator().novi()),
+                kolacic(Kolacici.NASTAVNIK, new TokenGenerator().novi()))) {
+            testUToku(sa)
+                    .andExpect(status().isOk())
+                    .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
+                    .andExpect(content().json("{\"naRacunaru\":false}", JsonCompareMode.STRICT));
+        }
+        assertEquals(uredjajPre, uredjajIstice(s), "LTI uređaj: ni poslednji_ulaz ni istice se ne pomeraju");
+        assertEquals(sesijaPre, sesijaIstice(nastavnikToken), "nastavnička sesija se ne produžava");
+
+        // kontrola: isti kolačić na običnoj putanji naloga posle 11 min produžava uređaj (12 h) i obnavlja kolačić
+        MvcResult r = ja(lti).andExpect(status().isOk()).andExpect(jsonPath("$.nacin").value("LTI")).andReturn();
+        assertEquals(sada().plusHours(12), isticeUredjaja(s));
+        assertEquals(1, kolaciStudenta(r).size(), kolaciStudenta(r).toString());
+    }
+
+    /**
+     * Izuzetak iz {@code GfsAutentikacijaFilter}-a važi samo za tačno {@code GET /public/nalog/test-u-toku}: kosa crta na
+     * kraju, velika slova i druga metoda idu kroz identitet i pravila kao i pre (sesija RACUNAR tu dobija 403 iz lanca,
+     * anonimno 401), a {@code ;} odbija firewall pre svih filtera.
+     */
+    @Test
+    void testUTokuIzuzetakSamoZaTacnuPutanju() throws Exception {
+        Student s = studenti.napravi("racunar.putanja@example.test");
+        String racunar = prijaviSe(s, ",\"racunar\":true");
+        testUToku(kolacic(Kolacici.STUDENT, racunar)).andExpect(status().isOk());
+        for (String putanja : List.of(TEST_U_TOKU + "/", "/public/nalog/TEST-U-TOKU")) {
+            mvc.perform(get(putanja).with(saIp()).with(kolacic(Kolacici.STUDENT, racunar)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.reason").value(RacunarSamoTestFilter.SAMO_TEST));
+            mvc.perform(get(putanja).with(saIp()))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.reason").value("Potrebna je prijava."));
+        }
+        mvc.perform(javniPost(TEST_U_TOKU, "{}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/").with(saIp()).with(req -> {
+                    req.setRequestURI(TEST_U_TOKU + ";x=1");
+                    req.setServletPath("");
+                    req.setPathInfo(null);
+                    return req;
+                }).with(kolacic(Kolacici.STUDENT, racunar)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.reason").value("Neispravan zahtev."))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+    }
+
+    Map<String, Object> uredjajIstice(Student s) {
+        return jdbc.queryForMap("select poslednji_ulaz, istice from studentski_uredjaji where student_id = ?", s.getId());
+    }
+
+    Map<String, Object> sesijaIstice(String token) {
+        return jdbc.queryForMap("select poslednji_ulaz, istice from nastavnicke_sesije where token_hes = ?",
+                TokenHash.od(token));
     }
 
     // ---- POST /public/nalog/prijava: zapamti (spec 3 i 4.1) ----
