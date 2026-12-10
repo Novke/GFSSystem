@@ -192,7 +192,7 @@ class PushDbTest {
         assertTrue(zahtev.autorizacija().startsWith("vapid t="), "RFC 8292");
         assertTrue(zahtev.autorizacija().endsWith(", k=" + pretplate.stanje(v).javniKljuc()));
         assertEquals("{\"naslov\":\"GFS radi\",\"tekst\":\"Obaveštenja na ovom uređaju su uključena.\","
-                + "\"putanja\":\"nalog\",\"oznaka\":\"proba\"}", a.desifruj(zahtev));
+                + "\"putanja\":\"nalog\",\"oznaka\":\"proba\",\"vrsta\":\"PROBA\"}", a.desifruj(zahtev));
         dok(() -> jdbc.queryForObject("select poslednji_uspeh is not null from push_pretplate where studentski_uredjaj_id = ?",
                 Boolean.class, u), "2xx upisuje poslednji uspeh");
     }
@@ -203,7 +203,7 @@ class PushDbTest {
         long u = uredjaj(s);
         LazniUredjaj a = new LazniUredjaj();
         pretplate.pretplati(PushPretplate.Vlasnik.uredjaj(u), a.cmd());
-        PushPoruka p = new PushPoruka("Naslov", "Tekst", "nalog", "x");
+        PushPoruka p = new PushPoruka("Naslov", "Tekst", "nalog", "x", null);
 
         transport.status(z -> 503);
         for (int i = 1; i < PushPosiljalac.MAX_GRESAKA; i++) {
@@ -255,7 +255,7 @@ class PushDbTest {
         long u4 = uredjaj(s);
         pretplate.pretplati(PushPretplate.Vlasnik.uredjaj(u4), new LazniUredjaj().cmd());
         jdbc.update("update studentski_uredjaji set opozvan = ? where id = ?", Timestamp.valueOf(SADA), u4);
-        assertEquals(0, posiljalac.studentima(Map.of(s, new PushPoruka("a", "b", "nalog", "c")), Duration.ofHours(1), false));
+        assertEquals(0, posiljalac.studentima(Map.of(s, new PushPoruka("a", "b", "nalog", "c", null)), Duration.ofHours(1), false));
         assertEquals(401, status(() -> pretplate.pretplati(PushPretplate.Vlasnik.uredjaj(-1L), new LazniUredjaj().cmd())));
 
         long sesija = sesija();
@@ -410,7 +410,7 @@ class PushDbTest {
 
     boolean upisiVrati(Long studentId, VrstaStudentskogObavestenja vrsta, String kljuc, String naslov) {
         return Boolean.TRUE.equals(new TransactionTemplate(transakcije).execute(s ->
-                obavestenja.upisi(studentId, vrsta, kljuc, new PushPoruka(naslov, "Tekst", "nalog", "o"))));
+                obavestenja.upisi(studentId, vrsta, kljuc, new PushPoruka(naslov, "Tekst", "nalog", "o", null))));
     }
 
     void objavi(NovoObavestenje o) {

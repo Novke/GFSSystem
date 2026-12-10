@@ -382,7 +382,7 @@ class AnketaServiceDbTest {
         assertTrue(zahtev.hitno());
         assertEquals(60, zahtev.ttlSekundi());
         assertEquals("{\"naslov\":\"Anketa: Da li vam treba pauza?\",\"tekst\":\"Dodirni i glasaj.\",\"putanja\":\"nalog/cas\","
-                + "\"oznaka\":\"anketa-cas\"}", anin.desifruj(zahtev));
+                + "\"oznaka\":\"anketa-cas\",\"vrsta\":\"ANKETA_CAS\"}", anin.desifruj(zahtev));
         assertEquals(List.of("ANKETA_CAS"), vrste(ana, a.id()));
         assertEquals(List.of("ANKETA_CAS"), vrste(bora, a.id()), "red zvona i bez push-a");
         assertTrue(obavestenja.zvono(ana).stavke().isEmpty(), "anketa na času se ne vidi u zvonu");
@@ -400,7 +400,7 @@ class AnketaServiceDbTest {
         assertEquals(Duration.ofHours(24).toSeconds(), zahtev.ttlSekundi(), "najviše 24 h");
         String telo = anin.desifruj(zahtev);
         assertTrue(telo.contains("\"tekst\":\"Glasaj do ned 13.2. u 10:00.\""), telo);
-        assertTrue(telo.contains("\"oznaka\":\"anketa-" + g.id() + "\""), telo);
+        assertTrue(telo.endsWith("\"oznaka\":\"anketa-" + g.id() + "\",\"vrsta\":\"ANKETA\"}"), telo);
         assertEquals(List.of("ANKETA"), vrste(bora, g.id()));
         assertEquals(1, obavestenja.zvono(bora).stavke().size(), "anketa za grupu je u zvonu");
         assertFalse(telo.contains("Ana") || telo.contains("Bora"));

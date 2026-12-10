@@ -110,7 +110,8 @@ class PushRasporedDbTest {
                 "TTL do početka časa");
         String predmet = "Čas " + d.cas.oznaka;
         assertEquals("{\"naslov\":\"Čas je otkazan\",\"tekst\":\"" + predmet + ", sre 3.3. u 10:00. sednica veća\","
-                + "\"putanja\":\"nalog\",\"oznaka\":\"cas-" + stavka + "-" + SREDA + "\"}", anin.desifruj(z.getFirst()));
+                + "\"putanja\":\"nalog\",\"oznaka\":\"cas-" + stavka + "-" + SREDA + "\",\"vrsta\":\"OTKAZAN_CAS\"}",
+                anin.desifruj(z.getFirst()));
         for (Long s : List.of(ana, bora, ceda)) {
             assertEquals(List.of("OTKAZAN_CAS"), vrste(s), "zvono svima");
         }
@@ -120,7 +121,8 @@ class PushRasporedDbTest {
         assertEquals(1, o.pushPoslato());
         z = transport.cekaj(1, ROK);
         assertEquals("{\"naslov\":\"Čas se ipak održava\",\"tekst\":\"" + predmet + ", sre 3.3. u 10:00.\","
-                + "\"putanja\":\"nalog\",\"oznaka\":\"cas-" + stavka + "-" + SREDA + "\"}", anin.desifruj(z.getFirst()));
+                + "\"putanja\":\"nalog\",\"oznaka\":\"cas-" + stavka + "-" + SREDA + "\",\"vrsta\":\"ODRZAVA_SE\"}",
+                anin.desifruj(z.getFirst()));
         assertEquals(List.of("OTKAZAN_CAS", "ODRZAVA_SE"), vrste(ceda));
 
         transport.ocisti();
@@ -164,7 +166,8 @@ class PushRasporedDbTest {
         assertFalse(z.getFirst().hitno());
         assertEquals(Duration.ofHours(16).toSeconds(), z.getFirst().ttlSekundi());
         assertEquals("{\"naslov\":\"Sutra imaš čas\",\"tekst\":\"10:00 Čas " + d.cas.oznaka + ". Vidimo se!\","
-                + "\"putanja\":\"nalog/cas\",\"oznaka\":\"podsetnik-" + SREDA + "\"}", anin.desifruj(z.getFirst()));
+                + "\"putanja\":\"nalog/cas\",\"oznaka\":\"podsetnik-" + SREDA + "\",\"vrsta\":\"PODSETNIK\"}",
+                anin.desifruj(z.getFirst()));
         assertEquals(0, podsetnik.posalji(), "jednom po danu");
         assertTrue(podesavanja.za(ana).pushPodsetnik());
 
@@ -195,7 +198,8 @@ class PushRasporedDbTest {
         List<PushTransport.Zahtev> z = transport.cekaj(1, ROK);
         String p = "Čas " + d.cas.oznaka;
         assertEquals("{\"naslov\":\"Sutra imaš časove\",\"tekst\":\"10:00 " + p + " · 14:00 " + p + ". Vidimo se!\","
-                        + "\"putanja\":\"nalog/cas\",\"oznaka\":\"podsetnik-" + SREDA + "\"}", anin.desifruj(z.getFirst()),
+                        + "\"putanja\":\"nalog/cas\",\"oznaka\":\"podsetnik-" + SREDA + "\",\"vrsta\":\"PODSETNIK\"}",
+                anin.desifruj(z.getFirst()),
                 "period sa isključenim podsetnikom se ne navodi");
         assertEquals(Duration.ofHours(17).toSeconds(), z.getFirst().ttlSekundi(), "TTL do prvog časa");
         sat.postavi(UTORAK.withHour(18).withMinute(0));

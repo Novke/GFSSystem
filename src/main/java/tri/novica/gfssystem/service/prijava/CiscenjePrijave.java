@@ -24,13 +24,13 @@ import java.time.Period;
  *   <li>{@code cekiranja_na_cekanju} (ključ čekanja, rok 15 minuta): istekli ili iskorišćeni pre više od sat vremena;</li>
  *   <li>{@code obavestenja}: rešena pre više od 180 dana (otvorena se ne brišu). Pravilo "najviše jedno
  *       {@code PREVISE_KODOVA} na 24 sata" čita i rešena obaveštenja, a ona se ovde čiste tek posle 180 dana.</li>
- *   <li>{@code vezbanja} (studentski nalog): netaknuti pokušaji (bez provere i bez otvorenog rešenja) stariji od 30 dana.
- *       Ne ulaze u učinak studenta; u statistici vežbanja "Izvučeno" za starije periode zato broji samo pokušaje koji su
- *       provereni ili kojima je otvoreno rešenje.</li>
  *   <li>push (spec aplikacije 6.7): {@code push_pretplate} čiji uređaj ili sesija ne važi (istekao ili opozvan) duže od 30
  *       dana (brišu se pre uređaja i sesija; FK CASCADE bi ih i onako odneo), {@code studentska_obavestenja} starija od 90
  *       dana (zvono pokazuje 30 poslednjih) i {@code posle_casa_poslato} stariji od 60 dana.</li>
  * </ul>
+ * Pokušaji vežbanja ({@code vezbanja}) se ne brišu, ni netaknuti: izvučen, a neurađen zadatak je podatak o učenju (preskočen
+ * zadatak, spec podataka o učenju 4.3).
+ * <p>
  * Brisanje ide u grupama (podrazumevano 5000 redova, svaka grupa je svoj commit), da navala redova ne drži dugo
  * zaključane tabele. Greška jednog koraka se samo loguje (klasa izuzetka), ostali koraci rade. Log: samo brojevi.
  */
@@ -49,14 +49,13 @@ public class CiscenjePrijave {
     static final Duration LTI_NAKON_ISTEKA = Duration.ofHours(1);
     static final Duration SESIJE_I_UREDJAJI = Duration.ofDays(30);
     static final Duration RESENA_OBAVESTENJA = Duration.ofDays(180);
-    static final Duration NETAKNUTA_VEZBANJA = Duration.ofDays(30);
     static final Duration STUDENTSKA_OBAVESTENJA = Duration.ofDays(90);
     static final Period POSLE_CASA = Period.ofDays(60);
     static final int VELICINA_GRUPE = 5000;
 
     /** Koliko je redova obrisano po tabelama. */
     public record Obrisano(int pokusaji, int kodovi, int ltiStanja, int ltiPovezivanja, int nastavnickeSesije,
-                           int uredjaji, int obavestenja, int kljuceviCekiranja, int netaknutaVezbanja, int pushPretplate,
+                           int uredjaji, int obavestenja, int kljuceviCekiranja, int pushPretplate,
                            int studentskaObavestenja, int posleCasa) {
     }
 
@@ -98,9 +97,6 @@ public class CiscenjePrijave {
                 brisi("cekiranja_na_cekanju",
                         "delete from cekiranja_na_cekanju where istice < ? or (iskorisceno is not null and iskorisceno < ?)",
                         lti, lti),
-                brisi("vezbanja",
-                        "delete from vezbanja where broj_provera = 0 and resenje_prikazano = 0 and izvuceno < ?",
-                        sada.minus(NETAKNUTA_VEZBANJA)),
                 pushPretplate,
                 brisi("studentska_obavestenja", "delete from studentska_obavestenja where kreirano < ?",
                         sada.minus(STUDENTSKA_OBAVESTENJA)),

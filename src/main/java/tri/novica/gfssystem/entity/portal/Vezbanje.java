@@ -4,6 +4,9 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import tri.novica.gfssystem.entity.ucenje.RazlogIzvlacenja;
 
 import java.time.LocalDateTime;
 
@@ -32,4 +35,21 @@ public class Vezbanje {
     private Boolean tacno;
     @Column(nullable = false)
     private boolean resenjePrikazano;
+
+    // Podaci o učenju (V34, spec podataka o učenju 4.3): sve kolone mogu biti prazne, stari redovi ostaju kakvi jesu.
+    /** Nivo varijante (1-3) u trenutku izvlačenja; nivo varijante se kasnije može promeniti. Kolona je tinyint. */
+    @JdbcTypeCode(SqlTypes.TINYINT)
+    private Integer nivo;
+    /** Zašto je zadatak izvučen; {@code null} za stare redove. */
+    @Enumerated(EnumType.STRING) @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(length = 10)
+    private RazlogIzvlacenja razlog;
+    /** Prva provera; vreme rada na zadatku = {@code prvaProvera - izvuceno}. */
+    private LocalDateTime prvaProvera;
+    private LocalDateTime poslednjaProvera;
+    /** Kada je prvi put otvorio rešenje ("rešenje pre pokušaja" = bez {@code prvaProvera} ili pre nje). */
+    private LocalDateTime resenjeVreme;
+    /** Šta je uneo pri prvoj proveri, po poljima (JSON), najviše 2 000 znakova (duže se odseca pri upisu). */
+    @Column(length = 2000)
+    private String prvoUneto;
 }

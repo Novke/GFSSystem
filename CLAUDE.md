@@ -913,7 +913,8 @@ Spec: `docs/superpowers/specs/2026-10-19-prijava-design.md` in the wrapper repo 
   devices stay). A student whose index is off the whitelist cannot sign in with a code at all: the card logs a warning.
 - **Cleanup** (`CiscenjePrijave`, `@Scheduled(cron = "${gfs.prijava.ciscenje.cron:0 7 * * * *}")` (hourly at :07; `-` disables it, the test properties do, and `CiscenjePrijaveIT` calls `ocisti()` directly), batches of 5000): `pokusaji` > 2 days, `kodovi_za_prijavu` > 1 day, `lti_stanja`
   and `lti_povezivanja` expired (or the pairing used) > 1 hour ago (each `GET /public/lti/prijava` writes a state row and has no app
-  rate limit), expired or revoked `nastavnicke_sesije` / `studentski_uredjaji` > 30 days, resolved `obavestenja` > 180 days (open ones never). The 1/h
+  rate limit), expired or revoked `nastavnicke_sesije` / `studentski_uredjaji` > 30 days, resolved `obavestenja` > 180 days (open ones never).
+  The cleanup no longer deletes practice attempts (`vezbanja`), untouched ones included ("Podaci o učenju"). The 1/h
   teacher-mail rule reads `MEJL_NASTAVNIKU*` rows and the 1/24 h `PREVISE_KODOVA` rule reads resolved notifications, both survive far longer than their windows.
 - **Moodle LTI 1.3** (`service/lti/`, `rest/lti/`, `/public/lti/*`; teacher API `GET|POST|PUT|DELETE /lti/registracije`, `GET /lti/registracije/vrednosti`):
   - `GET|POST /public/lti/prijava` (OIDC login initiation, ANONIMNO) answers **302** to the platform's auth URL (or to `/nalog/moodle?greska=<kod>`);
@@ -1117,7 +1118,8 @@ Package `portal` in `entity`, `repository`, `service`, `rest`, `dto`.
   (group, slide, run) (insert "if missing"). A slide is visible to the group when at least one of its runs is `ZAVRSENO`; the FK to the run is
   `ON DELETE CASCADE`, so deleting a run (e.g. a dry run) hides what only that run revealed. The V20 first fill is conservative (only slides with
   a round in the run and the slide the run stopped on with `prikaz = SLAJD`): under-revealing is fine, over-revealing never.
-- **Practice (`VezbanjeStudenta`, table `vezbanja`):** `POST /public/nalog/vezbanje {tipId, nivo?, novi?}`. Without `novi=true` ("Novi
+- **Practice (`VezbanjeStudenta`, table `vezbanja`):** `POST /public/nalog/vezbanje {tipId, nivo?, novi?, razlog?}` (`razlog`: "Podaci o
+  učenju"). Without `novi=true` ("Novi
   zadatak") it returns the student's newest untouched attempt (no check, no solution) of that leaf (and level) younger than 10 min, so a reload
   inserts nothing. Otherwise it draws from `KandidatiZadatka.kandidati(stablo, ...)` (the tree built once per request; AKTIVNA with SVG,
   `Random` bean), avoiding the student's last 5 variants of that leaf when there is a choice (and the last one when possible), at most 60 new
@@ -1129,7 +1131,9 @@ Package `portal` in `entity`, `repository`, `service`, `rest`, `dto`.
   class) and returns only true/false per field; after "Prikaži rešenje" a check still answers but counts nothing (`brojProvera`,
   `prvaProveraTacno`, `tacno` unchanged). `resenje` returns `resenjeSvgId` and `tacneVrednosti`. Both go through `pokusajId` + the session
   student (`findForUpdate`), and re-check that the variant is still AKTIVNA and its leaf still open (else 404). 409 `Za ovaj nivo nema zadataka.`
-  / `Ovaj tip trenutno nema zadataka.`. No points, no activities. `CiscenjePrijave` deletes untouched attempts older than 30 days.
+  / `Ovaj tip trenutno nema zadataka.`. No points, no activities. The cleanup no longer deletes attempts, untouched ones included (they used to go
+  after 30 days); an attempt goes only with its student or its variant (FK `ON DELETE CASCADE`, see "Podaci o učenju", which also has the V34
+  timing columns).
 - **History (`IstorijaStudenta`):** my tasks from class = `zadatak_dodele` of participants with `student_id` = me in `ZAVRSENO` runs, everything from
   the round snapshot (solution shown even if not released in class); review = current slide version, only visible slides, DTO `SlajdPregleda`
   without `beleske`/`serija`/`izvor` (PLATNO without strokes). **PITANJE comes from the round snapshot** of the newest round of that slide in an
@@ -1143,7 +1147,10 @@ Package `portal` in `entity`, `repository`, `service`, `rest`, `dto`.
   DUPLICATE KEY`) and only then locks it: `findForUpdate` on a missing row takes only a gap lock, and a double click on the first publish
   deadlocked. A student sees only his own row of his **own** group's publication, and only a publication from the current school year (a
   repeater's old group does not show last year's proposal).
-- **Statistics:** `GET /predmeti/{id}/vezbanje/statistika?grupa=&od=&do=` (`StatistikaVezbanja`), aggregate per leaf only.
+- **Statistics:** `GET /predmeti/{id}/vezbanje/statistika?grupa=&od=&do=` (`StatistikaVezbanja`), aggregate per leaf only. The attempt count is
+  `COUNT(*)` of the draws, so since untouched attempts are kept ("Podaci o učenju") it includes them. Untouched attempts the old cleanup
+  deleted before this release do not come back: counts for periods before about (release date − 30 days) hold only worked attempts and are not
+  comparable with later ones.
 - **Student paths** (all STUDENT in `PristupMatrica`, OSIV off under `/public/nalog/**`, DTOs built in the service transaction): `GET
   /public/nalog/predmeti`, `GET /public/nalog/predmeti/{id}/{prisustvo,vezbanje,moji-zadaci,prezentacije,ocena}`, `GET
   /public/nalog/prezentacije/{id}`, `POST /public/nalog/vezbanje`, `POST /public/nalog/vezbanje/{pokusajId}/{provera,resenje}`, `GET|PUT
@@ -1154,7 +1161,7 @@ Package `portal` in `entity`, `repository`, `service`, `rest`, `dto`.
   off are dropped before the address dedupe and the `mejlStudentimaIzvrsilac` queue, so they count in neither `obavesteno` nor `neposlato`
   (`MejlObavestavanjeStudenataTest`, `TerminServiceDbTest`). A later channel keeps filtering there.
 - **Tests:** `PortalDbTest` (three students: two groups and a repeater; nothing open while the run lasts, only drawn leaves, Ne čuvaj, manual
-  open/close, practice + IDOR, variant live in class (409, never drawn), reuse + 60/h + cleanup, check after solution, extra group only for its
+  open/close, practice + IDOR, variant live in class (409, never drawn), reuse + 60/h, check after solution, extra group only for its
   subject, PITANJE review from the snapshot after an edit, deleted run hides its slides, concurrent first publish, last year's publication,
   settings, grades, the V20 first fill run twice, forbidden fields in every student JSON), `NalogPortalRestIT` (whole chain: 401, 404 text,
   origin check, teacher paths refuse a student session, settings GET/PUT), `TerminServiceDbTest` (a student who switched the mail off gets
@@ -1200,7 +1207,9 @@ nullable `rasporedi.podsetnik_vreme` filled with 18:00 for existing periods). Pa
   (lock screen).
 - **Paths:** STUDENT `GET|PUT|DELETE /public/nalog/push`, `POST /public/nalog/push/proba`, `GET /public/nalog/obavestenja`,
   `POST /public/nalog/obavestenja/otvoreno`; ADMIN `GET|PUT|DELETE /push`, `POST /push/proba`, `GET|PUT /push/podesavanja`. `GET .../push` =
-  `{javniKljuc, pretplacen}`; `PUT` body `{endpoint, p256dh, auth}` (base64url, 65 and 16 bytes). `PodesavanjaNaloga` gained `pushPodsetnik`,
+  `{javniKljuc, pretplacen}`; `PUT` body `{endpoint, p256dh, auth}` (base64url, 65 and 16 bytes). `PUT` and `DELETE` take an optional
+  `?sinhronizacija=1` that only labels the learning event ("Podaci o učenju"); bell pushes carry the bell kind as the last JSON field `vrsta`.
+  `PodesavanjaNaloga` gained `pushPodsetnik`,
   `pushOtkazanCas`, `pushOcene`, `pushPosleCasa`, `zvonoOcene`, `zvonoPosleCasa` (a `PUT` without them keeps the stored values). Nothing new for
   nginx (`/api/public/nalog/...` is already public).
 - **Cleanup (`CiscenjePrijave`):** subscriptions whose device or session expired or was revoked more than 30 days ago, bell rows older than 90
@@ -1457,7 +1466,8 @@ publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for
     identitet: potvrdi ih ili poništi.` (`OnlineTestPravila`). Console: `KonzolaTesta.potvrdaIdentiteta`, `cekajuPotvrdu`; `StudentKonzole` and
     `StudentRezultata.identitetPotvrdjen` (effective time).
   - **What the student sees (24.4):** `PATCH /test/{id}/online/podesavanja` (`PodesavanjaTestaCmd`, nulls ignored, ADMIN) changes the four settings any
-    time; changing `potvrdaIdentiteta` re-writes the polaganja. `GET /public/nalog/testovi/{id}/rezultat` is 404 until the primerak is PREDAT, confirmed and
+    time; changing `potvrdaIdentiteta` re-writes the polaganja. `GET /public/nalog/testovi/{id}/rezultat` (`?pregled=1` only records the learning event
+    `REZULTAT_TESTA`, see "Podaci o učenju") is 404 until the primerak is PREDAT, confirmed and
     (`ODMAH` or published); before publish `privremeno`, `polozio` null, `cekaPregled` = max points of manual tasks without manual points; per-task points
     and fields only when `detaljiVidljivi` (published with `tacni`, or `prikazNetacnih` and (published or smena closed)); `tacno`/`resenjeSvgId` only with a
     publish with `tacni`. `PolaganjeStudenta` carries `potvrdaIdentiteta`, `identitetPotvrdjen`, `rezultatDostupan`, `sledeci`; the subject list adds an
@@ -1472,6 +1482,152 @@ publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for
   tolerance, parallel double submit, key correction vs manual points, bank 409, computer login; dorada: samo računar, identity and result before
   publish with JSON keys, teacher computer login 404/409/success, two tests in a row and identity inheritance only on the same device and day; its
   `napravi()` uses the pre-dorada settings so older cases stay as they were), `PristupMatricaKlasaTest` and the snapshot.
+
+## Podaci o učenju (beleženje za analizu nastave)
+
+Branch `feature/podaci-o-ucenju` in all three repos (plan item `T23`). Spec: deploy repo `docs/superpowers/specs/2026-12-04-podaci-o-ucenju-design.md`
+(revision 9.12.2026: every event with its exact time plus one summary per visit). Why: at the end of a semester and **year over year**, per student,
+subject and generation, Novica wants to relate how students follow the course and work at home (account visits, presentations and exam preparations,
+files, practice, app and push) to test results and grades, and to see how his materials grew. Novica's rule is "za sad samo prikupljaj": **this release
+only writes**, there is no screen, report, teacher endpoint or MCP tool for this data. Package `ucenje` in `entity`, `repository`, `service`, `rest`,
+`dto`, plus `config/UcenjeConfig`. Migration **`V34__podaci_o_ucenju.sql`** (the plan said V33, but `V33__otkucaj_smene` took it on staging; the number is
+fixed at the merge, see "Database").
+- **Tables (V34, idempotent, additive):** `dogadjaji_ucenja` (one row per event: `student_id` FK `ON DELETE CASCADE`, `vreme` datetime(3) from the `Clock`
+  truncated to ms, `vrsta` varchar(30) = `VrstaDogadjaja`, `predmet_id` without FK (derived by the server), `objekat_id`, `detalj` varchar(40) short label,
+  `uredjaj` = `UredjajUcenja` `TELEFON` | `RACUNAR` | `UCIONICA` | null; indexes `(student_id, vreme)` and `(vrsta, objekat_id)`), `posete_ucenja` (one row
+  per (student, `poseta`), `UNIQUE(student_id, poseta)`, `poseta` is `utf8mb4_bin`; `vrsta` = `VrstaPosete` `PREZENTACIJA` | `HTML` | `VEZBANJE` |
+  `REZULTAT_TESTA`, `predmet_id`, `objekat_id`, `pocetak`, `poslednji_signal`, `aktivno_sekundi`, `ukupno_sekundi`, `slajdova_ukupno`, `slajdova_vidjeno`,
+  `najdalji_slajd`, `vidjeni_slajdovi` and `otkriveni_tacni` (MySQL `json` lists of slide ids; MySQL returns them normalized as `[1, 2]`, so parse them,
+  never compare the text), `tacnih_otkriveno` (the size of the merged `otkriveni_tacni` list, i.e. **distinct slides whose correct answer the
+  student opened**, not the number of reveals: opening the same answer again counts nothing), `rezim` `PREGLEDAC` | `APLIKACIJA`, `uredjaj`),
+  `stanje_materijala` (one row per subject and week, `UNIQUE(predmet_id, nedelja)`, FK `ON DELETE CASCADE` on the subject, `upisano` datetime(3) NOT
+  NULL default the current time: when the job wrote or last refreshed the row, from the `Clock`) and nullable `vezbanja` columns `nivo`, `razlog`, `prva_provera`,
+  `poslednja_provera`, `resenje_vreme`, `prvo_uneto` varchar(2000). Enum columns are varchar with `@Enumerated(STRING)` + `@JdbcTypeCode(VARCHAR)`.
+- **What never goes in:** IP, User-Agent (only read to guess the device), name, index, mail or free text: the new tables carry only `student_id`.
+  The one exception is `vezbanja.prvo_uneto`, the student's own answer to a practice task as he typed it (spec 4.7 excludes only text typed outside
+  a task answer).
+  Teacher requests (the `gfs_nastavnik` cookie wins over `gfs_student`, so there is no student identity), MCP and anonymous requests are never recorded.
+  Quick-poll votes are never joined with this data (spec 4.7). Deleting a student deletes his rows.
+- **Event kinds and where they are written.** All server kinds are written on existing routes after the service returned successfully, so a 404,
+  403, 409 or 400 writes nothing: `PREDMET` = `GET /public/nalog/predmeti/{id}/prezentacije` (Materijali, the default tab of the subject page; object =
+  subject), `PREZENTACIJA` = `GET /public/nalog/prezentacije/{id}`, `MOJI_ZADACI` and `OCENA` = `GET .../predmeti/{id}/moji-zadaci|ocena` (object = subject),
+  `REZULTAT_TESTA` = `GET /public/nalog/testovi/{id}/rezultat` **only with `?pregled=1`** (sent by the result page opened on purpose; the screen right after
+  submitting in the classroom and its polling do not send it; the answer is the same either way, a non-boolean value is the usual 400 `Neispravan
+  parametar: pregled.`), `FAJL` / `HTML` / `FAJL_MEJL` = download, `/prikaz` and `/mejl` of `NalogFajloviRest` (object = `fajlovi_prezentacije.id`),
+  `FAJL_KOD` = `GET /public/fajlovi/{kod}/{fajlId}` only when the browser has a student session (guests and the teacher leave nothing; the list is not
+  recorded), `PUSH_UKLJUCEN` / `PUSH_ISKLJUCEN` = `PUT` / `DELETE /public/nalog/push` (`?sinhronizacija=1`, sent by the front's silent re-sync of an
+  existing browser subscription, gives `detalj = sinhronizacija`, so analysis can tell it from the student's own switch; otherwise `detalj` null). The
+  front reports only `APLIKACIJA_INSTALIRANA`, `APLIKACIJA` (account opened from the installed app, once a day per device by the front's rule) and
+  `OBAVESTENJE_DODIR` (from the service worker's `notificationclick`) through **`POST /public/nalog/dogadjaj {vrsta, detalj?}`**
+  (`DnevnikUcenja.SA_FRONTA`; any other kind is 400, the front never writes what the server records). `predmet_id` comes from the object
+  (`DnevnikUcenja.predmetObjekta`: the subject itself, presentation, file -> presentation, test; null for the kinds without an object). Practice draws
+  are no event: they live in `vezbanja`.
+  - **`NALOG`** (`NalogPresretac`, a `HandlerInterceptor` on `/public/nalog/**` registered by `UcenjeConfig`; not a bean, so `@WebMvcTest` slices have
+    none): written in `afterCompletion` only for a 2xx without an exception and a student session that is not a computer session
+    (`StudentAutentikacija.racunar()`), **at most once per 10 min per device** (`uredjajId`, in memory per backend: a restart can let one extra row
+    through; the time of the *attempt* is kept, so a failed write or `belezi=false` also blocks the device for 10 min; entries older than 1 h are dropped
+    on the way). Paths under `NalogPresretac.IZUZETO` never count: `/cas`, `/ankete`, `/obavestenja`, `/testovi`, `/racunar`, `/kod`, `/prijava`, `/pomoc`,
+    `/stanje` (spec 4.1: polling in class or test, login) and `/poseta`, `/dogadjaj` (measuring traffic such as a summary sent on `pagehide` after leaving
+    is no visit); exact prefix or prefix + `/` (`/cas` does not cover `/casovi`). Uživo (`/public/uzivo/**`, `/public/ws`), the board files
+    (`/public/fajlovi`, front `/f`) and `/public/upis` are outside `/public/nalog` and never make `NALOG`.
+  - **`detalj`** is never free text: `DnevnikUcenja.ocistiDetalj` accepts only `[a-z0-9_-]{1,40}`, then removes **every** digit and after that
+    only the leading and trailing dashes (`otkazan-123` -> `otkazan`, `a1b` -> `ab`, `a-1-b` -> `a--b`); an empty result or anything else is null.
+    For `OBAVESTENJE_DODIR` it is the **kind of the student's bell row, lower-cased** (`otkazan_cas`): the service
+    worker reads it from the new optional last field `vrsta` of the push JSON (`PushPoruka.vrsta`, name of `VrstaStudentskogObavestenja`, set by
+    `StudentskaObavestenja` for bell pushes). The student's test push (`POST /public/nalog/push/proba`, `PushTekstovi.proba(true)`) carries
+    `vrsta = PROBA`, so its tap is recorded with `detalj = proba` (the release phone check can use it); teacher pushes, the teacher's test push included,
+    have no `vrsta` and their JSON is byte for byte as before. The push tag (`oznaka`) is not used, because tags like `cas-...` cover both "otkazan"
+    and "ipak se održava". The two other front kinds never keep a `detalj`.
+  - **`uredjaj`** (`UredjajIzZahteva`): a computer session (way `RACUNAR`) -> `UCIONICA`; `Sec-CH-UA-Mobile: ?1` or `Mobi` in `User-Agent` -> `TELEFON`;
+    either header otherwise -> `RACUNAR`; neither -> null.
+- **Write rule (`DnevnikUcenja.zabelezi(vrsta, objekatId, detalj)`):** called **only from controllers (or the interceptor) after the service returned,
+  outside any transaction**; the student comes only from the session. The insert is `UpisUcenja.upisi`, its own `REQUIRES_NEW` transaction with a
+  **2 s timeout**, so each write waits for a locked table about 2 s at most. One request can make two writes (the object's event and `NALOG` from the
+  interceptor), so the writes can add about 4 s; the `predmetObjekta` read before the insert and a wait for a pooled connection are **not** bounded
+  by that timeout.
+  It **never throws and never changes the student's answer** (a failing write gives the same status and body); a failure is one WARN with the
+  kind, the exception class and the `SQLState` of the deepest `SQLException`, never the exception message (it can carry values).
+  Called inside a caller's transaction it defers the insert to `afterCommit` (none on rollback); that is only a safety net, because the request
+  then holds two pooled connections (Hikari 10). **Kill switch `gfs.ucenje.belezi`** (default `true`; `false`, e.g. env
+  `GFS_UCENJE_BELEZI=false` passed to the container, needs no rebuild) stops every event and visit write; the new `vezbanja` columns keep filling (they
+  are part of the practice write), and `stanje_materijala` does not depend on it.
+- **Visit summary `POST /public/nalog/poseta`** (`PosetaCmd`, `PoseteUcenja.primi`): the front measures (active second = visible tab and a sign of
+  activity in the last 120 s; slide seen = at least 50 % of the slide or at least 50 % of the viewport height covered by it, for 2 s
+  (front rule); a summary every 60 s while active time grows and on hide / `pagehide`; hidden > 30 min starts a new visit id) and sends **cumulative** numbers. The only error is the shape: 400 `Neispravan zahtev.` for bad JSON, an
+  unknown enum value, a negative number, a list over 200 or with `null`, `poseta` not `[A-Za-z0-9_-]{8,40}` (the same message for all, only the
+  exception class is logged). Everything else is **204**, checked and cut silently:
+  - **Accepted only after an opening or within a chain** (`PoseteUcenja.otvaranje`), by the same student: either the opening is in the last 24 h
+    (the newest event of the same kind and object for `PREZENTACIJA`, `HTML`, `REZULTAT_TESTA`; for `VEZBANJE` a `vezbanja` row of that leaf,
+    `objekat_id` = leaf, drawn in the last 24 h), or (**chain rule**, for a page left open longer than a day) he already has a visit of the same kind and
+    object whose `poslednji_signal` (last summary) is in the last 24 h (`PosetaUcenjaRepository.lanac`, a scalar query run only when no opening is
+    found). Both bounds are inclusive. That keeps a merge into the open visit and a new visit id (after 30 min hidden) alive as long as summaries keep
+    coming at least once a day; a chain broken for more than 24 h is dropped until the next opening, and another student's chain never helps. A
+    chain starts only from an opening, so a forged summary for a foreign object still leaves no trace. `predmet_id` comes from the opening
+    (`VEZBANJE`: the leaf's subject in the bank), otherwise from the newest visit of the chain; `uredjaj` from the request, `rezim` from the first summary
+    that has one; the subject never comes from the client.
+  - **Caps:** `ukupno_sekundi` <= 21 600 (6 h) and <= the real time since the row's `pocetak` (the first summary) + 90 s; `aktivno` <= `ukupno`; the lists
+    keep only ids of slides of that presentation (one query, `SlajdRepository.idsPrezentacije`), at most 200; `slajdova_ukupno` and `najdalji_slajd` are cut
+    to the real slide count, `najdalji` <= `slajdova_ukupno`; `HTML`, `VEZBANJE` and `REZULTAT_TESTA` keep only the times. At most **120 new visits per
+    student per hour** (counted from the table; merging into an existing visit is never capped) and at most **60 front events per student per hour**
+    (`POST dogadjaj`); over a cap the answer is still 204, without a write. Check and insert are not atomic (overshoot at most the requests in flight).
+  - **Merge:** `GREATEST` per number and the union of the lists (stored ids first), in one short `READ COMMITTED` transaction (2 s): `INSERT ... ON
+    DUPLICATE KEY UPDATE id = id` (`PosetaUcenjaRepository.obezbedi`) first ensures the row, then `findForUpdate` locks and merges, so two first summaries
+    at once give one row without a deadlock or a duplicate key. A row of another kind or object under the same visit id is left alone. Never throws
+    (WARN like the events).
+- **Access:** `POST /public/nalog/dogadjaj` and `POST /public/nalog/poseta` are **STUDENT** in `PristupMatrica` (snapshot updated): no session 401, a teacher
+  (also with a student cookie in the same browser) 403, a computer session 403 `Na računaru je dostupan samo test.` (they are not in
+  `PristupMatrica.racunar()`). The front goes quiet on 401/403. **Nothing new for nginx** (`/api/public/nalog/` is already public, zone `gfs_public`).
+- **Practice (`VezbanjeStudenta`, V34 columns):** `NoviZadatakCmd.razlog` (`RazlogIzvlacenja` `PRVI` = the page drew on opening, `NIVO` = the student
+  changed the level, `NOVI` = "Novi zadatak"; without it `NOVI` when `novi=true`, else null for an old client; an unknown value is 400 `Neispravan format
+  podataka.`) and the drawn variant's `nivo` are stored only on a **new** draw (a returned untouched attempt stays as it was). Only an untouched attempt
+  followed by a `NOVI` draw is a skipped task. The first **counted** check (the one that raises `broj_provera`: not after the solution, not a refused
+  400/404/409) writes `prva_provera` and `prvo_uneto`, every counted check `poslednja_provera`, the first "Prikaži rešenje" `resenje_vreme`; times
+  through the `Clock`. `prvo_uneto` (`VezbanjeStudenta.prvoUneto`) = JSON `kljuc -> value` as graded (BROJ/TEKST trimmed strings, sorted option ids),
+  at most 2 000 code points and **valid JSON for every input the API accepts**: when too long, the longest text values are shortened (binary
+  search, never inside a surrogate pair, escapes counted). The last resort, when even keys and options with empty texts do not fit, cuts the whole
+  text to 2 000 code points and **is then not valid JSON**; the API cannot reach it (at most 10 fields with keys of up to 10 chars and 6 options:
+  under 1 500 chars). **Pre-V34 rows (`nivo IS NULL`; every new draw writes `nivo`)
+  get none of the timings**, also when worked on after the release, so "solution before trying" stays exact; their old columns change as before.
+  **The cleanup no longer deletes untouched attempts** (`CiscenjePrijave` lost that rule): a drawn but unworked task is data. As a result the
+  teacher statistic's attempt count (`StatistikaVezbanja`, `COUNT(*)`) now includes untouched draws. Those deleted before this release (older than 30
+  days at each hourly run) do not come back, so practice counts for periods before about (release date − 30 days) hold only worked attempts and are
+  not comparable with later ones.
+- **Weekly materials (`StanjeMaterijalaPosao`):** cron **`gfs.ucenje.stanje.cron`** (default `0 30 4 * * MON`, `-` disables it; the tests disable it and
+  call `upisi(<Monday>)`, which rejects any other day). One row per subject and week (`nedelja` = Monday) for **every** subject (zeros too, so the
+  history has no gaps): `prezentacija`, `slajdova`, `priprema` (presentations with `ispit`), `fajlova`, `aktivnih_varijanti` (AKTIVNA in the PREDAVANJE
+  bank), `otvorenih_tipova` (distinct bank nodes in `otvorene_teme` for any group; an open inner node counts once), `izvodjenja` (runs started in that
+  week's school year, any status), `predavanja` (lectures of that school year up to the week's Sunday). One aggregate read, then `INSERT ... ON
+  DUPLICATE KEY UPDATE` per subject in one transaction, so a second pass in the same week updates the same row, `upisano` included (the pass time
+  from the `Clock`, truncated to ms, the same for every subject of the pass). **Startup catch-up:** on
+  `ApplicationReadyEvent`, when the cron is not `-` and the current week has no row yet, it writes this week (Spring does not replay a missed trigger,
+  and the spot box may be off on Monday at 04:30); `upisano` then tells a catch-up row (e.g. Thursday) from the Monday 04:30 snapshot. Errors are only
+  a WARN with the class; never students or personal data.
+- **Rollback across V34:** additive, the old image starts and writes nothing new; but a practice task drawn by the new image and **checked under the
+  old one** gets `broj_provera > 0` without `prva_provera` (the old image does not know the column). Analysis therefore treats `prva_provera IS NULL
+  AND broj_provera > 0` on a row with `nivo` set as **unknown** (not "solution before trying"), just like pre-V34 rows (`nivo IS NULL`).
+- **Not in this release:** retention and pseudonymisation (spec 4.6: data with the name until the end of the school year after the student's last
+  active year, then one random replacement id per student in `dogadjaji_ucenja`, `posete_ucenja` and `vezbanja`, results copied to an archive under it;
+  earliest expiry 30.9.2028), the export for analysis and the analysis itself. They are a later plan item, due before 30.9.2028. Until then
+  `dogadjaji_ucenja` and `posete_ucenja` rows go only with their student, and `stanje_materijala` rows only with their subject (no FK on
+  `predmet_id`/`objekat_id` of the first two, so they outlive the object). **`vezbanja` rows also go with their variant:** `fk_vezbanja_varijanta`
+  (V20) is `ON DELETE CASCADE`, and deleting a variant or its bank group refuses only variants used in class or on a test (409 `Korišćeno na času;
+  arhiviraj.` / `Korišćeno na testu; arhiviraj.`), so deleting a practised variant or group deletes its practice attempts, worked ones included.
+  Spec 4.3 accepts this: variants opened for practice are archived, not deleted. The notice to students ("Šta GFS beleži", tab Ja) is front
+  work of the same release.
+- **Tests** (throwaway MySQL on 3307, own database: `SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3307/gftest_ucenje ./mvnw -B package`, never `shared-mysql`):
+  `V34MigracijaDbTest` (own database `<test db>_v34`, recreated per test: a filled DB stopped at V33 migrates, a second migrate is a no-op, V34 again
+  without history passes, the unique visit holds, `upisano` gets the DB default and refuses null, an early `stanje_materijala` without `upisano` gets
+  it; its `PRE_UCENJA` changes with the migration number), `UcenjeShemaDbTest` (columns, types, cascades, an old practice row),
+  `DnevnikUcenjaDbTest` (subject per kind, no student, teacher, switch, failing write, SQLState, caller transaction and rollback, locked table, `detalj`),
+  `NalogPresretacTest` (path bounds, per-device threshold, clock moved back, cleanup), `DogadjajiNalogaIT` (whole chain per event, 404 writes nothing,
+  `?pregled`, `/f` only for a student, push re-sync label, `NALOG` once in 10 min, exclusions, `/casovi` not excluded, classroom, teacher, failing write
+  keeps the answer), `NalogUcenjeRestIT` (only the three front kinds, `detalj`, 60/h, visit after opening, 120/h, 400, teacher 403, 401 and computer 403),
+  `PoseteUcenjaDbTest` (merge, 24 h rule, chain rule: merge and new visit after 24 h, broken chain, another student's chain, practice chain, all
+  caps, foreign slides, the race of two first summaries), `StanjeMaterijalaDbTest` (counts, school-year bounds, Monday only, schedule, catch-up,
+  `upisano`), `UredjajIzZahtevaTest`, `PrvoUnetoTest`, the new practice cases in `PortalDbTest` (level and reason, first
+  check once, solution time, solution before trying, pre-V34 row, untouched attempt still there after 31 days), `NalogPortalRestIT.razlogIzvlacenja`,
+  `PushTekstoviTest.jsonNosiVrstuSamoKadJeIma` (student test push `PROBA`, teacher none), `PushDbTest.probaStizeSifrovanaSaVapidZaglavljem` and the
+  `PristupMatricaTest` snapshot.
 
 ## Build & Run
 
@@ -1563,7 +1719,12 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   `V32` = online testovi (`V32__online_testovi.sql`, see "Online testovi (faze 1 i 2)"; claimed V31 on its branch, renumbered at the
   merge of `origin/staging`). `V33` = heartbeat of an online test shift (`V33__otkucaj_smene.sql`, same branch: nullable
   `test_smene.otkucaj` datetime(6); additive, an older image ignores it and simply has no outage compensation; see "Online testovi", "Nadoknada
-  zastoja"). **Next free version: `V34`.**
+  zastoja"). `V34` = podaci o učenju (`V34__podaci_o_ucenju.sql`, branch `feature/podaci-o-ucenju`; planned as V33, provisional until the merge
+  into `staging`, and `V34MigracijaDbTest.PRE_UCENJA` moves with it): tables `dogadjaji_ucenja`, `posete_ucenja`, `stanje_materijala` (FKs `ON DELETE
+  CASCADE`) and nullable `vezbanja.nivo`, `razlog`, `prva_provera`, `poslednja_provera`, `resenje_vreme`, `prvo_uneto`; idempotent and additive (an
+  older image ignores the tables and columns and records nothing; rollback needs no DB work, but during a rollback window the pre-V34 image's hourly
+  `CiscenjePrijave` again deletes untouched practice draws older than 30 days, so the skipped-task data this release keeps is lost for that
+  period). See "Podaci o učenju". **Next free version: `V35`.**
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose
