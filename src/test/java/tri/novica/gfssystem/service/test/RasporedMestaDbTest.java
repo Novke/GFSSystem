@@ -11,6 +11,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DeadlockLoserDataAccessException;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.ConnectionCallback;
@@ -18,6 +20,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.SimpleJdbcInsert;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 import tri.novica.gfssystem.dto.test.online.*;
 import tri.novica.gfssystem.entity.test.PrikazPoena;
@@ -35,11 +39,18 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -48,7 +59,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * Mesto studenta na online testu nad pravom MySQL bazom (spec učionica 5.1-5.3, 7.1): postavljanje sa prenosom na online testove
  * istog dana, zamena i izbacivanje po smeni, uklanjanje, provere tela i stanja, potvrda indeksa posle commit-a, učenje računara
  * (5.4: direktni i zamenski put), automatsko smeštanje posle ulaska sesijom računara (5.5, i kroz pravi lanac
- * {@code POST /public/nalog/testovi/{id}/ulaz}). Bez
+ * {@code POST /public/nalog/testovi/{id}/ulaz}) i paralelni testovi redosleda ključeva (spec 5.2, 11.1: dve niti, kuka zadrži
+ * jednu stranu posle prvog ključa, {@code cekajLockWait} umesto spavanja). Bez
  * {@code @Transactional}: svaki poziv servisa se commit-uje, test čisti za sobom (testove, kaskadom primerke i mesta, i učionice
  * koje je napravio; posađenu glavnu ne dira). Dve sopstvene učionice: „glavna” (5 × 3) i druga (3 × 3).
  */
@@ -65,6 +77,7 @@ class RasporedMestaDbTest {
     @Autowired SablonTestaService sabloni;
     @Autowired NadoknadaZastoja nadoknada;
     @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transakcije;
     @Autowired MockMvc mvc;
     @Autowired JsonMapper json;
 
@@ -1199,7 +1212,488 @@ class RasporedMestaDbTest {
         assertEquals(pre, racunari(), "računar nije ni viđen");
     }
 
+    // ---------------------------------------------------------------- paralelno (spec 5.2, 11.1)
+
+    /**
+     * {@code postavi} prvi: drži ključ T posle prvog ključa dok konzola istog testa ({@code obradiIstek}) ne čeka na njega. Obe strane
+     * se završe (bez 1213 i bez isteka čekanja); postavljanje vidi otvorenu smenu, konzola posle njega preda istekle i zatvori smenu,
+     * a mesto ostaje upisano.
+     */
+    @Test
+    void postaviNaspramKonzolePostaviPrvi() throws Exception {
+        long t = istekaoTest();
+        CountDownLatch aDrzi = new CountDownLatch(1);
+        CountDownLatch pustiA = new CountDownLatch(1);
+        raspored.kuka = k -> {
+            if (k == RasporedMesta.Korak.POSLE_TESTOVA) {
+                aDrzi.countDown();
+                cekaj(pustiA);
+            }
+        };
+        ExecutorService ex = Executors.newFixedThreadPool(2);
+        try {
+            Future<PostavljenoMesto> a = ex.submit(() -> postavi(t, ana, glavna, 1, 1));
+            cekaj(aDrzi);
+            Future<KonzolaTesta> b = ex.submit(() -> online.konzola(t));
+            cekajLockWait();
+            pustiA.countDown();
+
+            KonzolaTesta ka = uspeh(a).konzola();
+            KonzolaTesta kb = uspeh(b);
+            assertNull(ka.smena().zatvorena(), "postavljanje je prvo: smena je još otvorena");
+            assertEquals(StanjePrimerkaKonzole.RADI, red(ka, ana).stanje());
+            assertEquals(List.of(glavna, 1L, 1L), polozajInfo(red(ka, ana).mesto()));
+            assertNotNull(kb.smena().zatvorena(), "konzola posle postavljanja zatvori smenu");
+            for (long st : List.of(ana, bora)) {
+                assertEquals(StanjePrimerkaKonzole.PREDAO, red(kb, st).stanje());
+                assertEquals("ISTEK", red(kb, st).nacinPredaje());
+            }
+            assertEquals(List.of(glavna, 1L, 1L), polozajInfo(red(kb, ana).mesto()), "konzola vidi upisano mesto");
+        } finally {
+            zavrsi(ex, aDrzi, pustiA);
+        }
+        istekPredatIMestoUpisano(t);
+    }
+
+    /**
+     * Konzola prva: u svojoj transakciji zaključa test ({@code online.zakljucaj}), sačeka da {@code postavi} stane na ključ T, pa obradi
+     * istek i napravi konzolu. Obe strane se završe; postavljanje posle nje vidi zatvorenu smenu i predat primerak, a mesto ipak upiše
+     * (ciljni primerak se smešta i u zatvorenoj smeni).
+     */
+    @Test
+    void postaviNaspramKonzoleKonzolaPrva() throws Exception {
+        long t = istekaoTest();
+        CountDownLatch bDrzi = new CountDownLatch(1);
+        CountDownLatch pustiB = new CountDownLatch(1);
+        ExecutorService ex = Executors.newFixedThreadPool(2);
+        try {
+            Future<KonzolaTesta> b = ex.submit(() -> new TransactionTemplate(transakcije).execute(st -> {
+                var test = online.zakljucaj(t);
+                bDrzi.countDown();
+                cekaj(pustiB);
+                var smena = online.smena(test);
+                online.obradiIstek(test, smena);
+                return online.konzola(test, smena);
+            }));
+            cekaj(bDrzi);
+            Future<PostavljenoMesto> a = ex.submit(() -> postavi(t, ana, glavna, 1, 1));
+            cekajLockWait();
+            pustiB.countDown();
+
+            KonzolaTesta kb = uspeh(b);
+            KonzolaTesta ka = uspeh(a).konzola();
+            assertNotNull(kb.smena().zatvorena(), "konzola je prva zatvorila smenu");
+            assertNull(red(kb, ana).mesto(), "konzola je prva: mesta još nema");
+            assertNotNull(ka.smena().zatvorena(), "postavljanje vidi zatvorenu smenu");
+            assertEquals(StanjePrimerkaKonzole.PREDAO, red(ka, ana).stanje());
+            assertEquals(List.of(glavna, 1L, 1L), polozajInfo(red(ka, ana).mesto()));
+        } finally {
+            zavrsi(ex, bDrzi, pustiB);
+        }
+        istekPredatIMestoUpisano(t);
+    }
+
+    /**
+     * Predaja drži svoj primerak (P) pa traži deljeni ključ testa (FK upisa u {@code polaganja}), a {@code postavi} drži T pa traži P:
+     * InnoDB prekine tačno jednu stranu (1213), niko ne čeka do isteka (1205). Prekinut {@code postavi}: izuzetak koji
+     * {@code OnlineTestRest} pretvara u 409, mesta nema, predaja je upisana. Prekinuta predaja: primerak je i dalje {@code U_TOKU} bez
+     * polaganja, mesto je upisano, a ponovna predaja uspe. Ni na jednoj strani nema pola izmene.
+     */
+    @Test
+    void postaviNaspramPredaje() throws Exception {
+        long t = test(LocalDate.now(), false, List.of(ana));
+        usao(t, ana, rA);
+        online.pokreni(t);
+        long pa = primerak(t, ana);
+        CountDownLatch sDrzi = new CountDownLatch(1);
+        CountDownLatch pustiS = new CountDownLatch(1);
+        CountDownLatch aDrzi = new CountDownLatch(1);
+        CountDownLatch pustiA = new CountDownLatch(1);
+        raspored.kuka = k -> {
+            if (k == RasporedMesta.Korak.POSLE_TESTOVA) {
+                aDrzi.countDown();
+                cekaj(pustiA);
+            }
+        };
+        ExecutorService ex = Executors.newFixedThreadPool(2);
+        Throwable gA;
+        Throwable gS;
+        try {
+            Future<PolaganjeStudenta> s = ex.submit(() -> new TransactionTemplate(transakcije).execute(st -> {
+                zakljucajPrimerak(pa);
+                sDrzi.countDown();
+                cekaj(pustiS);
+                return polaganje.predaj(ana, rA, t);
+            }));
+            cekaj(sDrzi);
+            Future<PostavljenoMesto> a = ex.submit(() -> postavi(t, ana, glavna, 1, 1));
+            cekaj(aDrzi);
+            pustiS.countDown();
+            cekajLockWait();
+            pustiA.countDown();
+            gA = ishod(a);
+            gS = ishod(s);
+        } finally {
+            zavrsi(ex, sDrzi, pustiS, aDrzi, pustiA);
+        }
+
+        assertTrue((gA == null) != (gS == null), "tačno jedna strana je prekinuta: postavi=" + gA + ", predaja=" + gS);
+        Throwable g = gA != null ? gA : gS;
+        assertTrue(sqlKodovi(g).contains(1213), "zastoj (1213): " + g);
+        assertFalse(sqlKodovi(g).contains(1205), "bez isteka čekanja: " + g);
+        if (gA != null) {
+            assertTrue(u409(gA), "OnlineTestRest ga pretvara u 409: " + gA);
+            assertTrue(mesto(pa).isEmpty(), "mesta nema");
+            assertEquals("PREDAT", stanje(t, ana), "predaja je upisana");
+            assertEquals(1, polaganja(t));
+        } else {
+            assertEquals(List.of(glavna, 1L, 1L), polozajMesta(mesto(pa).orElseThrow(() -> new AssertionError("mesto nije upisano"))));
+            assertEquals("U_TOKU", stanje(t, ana), "predaja poništena");
+            assertNull(jdbc.queryForObject("select predato from test_primerci where id = ?", LocalDateTime.class, pa));
+            assertEquals(0, polaganja(t), "bez polaganja");
+            polaganje.predaj(ana, rA, t);
+            assertEquals("PREDAT", stanje(t, ana), "ponovna predaja uspe");
+            assertEquals(1, polaganja(t));
+            assertEquals(List.of(glavna, 1L, 1L), polozajMesta(mesto(pa).orElseThrow()), "mesto ostaje");
+        }
+    }
+
+    /**
+     * Smeštanje posle ulaska (pravi lanac {@code POST …/ulaz}) naspram {@code postavi} istog studenta i istog računara, u oba
+     * redosleda: obe strane se završe bez isteka čekanja. Smeštanje prvo: student sedne na računar ({@code RACUNAR}), pa ga
+     * postavljanje premesti i ostaje nastavnikovo mesto. Postavljanje prvo: smeštanje vidi {@code NASTAVNIK} i ništa ne radi.
+     * Odgovor ulaza je uvek 200 sa upisanim koracima 1 i 2. Drugi krug: drugi student, test i učionica, da se krugovi ne dodiruju.
+     */
+    @Test
+    void smestanjeNaspramPostavi() throws Exception {
+        smestanjeNaspramPostavi(true, ana, glavna);
+        smestanjeNaspramPostavi(false, bora, druga);
+    }
+
+    void smestanjeNaspramPostavi(boolean smestanjePrvo, long student, long ucionica) throws Exception {
+        long t = test(LocalDate.now(), false, List.of(student));
+        online.otvoriUlaz(t, new OtvoriUlazCmd(false));
+        Sesija s = sesija(student, "RACUNAR");
+        String vrednost = new TokenGenerator().novi();
+        String hes = TokenHash.od(vrednost);
+        racunar(hes, ucionica, 1, 2);
+        LocalDateTime pocetak = LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS);
+        RasporedMesta.Korak prvi = smestanjePrvo ? RasporedMesta.Korak.SMESTANJE_POSLE_TESTA : RasporedMesta.Korak.POSLE_TESTOVA;
+        CountDownLatch prviDrzi = new CountDownLatch(1);
+        CountDownLatch pustiPrvog = new CountDownLatch(1);
+        AtomicReference<Map<String, Object>> mestoPrePostavljanja = new AtomicReference<>();
+        AtomicInteger smesten = new AtomicInteger();
+        raspored.kuka = k -> {
+            if (k == prvi) {
+                prviDrzi.countDown();
+                cekaj(pustiPrvog);
+            } else if (k == RasporedMesta.Korak.POSLE_TESTOVA) {
+                mestoPrePostavljanja.set(mesto(primerak(t, student)).orElse(null));
+            }
+            if (k == RasporedMesta.Korak.SMESTANJE_PRE_RACUNARA) smesten.incrementAndGet();
+        };
+        Callable<MvcResult> smestanje = () -> ulaz(t, s, new Cookie(Kolacici.UREDJAJ, vrednost), 200);
+        Callable<PostavljenoMesto> postavljanje = () -> postavi(t, student, ucionica, 3, 3);
+        ExecutorService ex = Executors.newFixedThreadPool(2);
+        MvcResult r;
+        PostavljenoMesto pm;
+        try {
+            Future<MvcResult> x;
+            Future<PostavljenoMesto> a;
+            if (smestanjePrvo) {
+                x = ex.submit(smestanje);
+                cekaj(prviDrzi);
+                a = ex.submit(postavljanje);
+            } else {
+                a = ex.submit(postavljanje);
+                cekaj(prviDrzi);
+                x = ex.submit(smestanje);
+            }
+            cekajLockWait();
+            pustiPrvog.countDown();
+            r = uspeh(x);
+            pm = uspeh(a);
+        } finally {
+            zavrsi(ex, prviDrzi, pustiPrvog);
+        }
+
+        String krug = smestanjePrvo ? "smeštanje prvo: " : "postavljanje prvo: ";
+        PolaganjeStudenta p = json.readValue(r.getResponse().getContentAsString(), PolaganjeStudenta.class);
+        assertEquals(t, p.testId());
+        assertTrue(p.racunar());
+        assertEquals("U_TOKU", stanje(t, student), krug + "ulazak je upisan");
+        assertEquals(hes, oznakaRacunara(s.uredjajId()), krug + "korak 1 upisan");
+        assertFalse(((LocalDateTime) racunar(hes).orElseThrow().get("poslednji_put")).isBefore(pocetak), krug + "korak 2 upisan");
+        if (smestanjePrvo) {
+            Map<String, Object> pre = mestoPrePostavljanja.get();
+            assertNotNull(pre, krug + "postavljanje vidi mesto koje je smeštanje upisalo");
+            assertEquals(List.of(ucionica, 1L, 2L), polozajMesta(pre));
+            assertEquals(MestaTesta.RACUNAR, pre.get("postavio"));
+            assertEquals(1, smesten.get(), krug + "smeštanje je upisalo mesto");
+        } else {
+            assertEquals(0, smesten.get(), krug + "smeštanje vidi NASTAVNIK i ništa ne radi");
+        }
+        Map<String, Object> m = mesto(primerak(t, student)).orElseThrow(() -> new AssertionError(krug + "nema mesta"));
+        assertEquals(List.of(ucionica, 3L, 3L), polozajMesta(m), krug + "ostaje nastavnikovo mesto");
+        assertEquals(MestaTesta.NASTAVNIK, m.get("postavio"));
+        assertEquals(red(pm.konzola(), student).mesto().postavljeno(), m.get("postavljeno"), krug + "red je onaj iz postavljanja");
+        assertEquals(1, mestaNa(t));
+        assertEquals(List.of(ucionica, 3L, 3L), polozaj(racunar(hes).orElseThrow()), krug + "računar je naučen na mestu nastavnika");
+    }
+
+    /**
+     * Review Focus 1: Ana i Bora se u isto vreme postavljaju na (1, 1) iste smene. Prva drži ključ T; druga čeka na njemu, pa uspe
+     * (Ana je izbačena, jer Bora nema staro mesto) ili dobije 409. U bazi je na (1, 1) uvek tačno jedan red i nijedno mesto smene nema
+     * dva studenta.
+     */
+    @Test
+    void dvaPostavljanjaNaIstoMesto() throws Exception {
+        long t = test(LocalDate.now());
+        usao(t, ana, rA);
+        usao(t, bora, rB);
+        AtomicBoolean zadrzan = new AtomicBoolean();
+        CountDownLatch prviDrzi = new CountDownLatch(1);
+        CountDownLatch pustiPrvog = new CountDownLatch(1);
+        raspored.kuka = k -> {
+            if (k == RasporedMesta.Korak.POSLE_TESTOVA && zadrzan.compareAndSet(false, true)) {
+                prviDrzi.countDown();
+                cekaj(pustiPrvog);
+            }
+        };
+        ExecutorService ex = Executors.newFixedThreadPool(2);
+        PostavljenoMesto prvo;
+        Future<PostavljenoMesto> b;
+        Throwable gB;
+        try {
+            Future<PostavljenoMesto> a = ex.submit(() -> postavi(t, ana, glavna, 1, 1));
+            cekaj(prviDrzi);
+            b = ex.submit(() -> postavi(t, bora, glavna, 1, 1));
+            cekajLockWait();
+            pustiPrvog.countDown();
+            prvo = uspeh(a);
+            gB = ishod(b);
+        } finally {
+            zavrsi(ex, prviDrzi, pustiPrvog);
+        }
+
+        assertEquals(List.of(glavna, 1L, 1L), polozajInfo(red(prvo.konzola(), ana).mesto()), "prvo postavljanje je uspelo");
+        assertEquals(1, jdbc.queryForObject("select count(*) from mesta_na_testu where smena_id = ? and ucionica_id = ? "
+                + "and red = 1 and kolona = 1", Integer.class, smenaId(t), glavna), "na (1, 1) je tačno jedan red");
+        assertEquals(0, jdbc.queryForObject("select count(*) from (select 1 from mesta_na_testu where smena_id = ? "
+                + "group by ucionica_id, red, kolona having count(*) > 1) x", Integer.class, smenaId(t)), "nijedno mesto sa dva studenta");
+        if (gB == null) {
+            KonzolaTesta drugo = uspeh(b).konzola();
+            assertEquals(List.of(glavna, 1L, 1L), polozajMesta(mesto(primerak(t, bora)).orElseThrow()), "Bora je na (1, 1)");
+            assertTrue(mesto(primerak(t, ana)).isEmpty(), "Ana je izbačena");
+            assertNull(red(drugo, ana).mesto());
+            assertEquals(List.of(glavna, 1L, 1L), polozajInfo(red(drugo, bora).mesto()));
+        } else {
+            assertTrue(u409(gB) || gB instanceof SystemException se && se.getCode() == 409, "drugo dobije 409: " + gB);
+            assertFalse(sqlKodovi(gB).contains(1205), "bez isteka čekanja: " + gB);
+            assertEquals(List.of(glavna, 1L, 1L), polozajMesta(mesto(primerak(t, ana)).orElseThrow()), "Ana ostaje na (1, 1)");
+            assertTrue(mesto(primerak(t, bora)).isEmpty());
+        }
+    }
+
+    /**
+     * Spec 11.1 (ulaz 5.5) „1213 kad InnoDB prekine baš smeštanje”, pravim zastojem: smeštanje drži T i traži P, a predaja istog
+     * studenta drži P i traži deljeni ključ T (FK upisa u {@code polaganja}). Predaja je teža (30 događaja pre predaje), pa InnoDB po
+     * pravilu žrtvuje smeštanje: odgovor ulaza je i dalje 200, koraci 1 i 2 su upisani, mesta nema, predaja prolazi. Ako ipak prekine
+     * predaju: student je smešten, primerak {@code U_TOKU}, ponovna predaja uspe. Niko ne čeka do isteka.
+     */
+    @Test
+    void smestanjeNaspramPredaje() throws Exception {
+        long t = test(LocalDate.now(), false, List.of(ana));
+        online.otvoriUlaz(t, new OtvoriUlazCmd(false));
+        online.pokreni(t);
+        Sesija s = sesija(ana, "RACUNAR");
+        String vrednost = new TokenGenerator().novi();
+        String hes = TokenHash.od(vrednost);
+        racunar(hes, glavna, 2, 3);
+        LocalDateTime pocetak = LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS);
+        long zastojaPre = zastoja();
+        CountDownLatch xDrzi = new CountDownLatch(1);
+        CountDownLatch pustiX = new CountDownLatch(1);
+        AtomicInteger smesten = new AtomicInteger();
+        raspored.kuka = k -> {
+            if (k == RasporedMesta.Korak.SMESTANJE_POSLE_TESTA) {
+                xDrzi.countDown();
+                cekaj(pustiX);
+            }
+            if (k == RasporedMesta.Korak.SMESTANJE_PRE_RACUNARA) smesten.incrementAndGet();
+        };
+        ExecutorService ex = Executors.newFixedThreadPool(2);
+        long pa = primerak(t, ana);
+        MvcResult r;
+        Throwable gS;
+        try {
+            Future<MvcResult> x = ex.submit(() -> ulaz(t, s, new Cookie(Kolacici.UREDJAJ, vrednost), 200));
+            cekaj(xDrzi);
+            Future<PolaganjeStudenta> predaja = ex.submit(() -> new TransactionTemplate(transakcije).execute(st -> {
+                zakljucajPrimerak(pa);
+                for (int i = 0; i < 30; i++) {
+                    jdbc.update("insert into test_dogadjaji (primerak_id, vreme, vrsta) values (?, now(6), 'NAPUSTIO')", pa);
+                }
+                return polaganje.predaj(ana, s.uredjajId(), t);
+            }));
+            cekajLockWait();
+            pustiX.countDown();
+            r = uspeh(x);
+            gS = ishod(predaja);
+        } finally {
+            zavrsi(ex, xDrzi, pustiX);
+        }
+
+        assertTrue(zastoja() > zastojaPre, "InnoDB je prijavio zastoj");
+        PolaganjeStudenta p = json.readValue(r.getResponse().getContentAsString(), PolaganjeStudenta.class);
+        assertEquals(t, p.testId());
+        assertTrue(p.racunar());
+        assertNotNull(kolacicUredjaja(r), "oznaka je obnovljena");
+        assertEquals(hes, oznakaRacunara(s.uredjajId()), "korak 1 upisan");
+        assertFalse(((LocalDateTime) racunar(hes).orElseThrow().get("poslednji_put")).isBefore(pocetak), "korak 2 upisan");
+        if (gS == null) {
+            assertEquals(0, smesten.get(), "smeštanje je prekinuto pre upisa");
+            assertTrue(mesto(pa).isEmpty(), "mesta nema");
+            assertEquals("PREDAT", stanje(t, ana), "predaja je prošla");
+            assertEquals(1, polaganja(t));
+        } else {
+            assertTrue(sqlKodovi(gS).contains(1213), "zastoj (1213): " + gS);
+            assertFalse(sqlKodovi(gS).contains(1205), "bez isteka čekanja: " + gS);
+            assertEquals(List.of(glavna, 2L, 3L), polozajMesta(mesto(pa).orElseThrow(() -> new AssertionError("nije smešten"))));
+            assertEquals("U_TOKU", stanje(t, ana), "predaja poništena");
+            assertEquals(0, polaganja(t));
+            polaganje.predaj(ana, s.uredjajId(), t);
+            assertEquals("PREDAT", stanje(t, ana), "ponovna predaja uspe");
+        }
+    }
+
     // ---------------------------------------------------------------- pomoćno
+
+    /**
+     * Čeka da bar jedna veza ove baze stoji na ključu, najviše 5 s, umesto spavanja. Izvor je
+     * {@code performance_schema.data_lock_waits}, a ne {@code information_schema.innodb_trx} iz plana: MySQL 8.0 u {@code innodb_trx}
+     * ne prikazuje transakciju koja je do tada samo zaključavala čitanjem (još nema svoj id), pa baš ta čekanja (ključ T pre
+     * prvog upisa) tamo ne bi bila vidljiva. MySQL na 3307 dele i druge trake, pa se broje samo veze ove baze.
+     */
+    void cekajLockWait() {
+        long kraj = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < kraj) {
+            Integer n = jdbc.queryForObject("""
+                    select count(*) from performance_schema.data_lock_waits w
+                    join performance_schema.threads t on t.thread_id = w.requesting_thread_id
+                    where t.processlist_db = database()""", Integer.class);
+            if (n != null && n >= 1) return;
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+        }
+        fail("posle 5 s nijedna veza ove baze ne čeka ključ");
+    }
+
+    /** Čekanje na drugu nit u testu (najviše 15 s). */
+    static void cekaj(CountDownLatch brana) {
+        try {
+            if (!brana.await(15, TimeUnit.SECONDS)) throw new IllegalStateException("druga strana nije stigla za 15 s");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Pusti sve brane (i posle pada testa, da nijedna nit ne drži ključ dok {@code tearDown} briše) i sačeka niti. */
+    static void zavrsi(ExecutorService ex, CountDownLatch... brane) throws InterruptedException {
+        for (CountDownLatch b : brane) {
+            while (b.getCount() > 0) b.countDown();
+        }
+        ex.shutdown();
+        if (!ex.awaitTermination(30, TimeUnit.SECONDS)) ex.shutdownNow();
+    }
+
+    /** Rezultat strane koja mora da uspe za najviše 15 s (bez isteka čekanja). */
+    static <T> T uspeh(Future<T> f) {
+        try {
+            return f.get(15, TimeUnit.SECONDS);
+        } catch (ExecutionException e) {
+            throw new AssertionError("strana nije uspela: " + e.getCause(), e.getCause());
+        } catch (TimeoutException e) {
+            throw new AssertionError("strana se nije završila za 15 s (čeka ključ do isteka?)", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
+    /** Izuzetak strane ili {@code null} kad je uspela; mora da se završi za najviše 15 s. */
+    static Throwable ishod(Future<?> f) {
+        try {
+            f.get(15, TimeUnit.SECONDS);
+            return null;
+        } catch (ExecutionException e) {
+            return e.getCause();
+        } catch (TimeoutException e) {
+            throw new AssertionError("strana se nije završila za 15 s (čeka ključ do isteka?)", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
+    /** MySQL kodovi grešaka u lancu uzroka (1213 zastoj, 1205 isteklo čekanje). */
+    static Set<Integer> sqlKodovi(Throwable g) {
+        Set<Integer> r = new TreeSet<>();
+        for (Throwable x = g; x != null; x = x.getCause() == x ? null : x.getCause()) {
+            if (x instanceof SQLException s) r.add(s.getErrorCode());
+        }
+        return r;
+    }
+
+    /** Isti spisak kao {@code OnlineTestRest.postaviMesto}: ti izuzeci postaju 409 {@code MESTO_SE_MENJA}. */
+    static boolean u409(Throwable g) {
+        return g instanceof PessimisticLockingFailureException || g instanceof jakarta.persistence.PessimisticLockException
+                || g instanceof jakarta.persistence.LockTimeoutException || g instanceof DuplicateKeyException;
+    }
+
+    /** Ključ P iz tekuće transakcije (JDBC deli vezu sa JPA transakcijom). */
+    void zakljucajPrimerak(long primerakId) {
+        jdbc.queryForList("select id from test_primerci where id = ? for update", Long.class, primerakId);
+    }
+
+    /** Brojač zastoja servera ({@code innodb_metrics.lock_deadlocks}); druge trake ga samo povećavaju. */
+    long zastoja() {
+        return jdbc.queryForObject("select count from information_schema.innodb_metrics where name = 'lock_deadlocks'", Long.class);
+    }
+
+    int polaganja(long testId) {
+        return jdbc.queryForObject("select count(*) from polaganja where test_id = ?", Integer.class, testId);
+    }
+
+    /** Ana i Bora su ušle, test je pokrenut i pomeren 35 min unazad (traje 30): obema je rok prošao, smena još nije zatvorena. */
+    long istekaoTest() {
+        long t = test(LocalDate.now(), false, List.of(ana, bora));
+        usao(t, ana, rA);
+        usao(t, bora, rB);
+        online.pokreni(t);
+        unazad(t, 35);
+        return t;
+    }
+
+    /** Posle postavljanja i konzole, u bilo kom redosledu: smena zatvorena, obe predate (ISTEK, sa polaganjem), Anino mesto upisano. */
+    void istekPredatIMestoUpisano(long t) {
+        assertNotNull(jdbc.queryForObject("select zatvorena from test_smene where test_id = ?", LocalDateTime.class, t), "smena zatvorena");
+        for (long st : List.of(ana, bora)) {
+            assertEquals("PREDAT", stanje(t, st));
+            assertEquals("ISTEK", jdbc.queryForObject("select nacin_predaje from test_primerci where test_id = ? and student_id = ?",
+                    String.class, t, st));
+        }
+        assertEquals(2, polaganja(t), "obe predaje su upisale polaganje");
+        Map<String, Object> m = mesto(primerak(t, ana)).orElseThrow(() -> new AssertionError("mesto nije upisano"));
+        assertEquals(List.of(glavna, 1L, 1L), polozajMesta(m));
+        assertEquals(MestaTesta.NASTAVNIK, m.get("postavio"));
+        assertEquals(1, mestaNa(t));
+    }
+
+    static List<Long> polozajInfo(MestoInfo m) {
+        assertNotNull(m, "nema mesta");
+        return List.of(m.ucionicaId(), (long) m.red(), (long) m.kolona());
+    }
 
     /** Uređaj sa poznatim tokenom kolačića {@code gfs_student} (sesija za pravi lanac). */
     record Sesija(Cookie kolacic, long uredjajId) {
