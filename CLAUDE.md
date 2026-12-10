@@ -1552,8 +1552,8 @@ fixed at the merge, see "Database").
   `GFS_UCENJE_BELEZI=false` passed to the container, needs no rebuild) stops every event and visit write; the new `vezbanja` columns keep filling (they
   are part of the practice write), and `stanje_materijala` does not depend on it.
 - **Visit summary `POST /public/nalog/poseta`** (`PosetaCmd`, `PoseteUcenja.primi`): the front measures (active second = visible tab and a sign of
-  activity in the last 120 s; slide seen = at least 50 % on screen for 2 s; a summary every 60 s while active time grows and on hide / `pagehide`;
-  hidden > 30 min starts a new visit id) and sends **cumulative** numbers. The only error is the shape: 400 `Neispravan zahtev.` for bad JSON, an
+  activity in the last 120 s; slide seen = at least 50 % of the slide or at least 50 % of the viewport height covered by it, for 2 s
+  (front rule); a summary every 60 s while active time grows and on hide / `pagehide`; hidden > 30 min starts a new visit id) and sends **cumulative** numbers. The only error is the shape: 400 `Neispravan zahtev.` for bad JSON, an
   unknown enum value, a negative number, a list over 200 or with `null`, `poseta` not `[A-Za-z0-9_-]{8,40}` (the same message for all, only the
   exception class is logged). Everything else is **204**, checked and cut silently:
   - **Accepted only after an opening or within a chain** (`PoseteUcenja.otvaranje`), by the same student: either the opening is in the last 24 h
