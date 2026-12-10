@@ -90,10 +90,12 @@ public class NalogPublicRest {
         return Map.of("poruka", "Javili smo nastavniku.");
     }
 
+    /** Prijavljen student i važeća nastavnička sesija ovog pregledača ({@link NalogStanjeInfo}); bez sesije oba {@code false}. */
     @GetMapping("stanje")
     @ResponseStatus(HttpStatus.OK)
     public NalogStanjeInfo stanje() {
-        return new NalogStanjeInfo(StudentAutentikacija.trenutna().isPresent());
+        return new NalogStanjeInfo(StudentAutentikacija.trenutna().isPresent(),
+                NastavnikAutentikacija.trenutna().isPresent());
     }
 
     /**

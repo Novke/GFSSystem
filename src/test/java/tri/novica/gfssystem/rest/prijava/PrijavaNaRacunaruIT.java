@@ -417,6 +417,40 @@ class PrijavaNaRacunaruIT {
                 TokenHash.od(token));
     }
 
+    // ---- GET /public/nalog/stanje: nastavnik (nalaz 13 završnog pregleda) ----
+
+    /**
+     * {@code nastavnik} je {@code true} samo uz važeću nastavničku sesiju (front na koraku „telefon” strane {@code /test}
+     * tada nudi link „Testovi”); nastavnik ima prednost, pa uz oba kolačića {@code prijavljen} ostaje {@code false}.
+     */
+    @Test
+    void stanjeNosiNastavnika() throws Exception {
+        mvc.perform(get("/public/nalog/stanje").with(saIp()))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"prijavljen\":false,\"nastavnik\":false}", JsonCompareMode.STRICT));
+
+        Student s = studenti.napravi("stanje@example.test");
+        String student = prijaviSe(s, "");
+        mvc.perform(get("/public/nalog/stanje").with(saIp()).with(kolacic(Kolacici.STUDENT, student)))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"prijavljen\":true,\"nastavnik\":false}", JsonCompareMode.STRICT));
+
+        String nastavnik = PrijavaTestUtil.nastavnickiKolacic(nastavnici);
+        mvc.perform(get("/public/nalog/stanje").with(saIp()).with(PrijavaTestUtil.kaoNastavnik(nastavnik)))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"prijavljen\":false,\"nastavnik\":true}", JsonCompareMode.STRICT));
+        mvc.perform(get("/public/nalog/stanje").with(saIp()).with(kolacic(Kolacici.STUDENT, student))
+                        .with(PrijavaTestUtil.kaoNastavnik(nastavnik)))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"prijavljen\":false,\"nastavnik\":true}", JsonCompareMode.STRICT));
+
+        // nevažeća nastavnička sesija nije nastavnik
+        nastavnici.odjavi(nastavnik.substring(nastavnik.indexOf('=') + 1));
+        mvc.perform(get("/public/nalog/stanje").with(saIp()).with(PrijavaTestUtil.kaoNastavnik(nastavnik)))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"prijavljen\":false,\"nastavnik\":false}", JsonCompareMode.STRICT));
+    }
+
     // ---- POST /public/nalog/prijava: zapamti (spec 3 i 4.1) ----
 
     @Test

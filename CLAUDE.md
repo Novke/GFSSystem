@@ -1680,7 +1680,10 @@ of its own for either.
   `istice` (`LocalDateTime`, ISO local time without a zone: seconds always, milliseconds when the `datetime(3)` value has them, e.g.
   `2031-03-10T21:00:11` or `2026-12-09T22:40:00.123`; the front shows `HH:mm` as `istice.slice(11, 16)`, no time-zone conversion). The same record goes to the student (`StudentJaInfo.uredjaji`, tab Ja) and to the teacher's
   card (`GET /studenti/{id}/nalog`, `StudentNalogServis` -> `StudentskaPrijava.uredjaji`). `StudentJaInfo` ends with `kratkaSesija` (boolean: this
-  device is short); `ja` reads the current device once and takes `nacin` and `kratkaSesija` from it. A front on an old backend sees `undefined`.
+  device is short); `ja` reads the current device once and takes `nacin` and `kratkaSesija` from it. `NalogStanjeInfo(prijavljen, nastavnik)`
+  (`GET /public/nalog/stanje`, still ANONIMNO): `nastavnik` (last field) is true when the request carries a valid `gfs_nastavnik` session (the
+  teacher wins in the filter, so `prijavljen` is then false); the `/test` step "telefon" shows the link "Testovi" for it (spec 5.9). A front on an
+  old backend sees `undefined`.
 - **Rollback to an image from before this release:** the older image would extend a short device to 365 days on first use and give it a
   persistent cookie. Before the rollback (with a fresh `gfs-backup`) revoke the short devices:
   `update studentski_uredjaji set opozvan = now(3) where nacin = 'KOD' and opozvan is null and istice <= prvi_ulaz + interval 1 day;`
@@ -1695,7 +1698,7 @@ of its own for either.
   real filters over MySQL; own movable clock `Sat` with `pomeri`/`postavi` and `@Primary` `SatConfig`, because `PomerljivSat` is package-private in
   `service/prijava`; `@BeforeEach` moves it 11 s so the `test-u-toku` cache expires between tests; `test-u-toku` anonymous/with RACUNAR/with the
   teacher, every condition of the query and the cache, an LTI device and a teacher session 11 min later not extended and no `Set-Cookie`, the
-  exception only for the exact path; long and short `KOD`, `racunar` precedence, the short device after 11 min and after
+  exception only for the exact path; `stanje` with `nastavnik`; long and short `KOD`, `racunar` precedence, the short device after 11 min and after
   12 h + 1 s, a short phone approving a computer, the teacher card, `zapamti` of a wrong type), plus `PristupMatricaTest` (snapshot row,
   `RACUNAR_SME_U_NALOGU`) and `PristupMatricaKlasaTest.racunarSmeSamoTest`. Database `gftest_racunar` on the throwaway MySQL:
   `SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3307/gftest_racunar ./mvnw -B -Dtest='StudentskaPrijavaKratkaTest,TestUTokuServisTest,GfsAutentikacijaFilterBezIdentitetaTest,PrijavaNaRacunaruIT' test`.
