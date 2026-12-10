@@ -914,7 +914,7 @@ Spec: `docs/superpowers/specs/2026-10-19-prijava-design.md` in the wrapper repo 
 - **Cleanup** (`CiscenjePrijave`, `@Scheduled(cron = "${gfs.prijava.ciscenje.cron:0 7 * * * *}")` (hourly at :07; `-` disables it, the test properties do, and `CiscenjePrijaveIT` calls `ocisti()` directly), batches of 5000): `pokusaji` > 2 days, `kodovi_za_prijavu` > 1 day, `lti_stanja`
   and `lti_povezivanja` expired (or the pairing used) > 1 hour ago (each `GET /public/lti/prijava` writes a state row and has no app
   rate limit), expired or revoked `nastavnicke_sesije` / `studentski_uredjaji` > 30 days, resolved `obavestenja` > 180 days (open ones never).
-  Practice attempts (`vezbanja`) are never deleted, untouched ones included ("Podaci o učenju"). The 1/h
+  The cleanup no longer deletes practice attempts (`vezbanja`), untouched ones included ("Podaci o učenju"). The 1/h
   teacher-mail rule reads `MEJL_NASTAVNIKU*` rows and the 1/24 h `PREVISE_KODOVA` rule reads resolved notifications, both survive far longer than their windows.
 - **Moodle LTI 1.3** (`service/lti/`, `rest/lti/`, `/public/lti/*`; teacher API `GET|POST|PUT|DELETE /lti/registracije`, `GET /lti/registracije/vrednosti`):
   - `GET|POST /public/lti/prijava` (OIDC login initiation, ANONIMNO) answers **302** to the platform's auth URL (or to `/nalog/moodle?greska=<kod>`);
@@ -1131,8 +1131,9 @@ Package `portal` in `entity`, `repository`, `service`, `rest`, `dto`.
   class) and returns only true/false per field; after "Prikaži rešenje" a check still answers but counts nothing (`brojProvera`,
   `prvaProveraTacno`, `tacno` unchanged). `resenje` returns `resenjeSvgId` and `tacneVrednosti`. Both go through `pokusajId` + the session
   student (`findForUpdate`), and re-check that the variant is still AKTIVNA and its leaf still open (else 404). 409 `Za ovaj nivo nema zadataka.`
-  / `Ovaj tip trenutno nema zadataka.`. No points, no activities. Attempts are never deleted, untouched ones included (they used to go after 30
-  days; see "Podaci o učenju" for the V34 timing columns).
+  / `Ovaj tip trenutno nema zadataka.`. No points, no activities. The cleanup no longer deletes attempts, untouched ones included (they used to go
+  after 30 days); an attempt goes only with its student or its variant (FK `ON DELETE CASCADE`, see "Podaci o učenju", which also has the V34
+  timing columns).
 - **History (`IstorijaStudenta`):** my tasks from class = `zadatak_dodele` of participants with `student_id` = me in `ZAVRSENO` runs, everything from
   the round snapshot (solution shown even if not released in class); review = current slide version, only visible slides, DTO `SlajdPregleda`
   without `beleske`/`serija`/`izvor` (PLATNO without strokes). **PITANJE comes from the round snapshot** of the newest round of that slide in an
@@ -1147,7 +1148,9 @@ Package `portal` in `entity`, `repository`, `service`, `rest`, `dto`.
   deadlocked. A student sees only his own row of his **own** group's publication, and only a publication from the current school year (a
   repeater's old group does not show last year's proposal).
 - **Statistics:** `GET /predmeti/{id}/vezbanje/statistika?grupa=&od=&do=` (`StatistikaVezbanja`), aggregate per leaf only. The attempt count is
-  `COUNT(*)` of the draws, so since untouched attempts are kept ("Podaci o učenju") it includes them for every period, older ones too.
+  `COUNT(*)` of the draws, so since untouched attempts are kept ("Podaci o učenju") it includes them. Untouched attempts the old cleanup
+  deleted before this release do not come back: counts for periods before about (release date − 30 days) hold only worked attempts and are not
+  comparable with later ones.
 - **Student paths** (all STUDENT in `PristupMatrica`, OSIV off under `/public/nalog/**`, DTOs built in the service transaction): `GET
   /public/nalog/predmeti`, `GET /public/nalog/predmeti/{id}/{prisustvo,vezbanje,moji-zadaci,prezentacije,ocena}`, `GET
   /public/nalog/prezentacije/{id}`, `POST /public/nalog/vezbanje`, `POST /public/nalog/vezbanje/{pokusajId}/{provera,resenje}`, `GET|PUT
@@ -1498,7 +1501,9 @@ fixed at the merge, see "Database").
   never compare the text), `tacnih_otkriveno`, `rezim` `PREGLEDAC` | `APLIKACIJA`, `uredjaj`), `stanje_materijala` (one row per subject and week,
   `UNIQUE(predmet_id, nedelja)`, FK `ON DELETE CASCADE` on the subject) and nullable `vezbanja` columns `nivo`, `razlog`, `prva_provera`,
   `poslednja_provera`, `resenje_vreme`, `prvo_uneto` varchar(2000). Enum columns are varchar with `@Enumerated(STRING)` + `@JdbcTypeCode(VARCHAR)`.
-- **What never goes in:** IP, User-Agent (only read to guess the device), name, index, mail or any free text: the new tables carry only `student_id`.
+- **What never goes in:** IP, User-Agent (only read to guess the device), name, index, mail or free text: the new tables carry only `student_id`.
+  The one exception is `vezbanja.prvo_uneto`, the student's own answer to a practice task as he typed it (spec 4.7 excludes only text typed outside
+  a task answer).
   Teacher requests (the `gfs_nastavnik` cookie wins over `gfs_student`, so there is no student identity), MCP and anonymous requests are never recorded.
   Quick-poll votes are never joined with this data (spec 4.7). Deleting a student deletes his rows.
 - **Event kinds and where they are written.** All server kinds are written on existing routes after the service returned successfully, so a 404,
@@ -1523,8 +1528,9 @@ fixed at the merge, see "Database").
     `/stanje` (spec 4.1: polling in class or test, login) and `/poseta`, `/dogadjaj` (measuring traffic such as a summary sent on `pagehide` after leaving
     is no visit); exact prefix or prefix + `/` (`/cas` does not cover `/casovi`). Uživo (`/public/uzivo/**`, `/public/ws`), the board files
     (`/public/fajlovi`, front `/f`) and `/public/upis` are outside `/public/nalog` and never make `NALOG`.
-  - **`detalj`** is never free text: `DnevnikUcenja.ocistiDetalj` accepts only `[a-z0-9_-]{1,40}`, then drops digits and dashes at the ends
-    (`otkazan-123` -> `otkazan`), else null. For `OBAVESTENJE_DODIR` it is the **kind of the student's bell row, lower-cased** (`otkazan_cas`): the service
+  - **`detalj`** is never free text: `DnevnikUcenja.ocistiDetalj` accepts only `[a-z0-9_-]{1,40}`, then removes **every** digit and after that
+    only the leading and trailing dashes (`otkazan-123` -> `otkazan`, `a1b` -> `ab`, `a-1-b` -> `a--b`); an empty result or anything else is null.
+    For `OBAVESTENJE_DODIR` it is the **kind of the student's bell row, lower-cased** (`otkazan_cas`): the service
     worker reads it from the new optional last field `vrsta` of the push JSON (`PushPoruka.vrsta`, name of `VrstaStudentskogObavestenja`, set by
     `StudentskaObavestenja` for bell pushes; test and teacher pushes have none and their JSON is byte for byte as before). The push tag (`oznaka`) is not
     used, because tags like `cas-...` cover both "otkazan" and "ipak se održava". The two other front kinds never keep a `detalj`.
@@ -1532,10 +1538,11 @@ fixed at the merge, see "Database").
     either header otherwise -> `RACUNAR`; neither -> null.
 - **Write rule (`DnevnikUcenja.zabelezi(vrsta, objekatId, detalj)`):** called **only from controllers (or the interceptor) after the service returned,
   outside any transaction**; the student comes only from the session. The insert is `UpisUcenja.upisi`, its own `REQUIRES_NEW` transaction with a
-  **2 s timeout**, so a locked table never delays the answer. It **never throws and never changes the student's answer** (a failing write gives the
-  same status and body); a failure is one WARN with the kind, the exception class and the `SQLState` of the deepest `SQLException`, never the exception
-  message (it can carry values). Called inside a caller's transaction it defers the insert to `afterCommit` (none on rollback); that is only a safety
-  net, because the request then holds two pooled connections (Hikari 10). **Kill switch `gfs.ucenje.belezi`** (default `true`; `false`, e.g. env
+  **2 s timeout**, so a locked table delays the student's answer by at most about 2 s (the query timeout), never longer.
+  It **never throws and never changes the student's answer** (a failing write gives the same status and body); a failure is one WARN with the
+  kind, the exception class and the `SQLState` of the deepest `SQLException`, never the exception message (it can carry values).
+  Called inside a caller's transaction it defers the insert to `afterCommit` (none on rollback); that is only a safety net, because the request
+  then holds two pooled connections (Hikari 10). **Kill switch `gfs.ucenje.belezi`** (default `true`; `false`, e.g. env
   `GFS_UCENJE_BELEZI=false` passed to the container, needs no rebuild) stops every event and visit write; the new `vezbanja` columns keep filling (they
   are part of the practice write), and `stanje_materijala` does not depend on it.
 - **Visit summary `POST /public/nalog/poseta`** (`PosetaCmd`, `PoseteUcenja.primi`): the front measures (active second = visible tab and a sign of
@@ -1565,11 +1572,15 @@ fixed at the merge, see "Database").
   followed by a `NOVI` draw is a skipped task. The first **counted** check (the one that raises `broj_provera`: not after the solution, not a refused
   400/404/409) writes `prva_provera` and `prvo_uneto`, every counted check `poslednja_provera`, the first "Prikaži rešenje" `resenje_vreme`; times
   through the `Clock`. `prvo_uneto` (`VezbanjeStudenta.prvoUneto`) = JSON `kljuc -> value` as graded (BROJ/TEKST trimmed strings, sorted option ids),
-  at most 2 000 code points and **always valid JSON**: when too long, the longest text values are shortened (binary search, never inside a surrogate
-  pair, escapes counted); cutting the whole text is a last resort the API cannot reach. **Pre-V34 rows (`nivo IS NULL`; every new draw writes `nivo`)
+  at most 2 000 code points and **valid JSON for every input the API accepts**: when too long, the longest text values are shortened (binary
+  search, never inside a surrogate pair, escapes counted). The last resort, when even keys and options with empty texts do not fit, cuts the whole
+  text to 2 000 code points and **is then not valid JSON**; the API cannot reach it (at most 10 fields with keys of up to 10 chars and 6 options:
+  under 1 500 chars). **Pre-V34 rows (`nivo IS NULL`; every new draw writes `nivo`)
   get none of the timings**, also when worked on after the release, so "solution before trying" stays exact; their old columns change as before.
-  **Untouched attempts are no longer deleted** (`CiscenjePrijave` lost that rule): a drawn but unworked task is data. As a result the teacher
-  statistic's attempt count (`StatistikaVezbanja`, `COUNT(*)`) now includes untouched draws of every period.
+  **The cleanup no longer deletes untouched attempts** (`CiscenjePrijave` lost that rule): a drawn but unworked task is data. As a result the
+  teacher statistic's attempt count (`StatistikaVezbanja`, `COUNT(*)`) now includes untouched draws. Those deleted before this release (older than 30
+  days at each hourly run) do not come back, so practice counts for periods before about (release date − 30 days) hold only worked attempts and are
+  not comparable with later ones.
 - **Weekly materials (`StanjeMaterijalaPosao`):** cron **`gfs.ucenje.stanje.cron`** (default `0 30 4 * * MON`, `-` disables it; the tests disable it and
   call `upisi(<Monday>)`, which rejects any other day). One row per subject and week (`nedelja` = Monday) for **every** subject (zeros too, so the
   history has no gaps): `prezentacija`, `slajdova`, `priprema` (presentations with `ispit`), `fajlova`, `aktivnih_varijanti` (AKTIVNA in the PREDAVANJE
@@ -1580,8 +1591,12 @@ fixed at the merge, see "Database").
   and the spot box may be off on Monday at 04:30). Errors are only a WARN with the class; never students or personal data.
 - **Not in this release:** retention and pseudonymisation (spec 4.6: data with the name until the end of the school year after the student's last
   active year, then one random replacement id per student in `dogadjaji_ucenja`, `posete_ucenja` and `vezbanja`, results copied to an archive under it;
-  earliest expiry 30.9.2028), the export for analysis and the analysis itself. They are a later plan item, due before 30.9.2028; until then nothing
-  deletes these rows except deleting the student (or the subject, for `stanje_materijala`). The notice to students ("Šta GFS beleži", tab Ja) is front
+  earliest expiry 30.9.2028), the export for analysis and the analysis itself. They are a later plan item, due before 30.9.2028. Until then
+  `dogadjaji_ucenja` and `posete_ucenja` rows go only with their student, and `stanje_materijala` rows only with their subject (no FK on
+  `predmet_id`/`objekat_id` of the first two, so they outlive the object). **`vezbanja` rows also go with their variant:** `fk_vezbanja_varijanta`
+  (V20) is `ON DELETE CASCADE`, and deleting a variant or its bank group refuses only variants used in class or on a test (409 `Korišćeno na času;
+  arhiviraj.` / `Korišćeno na testu; arhiviraj.`), so deleting a practised variant or group deletes its practice attempts, worked ones included.
+  Spec 4.3 accepts this: variants opened for practice are archived, not deleted. The notice to students ("Šta GFS beleži", tab Ja) is front
   work of the same release.
 - **Tests** (throwaway MySQL on 3307, own database: `SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3307/gftest_ucenje ./mvnw -B package`, never `shared-mysql`):
   `V34MigracijaDbTest` (own database `<test db>_v34`: a filled DB stopped at V33 migrates, a second migrate is a no-op, V34 again without history passes,
@@ -1688,7 +1703,9 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   zastoja"). `V34` = podaci o učenju (`V34__podaci_o_ucenju.sql`, branch `feature/podaci-o-ucenju`; planned as V33, provisional until the merge
   into `staging`, and `V34MigracijaDbTest.PRE_UCENJA` moves with it): tables `dogadjaji_ucenja`, `posete_ucenja`, `stanje_materijala` (FKs `ON DELETE
   CASCADE`) and nullable `vezbanja.nivo`, `razlog`, `prva_provera`, `poslednja_provera`, `resenje_vreme`, `prvo_uneto`; idempotent and additive (an
-  older image ignores the tables and columns and records nothing; rollback needs no DB work). See "Podaci o učenju". **Next free version: `V35`.**
+  older image ignores the tables and columns and records nothing; rollback needs no DB work, but during a rollback window the pre-V34 image's hourly
+  `CiscenjePrijave` again deletes untouched practice draws older than 30 days, so the skipped-task data this release keeps is lost for that
+  period). See "Podaci o učenju". **Next free version: `V35`.**
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose
