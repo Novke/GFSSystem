@@ -27,10 +27,12 @@ import java.util.concurrent.atomic.AtomicReference;
  *       anoniman zahtev nemaju studentsku sesiju);</li>
  *   <li>putanja nije pod nekim od {@link #IZUZETO}: polling (čas, ankete, zvono, stanje), online test i računar, prijava
  *       kodom. Granica je tačna: {@code /cas} izuzima {@code /cas} i {@code /cas/...}, ali ne {@code /casovi};</li>
- *   <li>isti uređaj nije zabeležio {@code NALOG} u poslednjih {@link #PRAG} (prag po {@code uredjajId}, u memoriji jednog
+ *   <li>isti uređaj nije pokušao upis {@code NALOG} u poslednjih {@link #PRAG} (prag po {@code uredjajId}, u memoriji jednog
  *       backend-a; restart ga briše, pa posle restarta može da dođe jedan red više).</li>
  * </ul>
- * Prag pamti vreme poslednjeg <i>zabeleženog</i> reda, pa ga zahtevi koji su odbijeni zbog praga ne pomeraju. Unosi stariji od
+ * Prag pamti vreme poslednjeg <i>pokušaja</i> upisa: vreme se upiše u mapu pre poziva {@link DnevnikUcenja#zabelezi}, pa i
+ * pokušaj koji ne ostavi red (upis padne ili je {@code gfs.ucenje.belezi=false}) blokira uređaj narednih {@link #PRAG}.
+ * Zahtevi odbijeni zbog praga ga ne pomeraju. Unosi stariji od
  * {@link #ZADRZAVANJE} se brišu usput (najviše jednom na {@link #PRAG}). Presretač nije Spring bean, jer {@code @WebMvcTest}
  * preseci učitavaju svaki {@code HandlerInterceptor} bean, a tamo {@link DnevnikUcenja} ne postoji. Upis ide preko
  * {@link DnevnikUcenja}, koji nikad ne baca; i pored toga ovde ništa ne sme da obori odgovor.
@@ -101,8 +103,9 @@ public final class NalogPresretac implements HandlerInterceptor {
     }
 
     /**
-     * Prag po uređaju: {@code true} (i pamti {@code sada}) kad uređaj nema zabeležen {@code NALOG} u poslednjih {@link #PRAG}.
-     * Sat vraćen unazad za više od praga ponovo dozvoljava upis.
+     * Prag po uređaju: {@code true} kad uređaj nije imao pokušaj upisa {@code NALOG} u poslednjih {@link #PRAG}; tada odmah
+     * pamti {@code sada} kao vreme pokušaja (pre upisa, bez obzira na to da li će red nastati). Sat vraćen unazad za više od
+     * praga ponovo dozvoljava upis.
      */
     boolean propusti(long uredjajId, Instant sada) {
         ocistiAkoTreba(sada);

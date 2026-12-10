@@ -346,6 +346,33 @@ class DogadjajiNalogaIT {
         jedanRed(ana, "PUSH_ISKLJUCEN", null, null);
     }
 
+    /** Tiho usklađivanje fronta sa pretplatom pregledača ({@code sinhronizacija=1}) se beleži, ali sa oznakom. */
+    @Test
+    void pushSinhronizacijaNosiOznaku() throws Exception {
+        Cookie a = kolacic(ana);
+        String telo = json.writeValueAsString(new LazniUredjaj().cmd());
+        mvc.perform(sa(put("/public/nalog/push").param("sinhronizacija", "1"), a).contentType(MediaType.APPLICATION_JSON)
+                .content(telo)).andExpect(status().isNoContent());
+        mvc.perform(sa(put("/public/nalog/push"), a).contentType(MediaType.APPLICATION_JSON).content(telo))
+                .andExpect(status().isNoContent());
+        mvc.perform(sa(delete("/public/nalog/push").param("sinhronizacija", "1"), a)).andExpect(status().isNoContent());
+        mvc.perform(sa(delete("/public/nalog/push").param("sinhronizacija", "false"), a)).andExpect(status().isNoContent());
+
+        List<Map<String, Object>> ukljucen = redovi(ana, "PUSH_UKLJUCEN");
+        assertEquals(2, ukljucen.size(), ukljucen.toString());
+        assertEquals("sinhronizacija", ukljucen.get(0).get("detalj"), "usklađivanje fronta");
+        assertNull(ukljucen.get(1).get("detalj"), "studentova radnja: bez parametra kao pre");
+        List<Map<String, Object>> iskljucen = redovi(ana, "PUSH_ISKLJUCEN");
+        assertEquals(2, iskljucen.size(), iskljucen.toString());
+        assertEquals("sinhronizacija", iskljucen.get(0).get("detalj"));
+        assertNull(iskljucen.get(1).get("detalj"), "sinhronizacija=false je studentova radnja");
+        for (Map<String, Object> r : List.of(ukljucen.get(0), ukljucen.get(1), iskljucen.get(0), iskljucen.get(1))) {
+            assertNull(r.get("objekat_id"));
+            assertNull(r.get("predmet_id"));
+            assertEquals("TELEFON", r.get("uredjaj"));
+        }
+    }
+
     // ---------------------------------------------------------------- NALOG
 
     @Test

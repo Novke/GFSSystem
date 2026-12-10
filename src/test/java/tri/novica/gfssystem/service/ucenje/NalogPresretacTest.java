@@ -1,6 +1,12 @@
 package tri.novica.gfssystem.service.ucenje;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.core.context.SecurityContextHolder;
+import tri.novica.gfssystem.entity.ucenje.VrstaDogadjaja;
+import tri.novica.gfssystem.security.StudentAutentikacija;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -9,15 +15,43 @@ import java.time.ZoneOffset;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
-/** Pravila presretača {@code NALOG} bez baze: granice putanja, prag po uređaju i čišćenje starih unosa. */
+/**
+ * Pravila presretača {@code NALOG} bez baze: granice putanja, prag po uređaju, čišćenje starih unosa i obrada koja je
+ * završila izuzetkom.
+ */
 class NalogPresretacTest {
 
     private static final Instant T0 = Instant.parse("2030-03-04T10:00:00Z");
 
-    private final NalogPresretac presretac =
-            new NalogPresretac(mock(DnevnikUcenja.class), Clock.fixed(T0, ZoneOffset.UTC));
+    private final DnevnikUcenja dnevnik = mock(DnevnikUcenja.class);
+    private final NalogPresretac presretac = new NalogPresretac(dnevnik, Clock.fixed(T0, ZoneOffset.UTC));
+
+    @AfterEach
+    void ocistiKontekst() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void izuzetakUObradiNeBeleziNalog() {
+        SecurityContextHolder.getContext().setAuthentication(new StudentAutentikacija(1L, 7L));
+        MockHttpServletRequest zahtev = new MockHttpServletRequest("GET", "/public/nalog/ja");
+        MockHttpServletResponse odgovor = new MockHttpServletResponse();   // status 200: odlučuje samo izuzetak
+
+        presretac.afterCompletion(zahtev, odgovor, new Object(), new IllegalStateException("neobrađen izuzetak"));
+        verify(dnevnik, never()).zabelezi(any(), any(), any());
+        assertEquals(0, presretac.zapamceno(), "neuspela obrada ne troši prag uređaja");
+
+        // kontrola: isti zahtev bez izuzetka beleži NALOG (i prag ga posle ne pušta ponovo)
+        presretac.afterCompletion(zahtev, odgovor, new Object(), null);
+        presretac.afterCompletion(zahtev, odgovor, new Object(), null);
+        verify(dnevnik, times(1)).zabelezi(VrstaDogadjaja.NALOG, null, null);
+    }
 
     @Test
     void granicePutanja() {
