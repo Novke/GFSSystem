@@ -28,6 +28,12 @@ public interface PosetaUcenjaRepository extends JpaRepository<PosetaUcenja, Long
     int obezbedi(@Param("studentId") long studentId, @Param("poseta") String poseta, @Param("vrsta") String vrsta,
                  @Param("objekatId") long objekatId, @Param("sada") LocalDateTime sada);
 
+    /** Da li poseta već ima red (spajanje u nju nikad ne ograničava granica novih poseta). */
+    boolean existsByStudentIdAndPoseta(long studentId, String poseta);
+
+    /** Broj poseta studenta započetih posle {@code od} (granica novih poseta u satu; indeks {@code (student_id, pocetak)}). */
+    long countByStudentIdAndPocetakAfter(long studentId, LocalDateTime od);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from PosetaUcenja p where p.studentId = :studentId and p.poseta = :poseta")
     Optional<PosetaUcenja> findForUpdate(@Param("studentId") long studentId, @Param("poseta") String poseta);

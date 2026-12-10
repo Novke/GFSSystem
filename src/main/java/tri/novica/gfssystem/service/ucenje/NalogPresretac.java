@@ -26,7 +26,8 @@ import java.util.concurrent.atomic.AtomicReference;
  *   <li>zahtev nosi studentsku sesiju koja nije računar u učionici ({@link StudentAutentikacija#racunar()}; nastavnik i
  *       anoniman zahtev nemaju studentsku sesiju);</li>
  *   <li>putanja nije pod nekim od {@link #IZUZETO}: polling (čas, ankete, zvono, stanje), online test i računar, prijava
- *       kodom. Granica je tačna: {@code /cas} izuzima {@code /cas} i {@code /cas/...}, ali ne {@code /casovi};</li>
+ *       kodom, merenje ({@code /poseta}, {@code /dogadjaj}: sažetak posete stiže i sa {@code pagehide} posle odlaska, pa nije
+ *       poseta nalogu). Granica je tačna: {@code /cas} izuzima {@code /cas} i {@code /cas/...}, ali ne {@code /casovi};</li>
  *   <li>isti uređaj nije pokušao upis {@code NALOG} u poslednjih {@link #PRAG} (prag po {@code uredjajId}, u memoriji jednog
  *       backend-a; restart ga briše, pa posle restarta može da dođe jedan red više).</li>
  * </ul>
@@ -50,7 +51,8 @@ public final class NalogPresretac implements HandlerInterceptor {
 
     /** Putanje pod {@value #NALOG} koje ne prave {@code NALOG} (spec 4.1): same ili sa bilo čim posle {@code /}. */
     static final List<String> IZUZETO = List.of(
-            "/cas", "/ankete", "/obavestenja", "/testovi", "/racunar", "/kod", "/prijava", "/pomoc", "/stanje");
+            "/cas", "/ankete", "/obavestenja", "/testovi", "/racunar", "/kod", "/prijava", "/pomoc", "/stanje",
+            "/poseta", "/dogadjaj");
 
     private final DnevnikUcenja dnevnik;
     private final Clock clock;

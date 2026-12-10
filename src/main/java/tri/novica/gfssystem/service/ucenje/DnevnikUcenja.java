@@ -16,14 +16,17 @@ import tri.novica.gfssystem.security.StudentAutentikacija;
 
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Jedini put upisa u dnevnik učenja ({@code dogadjaji_ucenja}, spec podataka o učenju 4.1 i 5). Pozivalac javi samo vrstu,
@@ -50,6 +53,18 @@ public class DnevnikUcenja {
 
     /** Dozvoljena oznaka pre čišćenja: samo mala slova, cifre, {@code _} i {@code -}, najviše 40 znakova (kolona varchar(40)). */
     private static final Pattern OZNAKA = Pattern.compile("^[a-z0-9_-]{1,40}$");
+
+    /** Vrste koje javlja front ({@code POST /public/nalog/dogadjaj}): server ih ne vidi sam, sve ostale beleži sam. */
+    public static final Set<VrstaDogadjaja> SA_FRONTA = Collections.unmodifiableSet(
+            EnumSet.of(VrstaDogadjaja.APLIKACIJA_INSTALIRANA, VrstaDogadjaja.APLIKACIJA, VrstaDogadjaja.OBAVESTENJE_DODIR));
+
+    /** Najviše redova sa fronta po studentu na sat: aplikacija ih šalje nekoliko na dan, lažan klijent ne puni tabelu. */
+    static final int MAX_SA_FRONTA_NA_SAT = 60;
+    /** Klizni prozor granice redova sa fronta. */
+    static final Duration PROZOR_SA_FRONTA = Duration.ofHours(1);
+
+    private static final String BROJ_SA_FRONTA = "SELECT COUNT(*) FROM dogadjaji_ucenja WHERE student_id = ? AND vreme > ? "
+            + "AND vrsta IN (" + SA_FRONTA.stream().map(v -> "'" + v.name() + "'").collect(Collectors.joining(", ")) + ")";
 
     private final UcenjeSvojstva svojstva;
     private final UpisUcenja upis;
@@ -91,6 +106,35 @@ public class DnevnikUcenja {
         } catch (RuntimeException e) {
             zapisiGresku(vrsta, e);
         }
+    }
+
+    /**
+     * Događaj koji javlja front ({@code POST /public/nalog/dogadjaj}): samo {@link #SA_FRONTA} (druge vrste ne radi ništa),
+     * bez objekta, a {@code detalj} (vrsta reda zvona malim slovima) samo za {@link VrstaDogadjaja#OBAVESTENJE_DODIR}. Kad
+     * student već ima {@value #MAX_SA_FRONTA_NA_SAT} takvih redova u poslednjih {@link #PROZOR_SA_FRONTA} (brojano iz tabele,
+     * indeks {@code (student_id, vreme)}), ništa se ne upisuje. Provera i upis nisu atomski: istovremeni zahtevi jednog
+     * studenta mogu da pređu granicu za najviše onoliko koliko ih je istovremeno u toku. Nikad ne baca, isti uslovi poziva
+     * kao {@link #zabelezi}.
+     */
+    public void zabeleziSaFronta(VrstaDogadjaja vrsta, String detalj) {
+        if (!svojstva.belezi() || vrsta == null || !SA_FRONTA.contains(vrsta)) {
+            return;
+        }
+        try {
+            Optional<StudentAutentikacija> student = StudentAutentikacija.trenutna();
+            if (student.isEmpty()) {
+                return;
+            }
+            LocalDateTime od = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS).minus(PROZOR_SA_FRONTA);
+            Long broj = jdbc.queryForObject(BROJ_SA_FRONTA, Long.class, student.get().studentId(), od);
+            if (broj != null && broj >= MAX_SA_FRONTA_NA_SAT) {
+                return;
+            }
+        } catch (RuntimeException e) {
+            zapisiGresku(vrsta, e);
+            return;
+        }
+        zabelezi(vrsta, null, vrsta == VrstaDogadjaja.OBAVESTENJE_DODIR ? detalj : null);
     }
 
     /**

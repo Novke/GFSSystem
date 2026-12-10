@@ -16,7 +16,6 @@ import org.springframework.web.bind.annotation.RestController;
 import tri.novica.gfssystem.advice.ApiException;
 import tri.novica.gfssystem.dto.ucenje.DogadjajCmd;
 import tri.novica.gfssystem.dto.ucenje.PosetaCmd;
-import tri.novica.gfssystem.entity.ucenje.VrstaDogadjaja;
 import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.security.StudentAutentikacija;
 import tri.novica.gfssystem.service.ucenje.DnevnikUcenja;
@@ -24,8 +23,6 @@ import tri.novica.gfssystem.service.ucenje.PoseteUcenja;
 import tri.novica.gfssystem.service.ucenje.UredjajIzZahteva;
 
 import java.time.LocalDateTime;
-import java.util.EnumSet;
-import java.util.Set;
 
 /**
  * Podaci o učenju koje javlja front (spec podataka o učenju 4.1 i 4.2), javno pod {@code /api/public/nalog/...}: obe putanje
@@ -42,22 +39,23 @@ public class NalogUcenjeRest {
 
     static final String NEISPRAVNO = "Neispravan zahtev.";
 
-    /** Vrste koje server ne vidi sam: sve ostale beleži server na svojim putanjama, front ih ne sme upisati. */
-    static final Set<VrstaDogadjaja> SA_FRONTA =
-            EnumSet.of(VrstaDogadjaja.APLIKACIJA_INSTALIRANA, VrstaDogadjaja.APLIKACIJA, VrstaDogadjaja.OBAVESTENJE_DODIR);
-
     private final DnevnikUcenja dnevnik;
     private final PoseteUcenja posete;
 
-    /** {@code detalj} (oznaka obaveštenja) se čuva samo za dodir obaveštenja, očišćen u {@link DnevnikUcenja#ocistiDetalj}. */
+    /**
+     * Vrsta van {@link DnevnikUcenja#SA_FRONTA} je 400 (front ne sme upisati ono što beleži server). {@code detalj} je vrsta
+     * reda zvona studenta malim slovima (service worker šalje {@code data.vrsta.toLowerCase()}, npr. {@code otkazan_cas}) i
+     * čuva se samo za dodir obaveštenja, očišćen u {@link DnevnikUcenja#ocistiDetalj}. Preko granice redova sa fronta po satu
+     * odgovor je i dalje 204, bez upisa ({@link DnevnikUcenja#zabeleziSaFronta}).
+     */
     @PostMapping("dogadjaj")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void dogadjaj(@Valid @RequestBody DogadjajCmd cmd) {
         student();
-        if (!SA_FRONTA.contains(cmd.vrsta())) {
+        if (!DnevnikUcenja.SA_FRONTA.contains(cmd.vrsta())) {
             throw new SystemException(NEISPRAVNO, 400);
         }
-        dnevnik.zabelezi(cmd.vrsta(), null, cmd.vrsta() == VrstaDogadjaja.OBAVESTENJE_DODIR ? cmd.detalj() : null);
+        dnevnik.zabeleziSaFronta(cmd.vrsta(), cmd.detalj());
     }
 
     @PostMapping("poseta")

@@ -62,6 +62,11 @@ class NalogPresretacTest {
         assertTrue(NalogPresretac.racunaSe("/public/nalog/casovi/najavi"));
         assertTrue(NalogPresretac.racunaSe("/public/nalog/kodovi"), "/kod ne pokriva /kodovi");
         assertTrue(NalogPresretac.racunaSe("/public/nalog"));
+        // merenje (sažetak posete, i onaj sa pagehide posle odlaska, i događaj sa fronta) nije poseta nalogu
+        assertFalse(NalogPresretac.racunaSe("/public/nalog/poseta"));
+        assertFalse(NalogPresretac.racunaSe("/public/nalog/dogadjaj"));
+        assertTrue(NalogPresretac.racunaSe("/public/nalog/posetax"), "/poseta ne pokriva /posetax");
+        assertTrue(NalogPresretac.racunaSe("/public/nalog/dogadjaji"), "/dogadjaj ne pokriva /dogadjaji");
 
         for (String izuzeto : NalogPresretac.IZUZETO) {
             assertFalse(NalogPresretac.racunaSe("/public/nalog" + izuzeto), izuzeto);

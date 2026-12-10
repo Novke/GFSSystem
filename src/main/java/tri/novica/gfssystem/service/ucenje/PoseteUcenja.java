@@ -35,10 +35,13 @@ import java.util.Set;
  * Prijem sažetka posete ({@code POST /public/nalog/poseta}, spec podataka o učenju 4.2). Sažetak šalje pregledač, pa mu se
  * ne veruje (Review Focus 5): poseta se upisuje samo kad je student taj objekat otvorio u poslednja 24 h (događaj iste vrste
  * i objekta, za vežbanje izvlačenje zadatka tog lista), predmet se uzima iz tog otvaranja (za vežbanje iz banke), nikad iz
- * zahteva; slajdovi koji nisu iz te prezentacije otpadaju, liste imaju najviše {@value #MAX_LISTA} id-jeva, brojevi slajdova
- * su do {@value #MAX_LISTA}, ukupno vreme nikad ne prelazi {@value #MAX_UKUPNO} s ni stvarno proteklo vreme od prvog
- * sažetka ({@code pocetak}) uvećano za {@value #TOLERANCIJA} s, a aktivno vreme ne prelazi ukupno. Ponovljen sažetak se
- * spaja ({@code GREATEST} po brojevima, unija lista); red druge vrste ili drugog objekta pod istim id-jem posete se ne dira.
+ * zahteva; slajdovi koji nisu iz te prezentacije otpadaju, liste imaju najviše {@value #MAX_LISTA} id-jeva, broj slajdova
+ * i najdalji slajd nisu veći od stvarnog broja slajdova te prezentacije, ukupno vreme nikad ne prelazi {@value #MAX_UKUPNO}
+ * s ni stvarno proteklo vreme od prvog sažetka ({@code pocetak}) uvećano za {@value #TOLERANCIJA} s, a aktivno vreme ne
+ * prelazi ukupno. Ponovljen sažetak se spaja ({@code GREATEST} po brojevima, unija lista); red druge vrste ili drugog
+ * objekta pod istim id-jem posete se ne dira. Nova poseta se ne upisuje kad student već ima {@value #MAX_NOVIH_NA_SAT}
+ * poseta započetih u poslednjih sat vremena (brojano iz tabele); spajanje u postojeću nema granicu. Provera i upis nisu
+ * atomski, pa istovremeni zahtevi jednog studenta mogu da pređu granicu za najviše onoliko koliko ih je istovremeno u toku.
  * <p>
  * <b>Nikad ne baca i nikad ne menja odgovor studentu</b> (204 uvek): odbijen sažetak ne upisuje ništa, a greška upisa se samo
  * zapiše kao WARN sa vrstom posete, klasom greške i {@code SQLState} (kao {@link DnevnikUcenja}). Sve teče u jednoj kratkoj
@@ -58,6 +61,10 @@ public class PoseteUcenja {
     static final int TOLERANCIJA = 90;
     /** Otvaranje objekta važi za posetu toliko dugo. */
     static final Duration OTVARANJE_VAZI = Duration.ofHours(24);
+    /** Najviše novih poseta po studentu na sat: student otvori desetine, lažan klijent sa novim id-jem ne puni tabelu. */
+    static final int MAX_NOVIH_NA_SAT = 120;
+    /** Klizni prozor granice novih poseta. */
+    static final Duration PROZOR_NOVIH = Duration.ofHours(1);
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final TypeReference<List<Long>> LISTA = new TypeReference<>() { };
@@ -104,7 +111,7 @@ public class PoseteUcenja {
     private void upisi(long studentId, UredjajUcenja uredjaj, PosetaCmd cmd) {
         LocalDateTime sada = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS);
         Otvaranje otvaranje = otvaranje(studentId, cmd.vrsta(), cmd.objekatId(), sada.minus(OTVARANJE_VAZI));
-        if (otvaranje == null) {
+        if (otvaranje == null || preGraniceNovih(studentId, cmd.poseta(), sada)) {
             return;
         }
         posete.obezbedi(studentId, cmd.poseta(), cmd.vrsta().name(), cmd.objekatId(), sada);
@@ -126,6 +133,15 @@ public class PoseteUcenja {
         if (cmd.vrsta() == VrstaPosete.PREZENTACIJA) {
             spojiSlajdove(p, cmd);
         }
+    }
+
+    /**
+     * {@code true} kad je {@code poseta} nova (nema red), a student već ima {@value #MAX_NOVIH_NA_SAT} poseta započetih u
+     * poslednjih {@link #PROZOR_NOVIH}: takva se ne upisuje. Postojeća poseta prolazi uvek.
+     */
+    private boolean preGraniceNovih(long studentId, String poseta, LocalDateTime sada) {
+        return !posete.existsByStudentIdAndPoseta(studentId, poseta)
+                && posete.countByStudentIdAndPocetakAfter(studentId, sada.minus(PROZOR_NOVIH)) >= MAX_NOVIH_NA_SAT;
     }
 
     /** Predmet otvaranja ({@code null} je dozvoljen); {@code null} umesto zapisa znači da objekat nije otvoren od {@code od}. */
@@ -166,17 +182,14 @@ public class PoseteUcenja {
     }
 
     /**
-     * Samo za prezentaciju: liste su unija sačuvanog i novih id-jeva koji su slajdovi baš te prezentacije (jedan upit za obe
-     * liste), bez duplikata, sačuvani prvi, najviše {@value #MAX_LISTA}; brojači su veličine lista. Broj slajdova i najdalji
-     * slajd su {@code GREATEST} odsečen na 0..{@value #MAX_LISTA}, najdalji najviše broj slajdova.
+     * Samo za prezentaciju, jednim upitom (svi slajdovi te prezentacije): liste su unija sačuvanog i novih id-jeva koji su
+     * slajdovi baš te prezentacije, bez duplikata, sačuvani prvi, najviše {@value #MAX_LISTA}; brojači su veličine lista.
+     * Broj slajdova i najdalji slajd iz sažetka se odsecaju na 0..stvaran broj slajdova (najviše {@value #MAX_LISTA}), pa
+     * {@code GREATEST} sa sačuvanim; najdalji je najviše spojen broj slajdova kad je poznat.
      */
     private void spojiSlajdove(PosetaUcenja p, PosetaCmd cmd) {
-        Set<Long> trazeni = new HashSet<>();
-        if (cmd.vidjeniSlajdovi() != null) trazeni.addAll(cmd.vidjeniSlajdovi());
-        if (cmd.otkriveniTacni() != null) trazeni.addAll(cmd.otkriveniTacni());
-        Set<Long> slajdoviPrezentacije = trazeni.isEmpty()
-                ? Set.of()
-                : new HashSet<>(slajdovi.idsUPrezentaciji(p.getObjekatId(), trazeni));
+        Set<Long> slajdoviPrezentacije = new HashSet<>(slajdovi.idsPrezentacije(p.getObjekatId()));
+        int granica = Math.min(slajdoviPrezentacije.size(), MAX_LISTA);
 
         List<Long> vidjeni = unija(citaj(p.getVidjeniSlajdovi()), cmd.vidjeniSlajdovi(), slajdoviPrezentacije);
         List<Long> otkriveni = unija(citaj(p.getOtkriveniTacni()), cmd.otkriveniTacni(), slajdoviPrezentacije);
@@ -185,8 +198,8 @@ public class PoseteUcenja {
         p.setOtkriveniTacni(JSON.writeValueAsString(otkriveni));
         p.setTacnihOtkriveno(otkriveni.size());
 
-        Integer ukupno = vece(p.getSlajdovaUkupno(), odseci(cmd.slajdovaUkupno()));
-        Integer najdalji = vece(p.getNajdaljiSlajd(), odseci(cmd.najdaljiSlajd()));
+        Integer ukupno = vece(p.getSlajdovaUkupno(), odseci(cmd.slajdovaUkupno(), granica));
+        Integer najdalji = vece(p.getNajdaljiSlajd(), odseci(cmd.najdaljiSlajd(), granica));
         if (najdalji != null && ukupno != null) {
             najdalji = Math.min(najdalji, ukupno);
         }
@@ -215,8 +228,8 @@ public class PoseteUcenja {
         return n == null ? 0 : n;
     }
 
-    private static Integer odseci(Integer n) {
-        return n == null ? null : Math.min(Math.max(n, 0), MAX_LISTA);
+    private static Integer odseci(Integer n, int granica) {
+        return n == null ? null : Math.min(Math.max(n, 0), granica);
     }
 
     private static Integer vece(Integer a, Integer b) {

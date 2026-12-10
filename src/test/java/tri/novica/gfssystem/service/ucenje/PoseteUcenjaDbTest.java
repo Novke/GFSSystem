@@ -41,7 +41,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -377,6 +376,29 @@ class PoseteUcenjaDbTest {
         assertEquals(3, broj(r, "najdalji_slajd"));
     }
 
+    /**
+     * Broj slajdova i najdalji slajd ne prelaze stvaran broj slajdova te prezentacije (ovde 3), ni kad sažetak ne javi broj
+     * slajdova; najdalji ni sačuvan broj slajdova kad je poznat.
+     */
+    @Test
+    void slajdoviOgraniceniStvarnimBrojemSlajdova() {
+        otvori(ana, "PREZENTACIJA", prez, d.predmetId, Duration.ofMinutes(1));
+        posete.primi(ana, UredjajUcenja.TELEFON, prezentacija("poseta-0001", prez, 10, 10, null, List.of(), 200, List.of()));
+        Map<String, Object> r = jedini(ana);
+        assertNull(broj(r, "slajdova_ukupno"));
+        assertTrue(broj(r, "najdalji_slajd") <= 3, r.toString());
+        assertEquals(3, broj(r, "najdalji_slajd"));
+
+        posete.primi(ana, UredjajUcenja.TELEFON, prezentacija("poseta-0001", prez, 10, 10, 200, List.of(), 200, List.of()));
+        r = jedini(ana);
+        assertEquals(3, broj(r, "slajdova_ukupno"), "200 slajdova u prezentaciji od 3");
+        assertEquals(3, broj(r, "najdalji_slajd"));
+
+        otvori(bora, "PREZENTACIJA", prez, d.predmetId, Duration.ofMinutes(1));
+        posete.primi(bora, UredjajUcenja.TELEFON, prezentacija("poseta-0002", prez, 10, 10, 2, List.of(), 3, List.of()));
+        assertEquals(2, broj(jedini(bora), "najdalji_slajd"), "najdalji ne prelazi poznat broj slajdova");
+    }
+
     @Test
     void ukupnoOdsecenoNaStvarnoVreme() {
         otvori(ana, "PREZENTACIJA", prez, d.predmetId, Duration.ofMinutes(1));
@@ -416,6 +438,51 @@ class PoseteUcenjaDbTest {
         r = jedini(ana);
         assertEquals(60, broj(r, "ukupno_sekundi"), "sažetak bez brojeva ne briše sačuvane");
         assertEquals(60, broj(r, "aktivno_sekundi"));
+    }
+
+    // ---------------------------------------------------------------- granica novih poseta
+
+    /** {@code broj} poseta studenta sa početkom pre {@code pre} od sada (vrsta i objekat nebitni za granicu). */
+    void stareposete(Long student, int broj, Duration pre) {
+        LocalDateTime t = sada().minus(pre);
+        List<Object[]> redovi = new ArrayList<>();
+        for (int i = 0; i < broj; i++) redovi.add(new Object[]{student, "stara-" + pre.toMinutes() + "-" + i, t, t});
+        jdbc.batchUpdate("insert into posete_ucenja (student_id, poseta, vrsta, objekat_id, pocetak, poslednji_signal) "
+                + "values (?, ?, 'HTML', 1, ?, ?)", redovi);
+    }
+
+    /**
+     * Najviše 120 novih poseta po studentu u poslednjih sat vremena (redovi sa {@code pocetak} u tom satu): 120. se upisuje,
+     * 121. ne, spajanje u postojeću posetu se nikad ne ograničava, stariji redovi i drugi student se ne broje.
+     */
+    @Test
+    void najvise120NovihPosetaNaSat() {
+        otvori(ana, "PREZENTACIJA", prez, d.predmetId, Duration.ofMinutes(1));
+        otvori(bora, "PREZENTACIJA", prez, d.predmetId, Duration.ofMinutes(1));
+        stareposete(ana, 50, Duration.ofMinutes(61));   // van prozora
+        stareposete(ana, 118, Duration.ofMinutes(59));
+        stareposete(bora, 120, Duration.ofMinutes(30));
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("poseta-0001", VrstaPosete.PREZENTACIJA, prez, 10, 10));
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("poseta-0002", VrstaPosete.PREZENTACIJA, prez, 10, 10));
+        assertEquals(50 + 120, redovi(ana).size(), "do granice (120 u satu) se upisuje");
+
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("poseta-0003", VrstaPosete.PREZENTACIJA, prez, 10, 10));
+        assertEquals(50 + 120, redovi(ana).size(), "121. nova poseta u satu se ne upisuje");
+        assertTrue(redovi(ana).stream().noneMatch(r -> "poseta-0003".equals(r.get("poseta"))));
+
+        sat.pomeri(Duration.ofSeconds(30));
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("poseta-0002", VrstaPosete.PREZENTACIJA, prez, 25, 25));
+        Map<String, Object> spojena = redovi(ana).stream().filter(r -> "poseta-0002".equals(r.get("poseta"))).findFirst()
+                .orElseThrow();
+        assertEquals(25, broj(spojena, "aktivno_sekundi"), "spajanje u postojeću posetu nema granicu");
+
+        posete.primi(bora, UredjajUcenja.TELEFON, vreme("poseta-0004", VrstaPosete.PREZENTACIJA, prez, 10, 10));
+        assertEquals(120, redovi(bora).size(), "granica je po studentu: Bora je već na 120");
+
+        // prozor klizi: posle 2 minuta 118 starih (59 min) ispada iz sata, pa Ana opet može
+        sat.pomeri(Duration.ofMinutes(2));
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("poseta-0003", VrstaPosete.PREZENTACIJA, prez, 10, 10));
+        assertTrue(redovi(ana).stream().anyMatch(r -> "poseta-0003".equals(r.get("poseta"))));
     }
 
     // ---------------------------------------------------------------- prekidač, pad upisa, trka
@@ -481,10 +548,10 @@ class PoseteUcenjaDbTest {
     }
 
     @Test
-    void slajdoviSeProveravajuJednimUpitom() {
-        // kontrola za pomoćnu metodu repozitorijuma: samo slajdovi date prezentacije
-        assertEquals(List.of(s1, s3), slajdoviRepo.idsUPrezentaciji(prez, List.of(s3, t1, s1, 999_999_999L)).stream()
-                .sorted().toList());
-        assertEquals(List.of(), slajdoviRepo.idsUPrezentaciji(druga, LongStream.of(s1, s2).boxed().toList()));
+    void slajdoviPrezentacijeJednimUpitom() {
+        // kontrola za pomoćnu metodu repozitorijuma: svi slajdovi date prezentacije (skup za liste i njihov broj za granice)
+        assertEquals(List.of(s1, s2, s3), slajdoviRepo.idsPrezentacije(prez).stream().sorted().toList());
+        assertEquals(List.of(t1), slajdoviRepo.idsPrezentacije(druga));
+        assertEquals(List.of(), slajdoviRepo.idsPrezentacije(999_999_999L));
     }
 }

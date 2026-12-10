@@ -17,6 +17,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tri.novica.gfssystem.dto.uzivo.PokreniCmd;
 import tri.novica.gfssystem.entity.prijava.NacinPrijave;
+import tri.novica.gfssystem.entity.push.VrstaStudentskogObavestenja;
 import tri.novica.gfssystem.security.Kolacici;
 import tri.novica.gfssystem.security.PrijavaTestUtil;
 import tri.novica.gfssystem.service.cas.CasPodaci;
@@ -28,9 +29,13 @@ import tri.novica.gfssystem.service.uzivo.MedijService;
 import tri.novica.gfssystem.service.uzivo.PrezentacijaService;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
@@ -150,6 +155,28 @@ class NalogUcenjeRestIT {
         assertEquals("Neispravan zahtev.", n.get("reason").asString(), sadrzaj + " -> " + odgovor);
     }
 
+    /** {@code broj} redova {@code dogadjaji_ucenja} Ane date vrste, pre {@code pre} od sada (kao da ih je upisao server). */
+    void dogadjajiPre(String vrsta, int broj, Duration pre) {
+        LocalDateTime t = LocalDateTime.now().minus(pre).truncatedTo(ChronoUnit.MILLIS);
+        List<Object[]> redovi = new ArrayList<>();
+        for (int i = 0; i < broj; i++) redovi.add(new Object[]{ana, t, vrsta});
+        jdbc.batchUpdate("insert into dogadjaji_ucenja (student_id, vreme, vrsta, uredjaj) values (?, ?, ?, 'TELEFON')", redovi);
+    }
+
+    /** Redovi sa fronta (tri vrste {@code POST dogadjaj}) studenta Ane u poslednjih sat vremena. */
+    int saFrontaZaSat() {
+        return jdbc.queryForObject("select count(*) from dogadjaji_ucenja where student_id = ? and vreme > ? "
+                + "and vrsta in ('APLIKACIJA_INSTALIRANA', 'APLIKACIJA', 'OBAVESTENJE_DODIR')", Integer.class, ana,
+                LocalDateTime.now().minusHours(1));
+    }
+
+    /** Otvaranje prezentacije kakvo upisuje server, bez {@code GET} na nalog (taj bi upisao i {@code NALOG}). */
+    void otvorenaPrezentacija() {
+        jdbc.update("insert into dogadjaji_ucenja (student_id, vreme, vrsta, predmet_id, objekat_id, uredjaj) "
+                + "values (?, ?, 'PREZENTACIJA', ?, ?, 'TELEFON')", ana, LocalDateTime.now().minusMinutes(1)
+                .truncatedTo(ChronoUnit.MILLIS), d.predmetId, prez);
+    }
+
     // ---------------------------------------------------------------- dogadjaj
 
     @Test
@@ -194,6 +221,68 @@ class NalogUcenjeRestIT {
                 "samo kratka oznaka bez cifara; slobodan tekst, mejl i predugačko nikad");
     }
 
+    /**
+     * {@code detalj} dodira je vrsta reda zvona iz push poruke ({@code PushPoruka.vrsta} = ime enuma), koju service worker
+     * šalje malim slovima ({@code data.vrsta.toLowerCase()}): čišćenje propušta samo {@code [a-z0-9_-]}, pa svaka vrsta
+     * malim slovima ostaje tačno takva, a ime velikim slovima bi otpalo ({@code null}).
+     */
+    @Test
+    void obavestenjeDodirNosiVrstuZvonaMalimSlovima() throws Exception {
+        Cookie a = kolacic();
+        List<String> ocekivano = new ArrayList<>();
+        for (VrstaStudentskogObavestenja v : VrstaStudentskogObavestenja.values()) {
+            String malim = v.name().toLowerCase(Locale.ROOT);
+            for (String detalj : List.of(malim, v.name())) {
+                mvc.perform(telo("/public/nalog/dogadjaj",
+                        json.writeValueAsString(Map.of("vrsta", "OBAVESTENJE_DODIR", "detalj", detalj)), a))
+                        .andExpect(status().isNoContent());
+            }
+            ocekivano.add(malim);
+            ocekivano.add(null);
+        }
+        assertEquals(ocekivano, dogadjaji("OBAVESTENJE_DODIR").stream().map(r -> r.get("detalj")).toList());
+    }
+
+    /**
+     * Najviše 60 redova sa fronta po studentu u poslednjih sat vremena, brojano iz tabele: do granice upis, preko nje 204 bez
+     * upisa. Ne broje se redovi stariji od sata ni vrste koje beleži server.
+     */
+    @Test
+    void dogadjajNajvise60NaSat() throws Exception {
+        Cookie a = kolacic();
+        dogadjajiPre("APLIKACIJA_INSTALIRANA", 20, Duration.ofMinutes(30));
+        dogadjajiPre("APLIKACIJA", 20, Duration.ofMinutes(20));
+        dogadjajiPre("OBAVESTENJE_DODIR", 19, Duration.ofMinutes(10));
+        dogadjajiPre("APLIKACIJA", 30, Duration.ofMinutes(61));     // van prozora
+        dogadjajiPre("NALOG", 30, Duration.ofMinutes(5));           // vrste servera se ne broje
+        dogadjajiPre("PREZENTACIJA", 30, Duration.ofMinutes(5));
+        assertEquals(59, saFrontaZaSat());
+
+        mvc.perform(telo("/public/nalog/dogadjaj", "{\"vrsta\":\"APLIKACIJA\"}", a)).andExpect(status().isNoContent());
+        assertEquals(60, saFrontaZaSat(), "šezdeseti red se upisuje");
+        for (String vrsta : List.of("APLIKACIJA", "OBAVESTENJE_DODIR", "APLIKACIJA_INSTALIRANA")) {
+            mvc.perform(telo("/public/nalog/dogadjaj", "{\"vrsta\":\"" + vrsta + "\",\"detalj\":\"ocene\"}", a))
+                    .andExpect(status().isNoContent());
+        }
+        assertEquals(60, saFrontaZaSat(), "preko granice: 204 bez upisa");
+    }
+
+    /** Merenje nije poseta nalogu: ni uspešan sažetak posete ni događaj sa fronta ne upisuju {@code NALOG}. */
+    @Test
+    void posetaIDogadjajNeBelezeNalog() throws Exception {
+        Cookie a = kolacic();   // nov uređaj: prag NALOG-a presretača je za njega prazan
+        otvorenaPrezentacija();
+        mvc.perform(telo("/public/nalog/poseta", poseta("tab-abcdef01", prez, ""), a)).andExpect(status().isNoContent());
+        assertEquals(1, posete().size(), "sažetak je uspešan");
+        mvc.perform(telo("/public/nalog/dogadjaj", "{\"vrsta\":\"APLIKACIJA\"}", a)).andExpect(status().isNoContent());
+        assertEquals(1, dogadjaji("APLIKACIJA").size());
+        assertTrue(dogadjaji("NALOG").isEmpty(), "poseta i dogadjaj ne prave NALOG");
+
+        // kontrola: presretač radi i prag uređaja nije potrošen, pa prvi GET naloga upisuje NALOG
+        mvc.perform(sa(get("/public/nalog/ja"), a)).andExpect(status().isOk());
+        assertEquals(1, dogadjaji("NALOG").size());
+    }
+
     // ---------------------------------------------------------------- poseta
 
     @Test
@@ -221,11 +310,35 @@ class NalogUcenjeRestIT {
                 new tools.jackson.core.type.TypeReference<List<Long>>() { }));
     }
 
+    /** Najviše 120 novih poseta po studentu za sat: preko toga 204 bez novog reda, a postojeća poseta se i dalje spaja. */
+    @Test
+    void posetaNajvise120NovihNaSat() throws Exception {
+        Cookie a = kolacic();
+        otvorenaPrezentacija();
+        LocalDateTime t = LocalDateTime.now().minusMinutes(10).truncatedTo(ChronoUnit.MILLIS);
+        List<Object[]> redovi = new ArrayList<>();
+        for (int i = 0; i < 119; i++) redovi.add(new Object[]{ana, "stara-" + (1000 + i), prez, t, t});
+        jdbc.batchUpdate("insert into posete_ucenja (student_id, poseta, vrsta, objekat_id, pocetak, poslednji_signal) "
+                + "values (?, ?, 'PREZENTACIJA', ?, ?, ?)", redovi);
+
+        mvc.perform(telo("/public/nalog/poseta", poseta("tab-abcdef01", prez, ""), a)).andExpect(status().isNoContent());
+        assertEquals(120, posete().size(), "sto dvadeseta nova poseta se upisuje");
+        mvc.perform(telo("/public/nalog/poseta", poseta("tab-abcdef02", prez, ""), a)).andExpect(status().isNoContent());
+        assertEquals(120, posete().size(), "preko granice: 204 bez novog reda");
+        assertTrue(posete().stream().noneMatch(r -> "tab-abcdef02".equals(r.get("poseta"))));
+
+        mvc.perform(telo("/public/nalog/poseta", poseta("tab-abcdef01", prez, "").replace("\"aktivnoSekundi\":12",
+                "\"aktivnoSekundi\":15"), a)).andExpect(status().isNoContent());
+        Map<String, Object> spojena = posete().stream().filter(r -> "tab-abcdef01".equals(r.get("poseta"))).findFirst()
+                .orElseThrow();
+        assertEquals(15, ((Number) spojena.get("aktivno_sekundi")).intValue(), "spajanje u postojeću posetu nema granicu");
+    }
+
     @Test
     void neispravnoTelo400() throws Exception {
         Cookie a = kolacic();
         String dobro = "\"vrsta\":\"PREZENTACIJA\",\"objekatId\":" + prez;
-        String hiljaduJedan = IntStream.rangeClosed(1, 1001).mapToObj(Integer::toString).collect(Collectors.joining(","));
+        String dveStotineJedan = IntStream.rangeClosed(1, 201).mapToObj(Integer::toString).collect(Collectors.joining(","));
         for (String t : List.of(
                 "{}",
                 "{\"poseta\":\"tab-abcdef01\",\"objekatId\":" + prez + "}",
@@ -244,13 +357,18 @@ class NalogUcenjeRestIT {
                 "{\"poseta\":\"tab-abcdef01\"," + dobro + ",\"najdaljiSlajd\":-1}",
                 "{\"poseta\":\"tab-abcdef01\"," + dobro + ",\"vidjeniSlajdovi\":[1,null]}",
                 "{\"poseta\":\"tab-abcdef01\"," + dobro + ",\"otkriveniTacni\":[null]}",
-                "{\"poseta\":\"tab-abcdef01\"," + dobro + ",\"vidjeniSlajdovi\":[" + hiljaduJedan + "]}",
+                "{\"poseta\":\"tab-abcdef01\"," + dobro + ",\"vidjeniSlajdovi\":[" + dveStotineJedan + "]}",
+                "{\"poseta\":\"tab-abcdef01\"," + dobro + ",\"otkriveniTacni\":[" + dveStotineJedan + "]}",
                 "{\"poseta\":\"tab-abcdef01\"," + dobro + ",\"rezim\":\"NEPOZNAT\"}",
                 "{\"poseta\":\"tab-abcdef01\"," + dobro + ",\"aktivnoSekundi\":99999999999}",
                 "{\"poseta\":")) {
             neispravno("/public/nalog/poseta", t, a);
         }
-        assertTrue(posete().isEmpty());
+        // kontrola granice: 200 id-jeva (najviše slajdova u prezentaciji) je ispravan oblik
+        String dveStotine = IntStream.rangeClosed(1, 200).mapToObj(Integer::toString).collect(Collectors.joining(","));
+        mvc.perform(telo("/public/nalog/poseta", "{\"poseta\":\"tab-abcdef01\"," + dobro + ",\"vidjeniSlajdovi\":["
+                + dveStotine + "],\"otkriveniTacni\":[" + dveStotine + "]}", a)).andExpect(status().isNoContent());
+        assertTrue(posete().isEmpty(), "bez otvaranja nema upisa");
     }
 
     @Test
