@@ -47,7 +47,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * Učionice i računari nad pravom MySQL bazom (Flyway, kao CI; spec učionica 4., 5.6 i 7.2). Bez {@code @Transactional}: svaki poziv
- * servisa se commit-uje, test čisti za sobom (učionice koje je napravio, sa njima kaskadom računare i mesta; glavnu ne dira).
+ * servisa se commit-uje, test čisti za sobom (učionice koje je napravio, sa njima kaskadom računare i mesta; glavnu ne dira). Pre
+ * svakog testa {@code setUp} briše ostatke prekinutih pokretanja ({@link #obrisiOstatkeTestova}), pa nijedan test ne zavisi od njih
+ * ni od redosleda metoda (ograničenje od 20 učionica servis proverava pre naziva i veličine).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -76,6 +78,7 @@ class UcioniceDbTest {
 
     @BeforeEach
     void setUp() {
+        obrisiOstatkeTestova();
         oznaka = UUID.randomUUID().toString().substring(0, 8);
         predmet = insert("predmeti", Map.of("naziv", "Učionice DB " + oznaka));
         grupa = insert("grupe", Map.of("naziv", "UC " + oznaka, "godina_upisa", 2026));
@@ -187,7 +190,6 @@ class UcioniceDbTest {
 
     @Test
     void najvise20() {
-        obrisiOstatkeTestova();
         int pre = brojUcionica();
         assertTrue(pre < 20, "pre testa već postoji " + pre + " učionica");
         for (int i = pre; i < 20; i++) napravi("Učionica " + i + " " + oznaka, 2, 2);
@@ -197,13 +199,12 @@ class UcioniceDbTest {
     }
 
     /**
-     * Ne-poslednja se briše; poslednja (ovde glavna, kad ostane sama) ne. Pravilo traži da glavna bude sama, pa test prvo briše
-     * ostatke prekinutih pokretanja ({@link #obrisiOstatkeTestova}); bez toga bi jedan prekid obarao test pri svakom sledećem pokretanju.
+     * Ne-poslednja se briše; poslednja (ovde glavna, kad ostane sama) ne. Pravilo traži da glavna bude sama: ostatke prekinutih
+     * pokretanja je već obrisao {@code setUp} ({@link #obrisiOstatkeTestova}), a provera ispod imenuje sve što nije ostatak testa.
      */
     @Test
     void poslednjaSeNeBrise() {
         long glavna = glavna();
-        obrisiOstatkeTestova();
         assertEquals(List.of(glavna), jdbc.queryForList("select id from ucionice order by id", Long.class),
                 "pre testa postoji samo glavna učionica; ostale nisu ostaci testova: " + jdbc.queryForList(
                         "select naziv from ucionice where id <> ? order by id", String.class, glavna));
@@ -501,7 +502,8 @@ class UcioniceDbTest {
     /**
      * Briše ostatke prekinutih pokretanja (spot, earlyoom, Ctrl+C usred klase): sve učionice osim glavne čiji naziv završava sa 8 heks
      * znakova (oznaka testa, i „T9-” + 12 heks iz {@code CiscenjePrijaveIT}), i „x” iz starije verzije {@link #istovremenoPreimenovanje409}.
-     * Kaskadom nestaju i njihovi računari i mesta. Samo za testove koji zavise od ukupnog broja učionica; ostali rade sa svojom oznakom.
+     * Kaskadom nestaju i njihovi računari i mesta. Zove se iz {@code setUp} pre svakog testa (jedan DELETE), ne samo pred testovima koji
+     * broje učionice: i test koji pravi učionicu kroz servis padne na ograničenje od 20 ako ostataka ima dovoljno.
      */
     void obrisiOstatkeTestova() {
         jdbc.update("delete from ucionice where id <> ? and (regexp_like(naziv, '[0-9a-f]{8}$', 'i') or naziv = 'x')", glavna());
