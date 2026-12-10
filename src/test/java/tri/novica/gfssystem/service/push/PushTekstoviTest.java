@@ -118,7 +118,12 @@ class PushTekstoviTest {
         assertEquals(bez, new String(new PushPoruka("N", "T", "nalog", "o", "  ").json(), StandardCharsets.UTF_8));
         assertEquals("{\"naslov\":\"N\",\"tekst\":\"T\",\"putanja\":\"nalog\",\"oznaka\":\"o\",\"vrsta\":\"OTKAZAN_CAS\"}",
                 new String(new PushPoruka("N", "T", "nalog", "o", "OTKAZAN_CAS").json(), StandardCharsets.UTF_8));
-        assertNull(PushTekstovi.proba(true).vrsta(), "poruke van zvona nemaju vrstu");
+        // proba studentu nosi PROBA (service worker beleži dodir kao "proba", pa se proba telefona vidi u dnevniku);
+        // nastavniku nema vrstu (dodir van naloga se ne beleži) i ostaje bajt po bajt kao ranije
+        assertEquals("PROBA", PushTekstovi.proba(true).vrsta());
+        assertEquals("{\"naslov\":\"GFS radi\",\"tekst\":\"Obaveštenja na ovom uređaju su uključena.\",\"putanja\":\"\","
+                + "\"oznaka\":\"proba\"}", new String(PushTekstovi.proba(false).json(), StandardCharsets.UTF_8));
+        assertNull(PushTekstovi.proba(false).vrsta(), "proba nastavniku nema vrstu");
         assertNull(PushTekstovi.nastavniku(VrstaObavestenja.MNOGO_NAJAVA, TERMIN, 6, 5).vrsta());
     }
 

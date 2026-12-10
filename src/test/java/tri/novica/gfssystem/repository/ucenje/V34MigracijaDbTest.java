@@ -3,6 +3,7 @@ package tri.novica.gfssystem.repository.ucenje;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,11 +44,16 @@ class V34MigracijaDbTest {
     String urlBaze;
 
     @BeforeAll
-    void napraviBazu() {
+    void imeBaze() {
         Matcher m = URL.matcher(url);
         assertTrue(m.matches(), "spring.datasource.url nije jdbc:mysql://host/baza");
         baza = m.group(2) + "_v34";
         urlBaze = m.group(1) + baza + m.group(3);
+    }
+
+    /** Svaki test počinje od prazne baze (redosled testova nije zadat). */
+    @BeforeEach
+    void napraviBazu() {
         jdbc.execute("DROP DATABASE IF EXISTS `" + baza + "`");
         jdbc.execute("CREATE DATABASE `" + baza + "` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");
     }
@@ -112,6 +118,33 @@ class V34MigracijaDbTest {
         assertEquals(0, broj(db, "select aktivno_sekundi + ukupno_sekundi from posete_ucenja where poseta = 'poseta-v34'"));
         assertEquals(0, broj(db, "select prezentacija + slajdova + priprema + fajlova + aktivnih_varijanti + otvorenih_tipova "
                 + "+ izvodjenja + predavanja from stanje_materijala"));
+        // upisano: red bez njega dobija trenutno vreme baze (posao ga uvek upisuje iz Clock-a)
+        assertEquals(1, broj(db, "select count(*) from stanje_materijala where upisano is not null "
+                + "and upisano between now(3) - interval 1 minute and now(3) + interval 1 minute"));
+        assertThrows(DataIntegrityViolationException.class, () -> db.update(
+                "insert into stanje_materijala (predmet_id, nedelja, upisano) values (?, '2026-12-07', null)", predmetId));
+    }
+
+    /**
+     * Tabela {@code stanje_materijala} koja već postoji bez {@code upisano} (rana verzija V34 na test bazi): ponovljena V34
+     * dodaje kolonu, postojeći red dobija trenutno vreme, ostali brojevi ostaju.
+     */
+    @Test
+    void upisanoSeDodajePostojecojTabeli() {
+        assertTrue(flyway(null).migrate().migrationsExecuted >= 1, "V34 nije izvršena");
+        JdbcTemplate db = new JdbcTemplate(new DriverManagerDataSource(urlBaze, korisnik, lozinka));
+        db.update("insert into predmeti (naziv) values ('Migracija V34 upisano')");
+        Long predmetId = db.queryForObject("select id from predmeti where naziv = 'Migracija V34 upisano'", Long.class);
+        db.execute("alter table stanje_materijala drop column upisano");
+        db.update("insert into stanje_materijala (predmet_id, nedelja, prezentacija) values (?, '2026-11-23', 4)", predmetId);
+        db.update("delete from flyway_schema_history where cast(version as unsigned) > " + PRE_UCENJA);
+
+        assertTrue(flyway(null).migrate().migrationsExecuted >= 1, "ponovljena V34 nije prošla");
+        assertEquals(4, broj(db, "select prezentacija from stanje_materijala where predmet_id = " + predmetId));
+        assertEquals(1, broj(db, "select count(*) from stanje_materijala where predmet_id = " + predmetId
+                + " and upisano between now(3) - interval 1 minute and now(3) + interval 1 minute"));
+        assertEquals("datetime(3)", db.queryForObject("select COLUMN_TYPE from information_schema.COLUMNS "
+                + "where TABLE_SCHEMA = database() and TABLE_NAME = 'stanje_materijala' and COLUMN_NAME = 'upisano'", String.class));
     }
 
     static int broj(JdbcTemplate db, String sql) {

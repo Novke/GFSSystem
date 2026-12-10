@@ -11,8 +11,9 @@ import java.util.Map;
  * service worker prikazuje. {@code putanja} je relativna putanja aplikacije ({@code nalog}, {@code nalog/cas},
  * {@code nalog/predmet/<id>}, {@code raspored/termini?od=<datum>}, {@code ?obavestenja=otvori} ili prazna), nikad pun URL;
  * {@code oznaka} zamenjuje staro obaveštenje iste oznake na telefonu. {@code vrsta} je ime vrste reda zvona studenta
- * ({@code VrstaStudentskogObavestenja}, npr. {@code OTKAZAN_CAS}): po njoj service worker beleži dodir obaveštenja (spec
- * podataka o učenju 4.1); poruke van zvona (proba, nastavnik) je nemaju, i tada je JSON bajt po bajt kao ranije. Vidi se na
+ * ({@code VrstaStudentskogObavestenja}, npr. {@code OTKAZAN_CAS}) ili {@code PROBA} za probno obaveštenje studentu: po njoj
+ * service worker beleži dodir obaveštenja (spec podataka o učenju 4.1); poruke nastavniku je nemaju, i tada je JSON bajt po
+ * bajt kao ranije. Vidi se na
  * zaključanom ekranu, pa nikad ne nosi ocene, imena drugih studenata, razloge odsustva ni tekst koji je student ukucao
  * (sastavljači su u {@code service.push}).
  */

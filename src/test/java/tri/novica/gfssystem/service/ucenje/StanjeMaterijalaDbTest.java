@@ -218,6 +218,12 @@ class StanjeMaterijalaDbTest {
         return redovi.isEmpty() ? null : redovi.get(0);
     }
 
+    /** Kad je red stanja upisan ili poslednji put osvežen ({@code upisano}, iz {@code Clock}-a posla). */
+    LocalDateTime upisano(Long predmetId, LocalDate nedelja) {
+        return jdbc.queryForObject("select upisano from stanje_materijala where predmet_id = ? and nedelja = ?",
+                LocalDateTime.class, predmetId, nedelja);
+    }
+
     int redovaPredmeta(Long predmetId) {
         return jdbc.queryForObject("select count(*) from stanje_materijala where predmet_id = ?", Integer.class, predmetId);
     }
@@ -304,11 +310,19 @@ class StanjeMaterijalaDbTest {
         Clock nedeljaUvece = Clock.fixed(LocalDateTime.of(2027, 3, 14, 23, 30).atZone(BEOGRAD).toInstant(), BEOGRAD);
         posaoSa(transakcije, nedeljaUvece, UKLJUCEN).zakazano();
         assertEquals(ocekivanoA(), red(a.predmetId, NEDELJA));
+        assertEquals(LocalDateTime.of(2027, 3, 14, 23, 30), upisano(a.predmetId, NEDELJA), "upisano iz sata posla");
+
+        // drugi prolaz iste nedelje osvežava i upisano
+        Clock kasnije = Clock.fixed(LocalDateTime.of(2027, 3, 14, 23, 45, 12, 345_000_000).atZone(BEOGRAD).toInstant(), BEOGRAD);
+        posaoSa(transakcije, kasnije, UKLJUCEN).zakazano();
+        assertEquals(LocalDateTime.of(2027, 3, 14, 23, 45, 12, 345_000_000), upisano(a.predmetId, NEDELJA),
+                "drugi prolaz menja upisano, milisekunde ostaju");
 
         // ponedeljak u 4:30 (cron): nedelja je taj ponedeljak
         Clock ponedeljak = Clock.fixed(LocalDateTime.of(2027, 3, 15, 4, 30).atZone(BEOGRAD).toInstant(), BEOGRAD);
         posaoSa(transakcije, ponedeljak, UKLJUCEN).zakazano();
         assertNotNull(red(a.predmetId, NEDELJA.plusWeeks(1)));
+        assertEquals(LocalDateTime.of(2027, 3, 15, 4, 30), upisano(a.predmetId, NEDELJA.plusWeeks(1)));
         assertEquals(2, redovaPredmeta(a.predmetId));
     }
 
@@ -332,17 +346,21 @@ class StanjeMaterijalaDbTest {
 
         assertEquals(ocekivanoA(), red(a.predmetId, NEDELJA));
         assertEquals(new Brojevi(c.predmetId, 0, 0, 0, 0, 0, 0, 0, 0), red(c.predmetId, NEDELJA));
+        assertEquals(LocalDateTime.of(2027, 3, 10, 12, 0), upisano(a.predmetId, NEDELJA),
+                "nadoknađen red (sreda) se razlikuje od ponedeljka u 4:30");
     }
 
     @Test
     void posleStartaNeDiraNedeljuKojaVecImaRed() {
         posao.upisi(NEDELJA);
+        LocalDateTime prvo = upisano(a.predmetId, NEDELJA);
         Long a3 = fa.prezentacija("Stanje A3 " + a.oznaka);   // materijal je posle upisa porastao
         fa.slajd(a3, "Novi");
 
         assertFalse(posaoSa(transakcije, SREDA, UKLJUCEN).nadoknadi());
 
         assertEquals(ocekivanoA(), red(a.predmetId, NEDELJA), "red ostaje kakav ga je upisao posao te nedelje");
+        assertEquals(prvo, upisano(a.predmetId, NEDELJA));
     }
 
     @Test

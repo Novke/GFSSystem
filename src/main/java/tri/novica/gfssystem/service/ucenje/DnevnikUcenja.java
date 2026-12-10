@@ -110,7 +110,7 @@ public class DnevnikUcenja {
 
     /**
      * Događaj koji javlja front ({@code POST /public/nalog/dogadjaj}): samo {@link #SA_FRONTA} (druge vrste ne radi ništa),
-     * bez objekta, a {@code detalj} (vrsta reda zvona malim slovima) samo za {@link VrstaDogadjaja#OBAVESTENJE_DODIR}. Kad
+     * bez objekta, a {@code detalj} (vrsta reda zvona ili {@code proba} malim slovima) samo za {@link VrstaDogadjaja#OBAVESTENJE_DODIR}. Kad
      * student već ima {@value #MAX_SA_FRONTA_NA_SAT} takvih redova u poslednjih {@link #PROZOR_SA_FRONTA} (brojano iz tabele,
      * indeks {@code (student_id, vreme)}), ništa se ne upisuje. Provera i upis nisu atomski: istovremeni zahtevi jednog
      * studenta mogu da pređu granicu za najviše onoliko koliko ih je istovremeno u toku. Nikad ne baca, isti uslovi poziva

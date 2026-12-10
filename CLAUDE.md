@@ -1498,8 +1498,10 @@ fixed at the merge, see "Database").
   per (student, `poseta`), `UNIQUE(student_id, poseta)`, `poseta` is `utf8mb4_bin`; `vrsta` = `VrstaPosete` `PREZENTACIJA` | `HTML` | `VEZBANJE` |
   `REZULTAT_TESTA`, `predmet_id`, `objekat_id`, `pocetak`, `poslednji_signal`, `aktivno_sekundi`, `ukupno_sekundi`, `slajdova_ukupno`, `slajdova_vidjeno`,
   `najdalji_slajd`, `vidjeni_slajdovi` and `otkriveni_tacni` (MySQL `json` lists of slide ids; MySQL returns them normalized as `[1, 2]`, so parse them,
-  never compare the text), `tacnih_otkriveno`, `rezim` `PREGLEDAC` | `APLIKACIJA`, `uredjaj`), `stanje_materijala` (one row per subject and week,
-  `UNIQUE(predmet_id, nedelja)`, FK `ON DELETE CASCADE` on the subject) and nullable `vezbanja` columns `nivo`, `razlog`, `prva_provera`,
+  never compare the text), `tacnih_otkriveno` (the size of the merged `otkriveni_tacni` list, i.e. **distinct slides whose correct answer the
+  student opened**, not the number of reveals: opening the same answer again counts nothing), `rezim` `PREGLEDAC` | `APLIKACIJA`, `uredjaj`),
+  `stanje_materijala` (one row per subject and week, `UNIQUE(predmet_id, nedelja)`, FK `ON DELETE CASCADE` on the subject, `upisano` datetime(3) NOT
+  NULL default the current time: when the job wrote or last refreshed the row, from the `Clock`) and nullable `vezbanja` columns `nivo`, `razlog`, `prva_provera`,
   `poslednja_provera`, `resenje_vreme`, `prvo_uneto` varchar(2000). Enum columns are varchar with `@Enumerated(STRING)` + `@JdbcTypeCode(VARCHAR)`.
 - **What never goes in:** IP, User-Agent (only read to guess the device), name, index, mail or free text: the new tables carry only `student_id`.
   The one exception is `vezbanja.prvo_uneto`, the student's own answer to a practice task as he typed it (spec 4.7 excludes only text typed outside
@@ -1532,13 +1534,17 @@ fixed at the merge, see "Database").
     only the leading and trailing dashes (`otkazan-123` -> `otkazan`, `a1b` -> `ab`, `a-1-b` -> `a--b`); an empty result or anything else is null.
     For `OBAVESTENJE_DODIR` it is the **kind of the student's bell row, lower-cased** (`otkazan_cas`): the service
     worker reads it from the new optional last field `vrsta` of the push JSON (`PushPoruka.vrsta`, name of `VrstaStudentskogObavestenja`, set by
-    `StudentskaObavestenja` for bell pushes; test and teacher pushes have none and their JSON is byte for byte as before). The push tag (`oznaka`) is not
-    used, because tags like `cas-...` cover both "otkazan" and "ipak se održava". The two other front kinds never keep a `detalj`.
+    `StudentskaObavestenja` for bell pushes). The student's test push (`POST /public/nalog/push/proba`, `PushTekstovi.proba(true)`) carries
+    `vrsta = PROBA`, so its tap is recorded with `detalj = proba` (the release phone check can use it); teacher pushes, the teacher's test push included,
+    have no `vrsta` and their JSON is byte for byte as before. The push tag (`oznaka`) is not used, because tags like `cas-...` cover both "otkazan"
+    and "ipak se održava". The two other front kinds never keep a `detalj`.
   - **`uredjaj`** (`UredjajIzZahteva`): a computer session (way `RACUNAR`) -> `UCIONICA`; `Sec-CH-UA-Mobile: ?1` or `Mobi` in `User-Agent` -> `TELEFON`;
     either header otherwise -> `RACUNAR`; neither -> null.
 - **Write rule (`DnevnikUcenja.zabelezi(vrsta, objekatId, detalj)`):** called **only from controllers (or the interceptor) after the service returned,
   outside any transaction**; the student comes only from the session. The insert is `UpisUcenja.upisi`, its own `REQUIRES_NEW` transaction with a
-  **2 s timeout**, so a locked table delays the student's answer by at most about 2 s (the query timeout), never longer.
+  **2 s timeout**, so each write waits for a locked table about 2 s at most. One request can make two writes (the object's event and `NALOG` from the
+  interceptor), so the writes can add about 4 s; the `predmetObjekta` read before the insert and a wait for a pooled connection are **not** bounded
+  by that timeout.
   It **never throws and never changes the student's answer** (a failing write gives the same status and body); a failure is one WARN with the
   kind, the exception class and the `SQLState` of the deepest `SQLException`, never the exception message (it can carry values).
   Called inside a caller's transaction it defers the insert to `afterCommit` (none on rollback); that is only a safety net, because the request
@@ -1550,10 +1556,15 @@ fixed at the merge, see "Database").
   hidden > 30 min starts a new visit id) and sends **cumulative** numbers. The only error is the shape: 400 `Neispravan zahtev.` for bad JSON, an
   unknown enum value, a negative number, a list over 200 or with `null`, `poseta` not `[A-Za-z0-9_-]{8,40}` (the same message for all, only the
   exception class is logged). Everything else is **204**, checked and cut silently:
-  - **Accepted only after an opening** by the same student in the last 24 h: the newest event of the same kind and object (`PREZENTACIJA`, `HTML`,
-    `REZULTAT_TESTA`), for `VEZBANJE` a `vezbanja` row of that leaf (`objekat_id` = leaf) drawn in the last 24 h; otherwise nothing is written (a forged
-    summary for a foreign object leaves no trace). `predmet_id` comes from that opening (`VEZBANJE`: the leaf's subject in the bank), `uredjaj` from the
-    request, `rezim` from the first summary that has one; the subject never comes from the client.
+  - **Accepted only after an opening or within a chain** (`PoseteUcenja.otvaranje`), by the same student: either the opening is in the last 24 h
+    (the newest event of the same kind and object for `PREZENTACIJA`, `HTML`, `REZULTAT_TESTA`; for `VEZBANJE` a `vezbanja` row of that leaf,
+    `objekat_id` = leaf, drawn in the last 24 h), or (**chain rule**, for a page left open longer than a day) he already has a visit of the same kind and
+    object whose `poslednji_signal` (last summary) is in the last 24 h (`PosetaUcenjaRepository.lanac`, a scalar query run only when no opening is
+    found). Both bounds are inclusive. That keeps a merge into the open visit and a new visit id (after 30 min hidden) alive as long as summaries keep
+    coming at least once a day; a chain broken for more than 24 h is dropped until the next opening, and another student's chain never helps. A
+    chain starts only from an opening, so a forged summary for a foreign object still leaves no trace. `predmet_id` comes from the opening
+    (`VEZBANJE`: the leaf's subject in the bank), otherwise from the newest visit of the chain; `uredjaj` from the request, `rezim` from the first summary
+    that has one; the subject never comes from the client.
   - **Caps:** `ukupno_sekundi` <= 21 600 (6 h) and <= the real time since the row's `pocetak` (the first summary) + 90 s; `aktivno` <= `ukupno`; the lists
     keep only ids of slides of that presentation (one query, `SlajdRepository.idsPrezentacije`), at most 200; `slajdova_ukupno` and `najdalji_slajd` are cut
     to the real slide count, `najdalji` <= `slajdova_ukupno`; `HTML`, `VEZBANJE` and `REZULTAT_TESTA` keep only the times. At most **120 new visits per
@@ -1586,9 +1597,14 @@ fixed at the merge, see "Database").
   history has no gaps): `prezentacija`, `slajdova`, `priprema` (presentations with `ispit`), `fajlova`, `aktivnih_varijanti` (AKTIVNA in the PREDAVANJE
   bank), `otvorenih_tipova` (distinct bank nodes in `otvorene_teme` for any group; an open inner node counts once), `izvodjenja` (runs started in that
   week's school year, any status), `predavanja` (lectures of that school year up to the week's Sunday). One aggregate read, then `INSERT ... ON
-  DUPLICATE KEY UPDATE` per subject in one transaction, so a second pass in the same week updates the same row. **Startup catch-up:** on
+  DUPLICATE KEY UPDATE` per subject in one transaction, so a second pass in the same week updates the same row, `upisano` included (the pass time
+  from the `Clock`, truncated to ms, the same for every subject of the pass). **Startup catch-up:** on
   `ApplicationReadyEvent`, when the cron is not `-` and the current week has no row yet, it writes this week (Spring does not replay a missed trigger,
-  and the spot box may be off on Monday at 04:30). Errors are only a WARN with the class; never students or personal data.
+  and the spot box may be off on Monday at 04:30); `upisano` then tells a catch-up row (e.g. Thursday) from the Monday 04:30 snapshot. Errors are only
+  a WARN with the class; never students or personal data.
+- **Rollback across V34:** additive, the old image starts and writes nothing new; but a practice task drawn by the new image and **checked under the
+  old one** gets `broj_provera > 0` without `prva_provera` (the old image does not know the column). Analysis therefore treats `prva_provera IS NULL
+  AND broj_provera > 0` on a row with `nivo` set as **unknown** (not "solution before trying"), just like pre-V34 rows (`nivo IS NULL`).
 - **Not in this release:** retention and pseudonymisation (spec 4.6: data with the name until the end of the school year after the student's last
   active year, then one random replacement id per student in `dogadjaji_ucenja`, `posete_ucenja` and `vezbanja`, results copied to an archive under it;
   earliest expiry 30.9.2028), the export for analysis and the analysis itself. They are a later plan item, due before 30.9.2028. Until then
@@ -1599,16 +1615,19 @@ fixed at the merge, see "Database").
   Spec 4.3 accepts this: variants opened for practice are archived, not deleted. The notice to students ("Šta GFS beleži", tab Ja) is front
   work of the same release.
 - **Tests** (throwaway MySQL on 3307, own database: `SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3307/gftest_ucenje ./mvnw -B package`, never `shared-mysql`):
-  `V34MigracijaDbTest` (own database `<test db>_v34`: a filled DB stopped at V33 migrates, a second migrate is a no-op, V34 again without history passes,
-  the unique visit holds; its `PRE_UCENJA` changes with the migration number), `UcenjeShemaDbTest` (columns, types, cascades, an old practice row),
+  `V34MigracijaDbTest` (own database `<test db>_v34`, recreated per test: a filled DB stopped at V33 migrates, a second migrate is a no-op, V34 again
+  without history passes, the unique visit holds, `upisano` gets the DB default and refuses null, an early `stanje_materijala` without `upisano` gets
+  it; its `PRE_UCENJA` changes with the migration number), `UcenjeShemaDbTest` (columns, types, cascades, an old practice row),
   `DnevnikUcenjaDbTest` (subject per kind, no student, teacher, switch, failing write, SQLState, caller transaction and rollback, locked table, `detalj`),
   `NalogPresretacTest` (path bounds, per-device threshold, clock moved back, cleanup), `DogadjajiNalogaIT` (whole chain per event, 404 writes nothing,
   `?pregled`, `/f` only for a student, push re-sync label, `NALOG` once in 10 min, exclusions, `/casovi` not excluded, classroom, teacher, failing write
   keeps the answer), `NalogUcenjeRestIT` (only the three front kinds, `detalj`, 60/h, visit after opening, 120/h, 400, teacher 403, 401 and computer 403),
-  `PoseteUcenjaDbTest` (merge, 24 h rule, all caps, foreign slides, the race of two first summaries), `StanjeMaterijalaDbTest` (counts, school-year
-  bounds, Monday only, schedule, catch-up), `UredjajIzZahtevaTest`, `PrvoUnetoTest`, the new practice cases in `PortalDbTest` (level and reason, first
+  `PoseteUcenjaDbTest` (merge, 24 h rule, chain rule: merge and new visit after 24 h, broken chain, another student's chain, practice chain, all
+  caps, foreign slides, the race of two first summaries), `StanjeMaterijalaDbTest` (counts, school-year bounds, Monday only, schedule, catch-up,
+  `upisano`), `UredjajIzZahtevaTest`, `PrvoUnetoTest`, the new practice cases in `PortalDbTest` (level and reason, first
   check once, solution time, solution before trying, pre-V34 row, untouched attempt still there after 31 days), `NalogPortalRestIT.razlogIzvlacenja`,
-  `PushTekstoviTest.jsonNosiVrstuSamoKadJeIma` and the `PristupMatricaTest` snapshot.
+  `PushTekstoviTest.jsonNosiVrstuSamoKadJeIma` (student test push `PROBA`, teacher none), `PushDbTest.probaStizeSifrovanaSaVapidZaglavljem` and the
+  `PristupMatricaTest` snapshot.
 
 ## Build & Run
 

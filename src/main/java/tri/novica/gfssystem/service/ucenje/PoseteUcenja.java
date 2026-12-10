@@ -34,8 +34,11 @@ import java.util.Set;
 /**
  * Prijem sažetka posete ({@code POST /public/nalog/poseta}, spec podataka o učenju 4.2). Sažetak šalje pregledač, pa mu se
  * ne veruje (Review Focus 5): poseta se upisuje samo kad je student taj objekat otvorio u poslednja 24 h (događaj iste vrste
- * i objekta, za vežbanje izvlačenje zadatka tog lista), predmet se uzima iz tog otvaranja (za vežbanje iz banke), nikad iz
- * zahteva; slajdovi koji nisu iz te prezentacije otpadaju, liste imaju najviše {@value #MAX_LISTA} id-jeva, broj slajdova
+ * i objekta, za vežbanje izvlačenje zadatka tog lista) <b>ili</b> kad već ima posetu iste vrste i objekta čiji je poslednji
+ * sažetak ({@code poslednji_signal}) u poslednja 24 h (lanac: stranica ostavljena otvorena ili nastavljena duže od 24 h posle
+ * učitavanja ne gubi nove posete, a poseta preko 24 h se ne zamrzava; lanac koji je stajao duže od 24 h je prekinut). Tuđ
+ * objekat i dalje ne ostavlja trag: lanac počinje samo od otvaranja. Predmet se uzima iz otvaranja (za vežbanje iz banke),
+ * a bez njega iz posete u lancu, nikad iz zahteva; slajdovi koji nisu iz te prezentacije otpadaju, liste imaju najviše {@value #MAX_LISTA} id-jeva, broj slajdova
  * i najdalji slajd nisu veći od stvarnog broja slajdova te prezentacije, ukupno vreme nikad ne prelazi {@value #MAX_UKUPNO}
  * s ni stvarno proteklo vreme od prvog sažetka ({@code pocetak}) uvećano za {@value #TOLERANCIJA} s, a aktivno vreme ne
  * prelazi ukupno. Ponovljen sažetak se spaja ({@code GREATEST} po brojevima, unija lista); red druge vrste ili drugog
@@ -59,7 +62,7 @@ public class PoseteUcenja {
     static final int MAX_UKUPNO = 21_600;
     /** Koliko ukupno vreme sme da prestigne stvarno vreme od prvog sažetka (sažetak ide na 60 s, plus kašnjenje mreže). */
     static final int TOLERANCIJA = 90;
-    /** Otvaranje objekta važi za posetu toliko dugo. */
+    /** Otvaranje objekta važi za posetu toliko dugo, a lanac poseta toliko posle poslednjeg sažetka. */
     static final Duration OTVARANJE_VAZI = Duration.ofHours(24);
     /** Najviše novih poseta po studentu na sat: student otvori desetine, lažan klijent sa novim id-jem ne puni tabelu. */
     static final int MAX_NOVIH_NA_SAT = 120;
@@ -148,10 +151,23 @@ public class PoseteUcenja {
     private record Otvaranje(Long predmetId) {}
 
     /**
+     * Otvaranje od {@code od}, a bez njega lanac: najnovija poseta istog studenta, vrste i objekta sa poslednjim sažetkom od
+     * {@code od} (njen predmet). Lanac se traži samo kad otvaranja nema, pa običan sažetak košta jedan upit kao i pre.
+     */
+    private Otvaranje otvaranje(long studentId, VrstaPosete vrsta, long objekatId, LocalDateTime od) {
+        Otvaranje o = otvoreno(studentId, vrsta, objekatId, od);
+        if (o != null) {
+            return o;
+        }
+        List<Long> lanac = posete.lanac(studentId, vrsta, objekatId, od, PageRequest.of(0, 1));
+        return lanac.isEmpty() ? null : new Otvaranje(lanac.getFirst());
+    }
+
+    /**
      * Prezentacija, HTML i rezultat testa: najnoviji događaj iste vrste i objekta istog studenta od {@code od} (njegov
      * predmet); vežbanje: izvlačenje zadatka tog lista od {@code od} (predmet lista u banci).
      */
-    private Otvaranje otvaranje(long studentId, VrstaPosete vrsta, long objekatId, LocalDateTime od) {
+    private Otvaranje otvoreno(long studentId, VrstaPosete vrsta, long objekatId, LocalDateTime od) {
         VrstaDogadjaja dogadjaj = switch (vrsta) {
             case PREZENTACIJA -> VrstaDogadjaja.PREZENTACIJA;
             case HTML -> VrstaDogadjaja.HTML;

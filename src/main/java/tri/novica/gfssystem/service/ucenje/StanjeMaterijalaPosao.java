@@ -18,6 +18,8 @@ import tri.novica.gfssystem.utility.SkolskaGodina;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 
@@ -37,6 +39,8 @@ import java.util.List;
  * </ul>
  * Brojevi se čitaju jednim zbirnim upitom (čitanje bez zaključavanja izvornih tabela), pa se upisuju
  * {@code INSERT ... ON DUPLICATE KEY UPDATE} po predmetu u istoj transakciji: drugi prolaz iste nedelje menja isti red.
+ * {@code upisano} je vreme prolaza iz {@code Clock}-a (isto za sve predmete jednog prolaza, na milisekundu), i drugi prolaz
+ * ga menja, pa analiza vidi da li je red snimak ponedeljka u 4:30 ili nadoknada kasnije u nedelji.
  * <p>
  * <b>Kada:</b> ponedeljkom u 4:30 ({@code gfs.ucenje.stanje.cron}, {@code -} gasi; testovi ga gase i zovu
  * {@link #upisi(LocalDate)}). Spring cron ne nadoknađuje propušteno okidanje, a prod je na spot instanci: ako je server bio
@@ -88,12 +92,12 @@ public class StanjeMaterijalaPosao {
 
     static final String UPIS = """
             INSERT INTO stanje_materijala (predmet_id, nedelja, prezentacija, slajdova, priprema, fajlova, aktivnih_varijanti,
-                                           otvorenih_tipova, izvodjenja, predavanja)
+                                           otvorenih_tipova, izvodjenja, predavanja, upisano)
             VALUES (:predmetId, :nedelja, :prezentacija, :slajdova, :priprema, :fajlova, :aktivnihVarijanti, :otvorenihTipova,
-                    :izvodjenja, :predavanja) AS novo
+                    :izvodjenja, :predavanja, :upisano) AS novo
             ON DUPLICATE KEY UPDATE prezentacija = novo.prezentacija, slajdova = novo.slajdova, priprema = novo.priprema,
                 fajlova = novo.fajlova, aktivnih_varijanti = novo.aktivnih_varijanti, otvorenih_tipova = novo.otvorenih_tipova,
-                izvodjenja = novo.izvodjenja, predavanja = novo.predavanja""";
+                izvodjenja = novo.izvodjenja, predavanja = novo.predavanja, upisano = novo.upisano""";
 
     private final NamedParameterJdbcTemplate jdbc;
     private final TransactionTemplate transakcija;
@@ -164,6 +168,8 @@ public class StanjeMaterijalaPosao {
         int godina = SkolskaGodina.za(nedelja);
         LocalDate krajNedelje = nedelja.plusDays(6);
         LocalDate krajGodine = SkolskaGodina.kraj(godina);
+        // datetime(3): odseca se ovde, MySQL bi ostatak zaokružio naviše
+        LocalDateTime vreme = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS);
         MapSqlParameterSource parametri = new MapSqlParameterSource()
                 .addValue("predavanje", Namena.PREDAVANJE.name())
                 .addValue("aktivna", StatusVarijante.AKTIVNA.name())
@@ -186,7 +192,8 @@ public class StanjeMaterijalaPosao {
                                 .addValue("aktivnihVarijanti", b.aktivnihVarijanti())
                                 .addValue("otvorenihTipova", b.otvorenihTipova())
                                 .addValue("izvodjenja", b.izvodjenja())
-                                .addValue("predavanja", b.predavanja()))
+                                .addValue("predavanja", b.predavanja())
+                                .addValue("upisano", vreme))
                         .toArray(SqlParameterSource[]::new));
             }
             return brojevi.size();

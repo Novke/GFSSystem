@@ -106,18 +106,24 @@ class UcenjeShemaDbTest {
         // id posete je neproziran i poredi se bajt po bajt ("abc" i "ABC" su dve posete), kao LTI subjekat u V14
         assertEquals("utf8mb4_bin", kolacija("posete_ucenja", "poseta"));
 
-        assertEquals(Map.of(
-                "predmet_id", "bigint",
-                "nedelja", "date",
-                "prezentacija", "int",
-                "slajdova", "int",
-                "priprema", "int",
-                "fajlova", "int",
-                "aktivnih_varijanti", "int",
-                "otvorenih_tipova", "int",
-                "izvodjenja", "int",
-                "predavanja", "int"), kolone("stanje_materijala", "predmet_id", "nedelja", "prezentacija", "slajdova", "priprema",
-                "fajlova", "aktivnih_varijanti", "otvorenih_tipova", "izvodjenja", "predavanja"));
+        assertEquals(Map.ofEntries(
+                Map.entry("predmet_id", "bigint"),
+                Map.entry("nedelja", "date"),
+                Map.entry("prezentacija", "int"),
+                Map.entry("slajdova", "int"),
+                Map.entry("priprema", "int"),
+                Map.entry("fajlova", "int"),
+                Map.entry("aktivnih_varijanti", "int"),
+                Map.entry("otvorenih_tipova", "int"),
+                Map.entry("izvodjenja", "int"),
+                Map.entry("predavanja", "int"),
+                Map.entry("upisano", "datetime(3)")), kolone("stanje_materijala", "predmet_id", "nedelja", "prezentacija",
+                "slajdova", "priprema", "fajlova", "aktivnih_varijanti", "otvorenih_tipova", "izvodjenja", "predavanja",
+                "upisano"));
+        // upisano: kad je posao upisao red (nadoknada u četvrtak se razlikuje od ponedeljka u 4:30); obavezno, DDL ga puni
+        assertEquals(List.of("NO|CURRENT_TIMESTAMP(3)"), jdbc.queryForList("select concat(IS_NULLABLE, '|', COLUMN_DEFAULT) "
+                + "from information_schema.COLUMNS where TABLE_SCHEMA = database() and TABLE_NAME = 'stanje_materijala' "
+                + "and COLUMN_NAME = 'upisano'", String.class));
 
         assertTrue(indeksi("dogadjaji_ucenja").containsAll(List.of("student_id,vreme", "vrsta,objekat_id")));
         assertTrue(indeksi("posete_ucenja").contains("student_id,pocetak"));
@@ -232,6 +238,7 @@ class UcenjeShemaDbTest {
         s.setOtvorenihTipova(6);
         s.setIzvodjenja(7);
         s.setPredavanja(8);
+        s.setUpisano(T);
         Long stanjeId = stanja.saveAndFlush(s).getId();
 
         long varijantaId = varijanta();
@@ -253,6 +260,7 @@ class UcenjeShemaDbTest {
         assertEquals(LocalDate.of(2026, 12, 7), s2.getNedelja());
         assertEquals(List.of(2, 3, 1, 4, 5, 6, 7, 8), List.of(s2.getPrezentacija(), s2.getSlajdova(), s2.getPriprema(),
                 s2.getFajlova(), s2.getAktivnihVarijanti(), s2.getOtvorenihTipova(), s2.getIzvodjenja(), s2.getPredavanja()));
+        assertEquals(T, s2.getUpisano());
 
         Vezbanje v2 = vezbanja.findById(vezbanjeId).orElseThrow();
         assertEquals(3, v2.getNivo());
@@ -299,6 +307,7 @@ class UcenjeShemaDbTest {
         StanjeMaterijala s = new StanjeMaterijala();
         s.setPredmetId(d.predmetId);
         s.setNedelja(LocalDate.of(2026, 12, 7));
+        s.setUpisano(T);
         stanja.save(s);
         em.flush();
         em.clear();

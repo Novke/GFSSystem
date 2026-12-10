@@ -404,6 +404,7 @@ class DnevnikUcenjaDbTest {
         assertEquals("posle-casa", DnevnikUcenja.ocistiDetalj("posle-casa-2026-12-10"));
         assertEquals("anketa-cas", DnevnikUcenja.ocistiDetalj("anketa-cas"));
         assertEquals("ne_stize", DnevnikUcenja.ocistiDetalj("ne_stize"));
+        assertEquals("proba", DnevnikUcenja.ocistiDetalj("proba"), "dodir probnog obaveštenja (vrsta PROBA)");
         assertNull(DnevnikUcenja.ocistiDetalj(null));
         assertNull(DnevnikUcenja.ocistiDetalj(""));
         assertNull(DnevnikUcenja.ocistiDetalj("123-456"), "samo cifre i crtice ne ostavljaju oznaku");

@@ -255,6 +255,109 @@ class PoseteUcenjaDbTest {
         posete.primi(ana, UredjajUcenja.TELEFON, c);
         Map<String, Object> r = jedini(ana);
         assertNull(r.get("predmet_id"), "predmet iz najnovijeg odgovarajućeg događaja (ovde ga nije bilo)");
+
+        // otvaranje ispada posle 2 min, lanac (poseta bez predmeta) ostaje: nova poseta se prima, predmet i dalje nepoznat
+        sat.pomeri(Duration.ofMinutes(2));
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("poseta-0002", VrstaPosete.PREZENTACIJA, prez, 10, 10));
+        List<Map<String, Object>> sve = redovi(ana);
+        assertEquals(2, sve.size(), "lanac bez predmeta važi kao i lanac sa predmetom");
+        assertNull(sve.get(1).get("predmet_id"));
+    }
+
+    // ---------------------------------------------------------------- lanac poseta (stranica otvorena duže od 24 h)
+
+    /**
+     * Otvaranje u T, prvi sažetak u T + 1 min, sat u T + 24 h + 1 min: otvaranje je ispalo iz 24 h, a poslednji sažetak je star
+     * tačno 24 h (granica je uključiva, kao za otvaranje). (i) Sažetak iste posete se spaja, (ii) nova poseta istog objekta se
+     * prima i nasleđuje predmet iz lanca.
+     */
+    @Test
+    void lanacPosetaVaziPosle24hOdOtvaranja() {
+        otvori(ana, "PREZENTACIJA", prez, d.predmetId, Duration.ZERO);
+        otvori(bora, "PREZENTACIJA", prez, d.predmetId, Duration.ZERO);
+        sat.pomeri(Duration.ofMinutes(1));
+        LocalDateTime prvi = sada();
+        posete.primi(ana, UredjajUcenja.TELEFON, prezentacija("poseta-0001", prez, 10, 20, 3, List.of(s1), 1, List.of()));
+        posete.primi(bora, UredjajUcenja.TELEFON, vreme("poseta-0001", VrstaPosete.PREZENTACIJA, prez, 10, 20));
+        sat.pomeri(Duration.ofHours(24));
+
+        // (i) spajanje u istu posetu
+        posete.primi(ana, UredjajUcenja.TELEFON, prezentacija("poseta-0001", prez, 300, 400, 3, List.of(s2), 2, List.of(s2)));
+        Map<String, Object> r = jedini(ana);
+        assertEquals(300, broj(r, "aktivno_sekundi"), "sažetak posle 24 h od otvaranja se spaja");
+        assertEquals(400, broj(r, "ukupno_sekundi"));
+        assertEquals(List.of(s1, s2), lista(r, "vidjeni_slajdovi"));
+        assertEquals(List.of(s2), lista(r, "otkriveni_tacni"));
+        assertEquals(prvi, r.get("pocetak"));
+        assertEquals(sada(), r.get("poslednji_signal"), "signal se pomera, lanac se produžava");
+
+        // (ii) nova poseta istog objekta, samo uz lanac
+        posete.primi(bora, UredjajUcenja.TELEFON, vreme("poseta-0002", VrstaPosete.PREZENTACIJA, prez, 5, 5));
+        List<Map<String, Object>> b = redovi(bora);
+        assertEquals(List.of("poseta-0001", "poseta-0002"), b.stream().map(x -> x.get("poseta")).toList());
+        assertEquals(5, broj(b.get(1), "aktivno_sekundi"));
+        assertEquals(d.predmetId, dug(b.get(1), "predmet_id"), "predmet iz posete u lancu");
+        assertEquals(sada(), b.get(1).get("pocetak"));
+    }
+
+    /** (iii) Lanac prekinut duže od 24 h (bez sažetka 24 h + 1 min, bez novog otvaranja): ni spajanje ni nova poseta. */
+    @Test
+    void prekinutLanacSeOdbacuje() {
+        otvori(ana, "PREZENTACIJA", prez, d.predmetId, Duration.ZERO);
+        sat.pomeri(Duration.ofMinutes(1));
+        LocalDateTime prvi = sada();
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("poseta-0001", VrstaPosete.PREZENTACIJA, prez, 10, 20));
+        sat.pomeri(Duration.ofHours(24).plusMinutes(1));
+
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("poseta-0001", VrstaPosete.PREZENTACIJA, prez, 300, 400));
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("poseta-0002", VrstaPosete.PREZENTACIJA, prez, 5, 5));
+        Map<String, Object> r = jedini(ana);
+        assertEquals(10, broj(r, "aktivno_sekundi"), "prekinut lanac: sažetak se ne spaja");
+        assertEquals(20, broj(r, "ukupno_sekundi"));
+        assertEquals(prvi, r.get("poslednji_signal"), "ni signal se ne pomera");
+
+        // novo otvaranje ponovo otvara vrata
+        otvori(ana, "PREZENTACIJA", prez, d.predmetId, Duration.ZERO);
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("poseta-0002", VrstaPosete.PREZENTACIJA, prez, 5, 5));
+        assertEquals(2, redovi(ana).size());
+    }
+
+    /** (iv) Lanac drugog studenta, drugog objekta ili druge vrste ne pomaže; tuđi objekat i dalje ne ostavlja trag. */
+    @Test
+    void tudjLanacNePomaze() {
+        otvori(bora, "PREZENTACIJA", prez, d.predmetId, Duration.ZERO);
+        otvori(ana, "PREZENTACIJA", druga, d.predmetId, Duration.ZERO);
+        otvori(ana, "HTML", prez, d.predmetId, Duration.ZERO);
+        sat.pomeri(Duration.ofMinutes(1));
+        posete.primi(bora, UredjajUcenja.TELEFON, vreme("poseta-0001", VrstaPosete.PREZENTACIJA, prez, 10, 10));
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("poseta-0001", VrstaPosete.PREZENTACIJA, druga, 10, 10));
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("poseta-0002", VrstaPosete.HTML, prez, 10, 10));
+        assertEquals(1, redovi(bora).size());
+        assertEquals(2, redovi(ana).size());
+
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("poseta-0003", VrstaPosete.PREZENTACIJA, prez, 10, 10));
+        sat.pomeri(Duration.ofHours(24));
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("poseta-0004", VrstaPosete.PREZENTACIJA, prez, 10, 10));
+        assertEquals(List.of("poseta-0001", "poseta-0002"), redovi(ana).stream().map(x -> x.get("poseta")).toList(),
+                "Borin lanac, Anin lanac druge prezentacije i HTML-a istog id-ja ne otvaraju prezentaciju Ani");
+    }
+
+    /** Vežbanje: izvlačenje u T, sažetak u T + 1 min; posle 24 h od izvlačenja lanac nosi, prekinut lanac ne. */
+    @Test
+    void vezbanjeLanac() {
+        Long varijanta = tipSaVarijantom();
+        izvukao(ana, varijanta, Duration.ZERO);
+        sat.pomeri(Duration.ofMinutes(1));
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("vezbanje-01", VrstaPosete.VEZBANJE, tip, 10, 10));
+        sat.pomeri(Duration.ofHours(24));
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("vezbanje-02", VrstaPosete.VEZBANJE, tip, 20, 20));
+        List<Map<String, Object>> r = redovi(ana);
+        assertEquals(2, r.size(), "izvlačenje je starije od 24 h, lanac nosi novu posetu");
+        assertEquals(d.predmetId, dug(r.get(1), "predmet_id"));
+
+        sat.pomeri(Duration.ofHours(24).plusMinutes(1));
+        posete.primi(ana, UredjajUcenja.TELEFON, vreme("vezbanje-03", VrstaPosete.VEZBANJE, tip, 20, 20));
+        assertEquals(2, redovi(ana).size(), "prekinut lanac ne nosi");
     }
 
     @Test

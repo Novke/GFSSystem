@@ -192,7 +192,7 @@ class PushDbTest {
         assertTrue(zahtev.autorizacija().startsWith("vapid t="), "RFC 8292");
         assertTrue(zahtev.autorizacija().endsWith(", k=" + pretplate.stanje(v).javniKljuc()));
         assertEquals("{\"naslov\":\"GFS radi\",\"tekst\":\"Obaveštenja na ovom uređaju su uključena.\","
-                + "\"putanja\":\"nalog\",\"oznaka\":\"proba\"}", a.desifruj(zahtev));
+                + "\"putanja\":\"nalog\",\"oznaka\":\"proba\",\"vrsta\":\"PROBA\"}", a.desifruj(zahtev));
         dok(() -> jdbc.queryForObject("select poslednji_uspeh is not null from push_pretplate where studentski_uredjaj_id = ?",
                 Boolean.class, u), "2xx upisuje poslednji uspeh");
     }

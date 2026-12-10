@@ -11,7 +11,9 @@
 --   dve posete i za UNIQUE ključ.
 -- vezbanja + nivo, razlog (PRVI | NIVO | NOVI), prva_provera, poslednja_provera, resenje_vreme, prvo_uneto (JSON polja, do
 --   2 000 znakova): sve nullable, stari redovi ostaju kakvi jesu.
--- stanje_materijala: stanje materijala predmeta jednom nedeljno (nedelja = ponedeljak), bez studenata.
+-- stanje_materijala: stanje materijala predmeta jednom nedeljno (nedelja = ponedeljak), bez studenata; upisano = kad je
+--   posao upisao ili poslednji put osvežio red (datetime(3) iz Clock-a), pa se nadoknada posle starta u četvrtak razlikuje od
+--   ponedeljka u 4:30; red bez njega dobija trenutno vreme baze.
 -- Nijedna nova tabela ne nosi ime, indeks, mejl, IP, User-Agent ni slobodan tekst, samo student_id; brisanje studenta
 -- (odnosno predmeta za stanje_materijala) briše i njegove redove (ON DELETE CASCADE).
 --
@@ -74,10 +76,19 @@ CREATE TABLE IF NOT EXISTS `stanje_materijala` (
   `otvorenih_tipova` int NOT NULL DEFAULT 0,
   `izvodjenja` int NOT NULL DEFAULT 0,
   `predavanja` int NOT NULL DEFAULT 0,
+  `upisano` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_stanje_materijala_predmet_nedelja` (`predmet_id`, `nedelja`),
   CONSTRAINT `fk_stanje_materijala_predmet` FOREIGN KEY (`predmet_id`) REFERENCES `predmeti` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- tabela iz rane verzije V34 (pre kolone upisano): dodaje se, postojeći redovi dobijaju trenutno vreme
+SET @ima := (SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'stanje_materijala' AND COLUMN_NAME = 'upisano');
+SET @sql := IF(@ima = 0,
+               'ALTER TABLE `stanje_materijala` ADD COLUMN `upisano` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)',
+               'DO 0');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
 
 -- ---------------------------------------------------------------- vezbanja: nove kolone
 SET @ima := (SELECT COUNT(*) FROM information_schema.COLUMNS
