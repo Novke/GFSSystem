@@ -1297,10 +1297,30 @@ class RasporedMestaDbTest {
      * Predaja drži svoj primerak (P) pa traži deljeni ključ testa (FK upisa u {@code polaganja}), a {@code postavi} drži T pa traži P:
      * InnoDB prekine tačno jednu stranu (1213), niko ne čeka do isteka (1205). Prekinut {@code postavi}: izuzetak koji
      * {@code OnlineTestRest} pretvara u 409, mesta nema, predaja je upisana. Prekinuta predaja: primerak je i dalje {@code U_TOKU} bez
-     * polaganja, mesto je upisano, a ponovna predaja uspe. Ni na jednoj strani nema pola izmene.
+     * polaganja, mesto je upisano, a ponovna predaja uspe. Ni na jednoj strani nema pola izmene. Ovde {@code postavi} do zastoja još
+     * ništa nije upisao, pa je lakša strana i InnoDB po pravilu prekida baš njega; granu „prekinuta predaja” sigurno prolazi
+     * {@link #postaviNaspramPredajePostaviTezi()}.
      */
     @Test
     void postaviNaspramPredaje() throws Exception {
+        postaviNaspramPredaje(false);
+    }
+
+    /**
+     * Isti zastoj, ali je {@code postavi} teža strana: kuka {@code POSLE_TESTOVA} radi u njegovoj niti i transakciji (ista veza) i tu
+     * upiše {@value #TEZINA_POSTAVI} redova u {@code pokusaji} (tabela bez stranog ključa, pa ne traži P; redove briše {@code tearDown}).
+     * InnoDB zato prekida predaju, i test zahteva baš tu granu (spec 11.1): primerak {@code U_TOKU} bez {@code predato} i bez
+     * polaganja, mesto upisano, ponovna predaja uspe.
+     */
+    @Test
+    void postaviNaspramPredajePostaviTezi() throws Exception {
+        postaviNaspramPredaje(true);
+    }
+
+    /** Redova koje teži {@code postavi} upiše pre zastoja (predaja do zastoja menja nekoliko redova). */
+    static final int TEZINA_POSTAVI = 50;
+
+    void postaviNaspramPredaje(boolean postaviTezi) throws Exception {
         long t = test(LocalDate.now(), false, List.of(ana));
         usao(t, ana, rA);
         online.pokreni(t);
@@ -1311,6 +1331,10 @@ class RasporedMestaDbTest {
         CountDownLatch pustiA = new CountDownLatch(1);
         raspored.kuka = k -> {
             if (k == RasporedMesta.Korak.POSLE_TESTOVA) {
+                for (int i = 0; postaviTezi && i < TEZINA_POSTAVI; i++) {
+                    jdbc.update("insert into pokusaji (vrsta, kljuc, vreme) values ('TEST_ULAZNI_KOD', ?, now(3))",
+                            "primerak:zastoj-" + oznaka);
+                }
                 aDrzi.countDown();
                 cekaj(pustiA);
             }
@@ -1338,6 +1362,7 @@ class RasporedMestaDbTest {
         }
 
         assertTrue((gA == null) != (gS == null), "tačno jedna strana je prekinuta: postavi=" + gA + ", predaja=" + gS);
+        if (postaviTezi) assertNotNull(gS, "postavi je teži, pa InnoDB prekida predaju: postavi=" + gA);
         Throwable g = gA != null ? gA : gS;
         assertTrue(sqlKodovi(g).contains(1213), "zastoj (1213): " + g);
         assertFalse(sqlKodovi(g).contains(1205), "bez isteka čekanja: " + g);
@@ -1362,7 +1387,10 @@ class RasporedMestaDbTest {
      * Smeštanje posle ulaska (pravi lanac {@code POST …/ulaz}) naspram {@code postavi} istog studenta i istog računara, u oba
      * redosleda: obe strane se završe bez isteka čekanja. Smeštanje prvo: student sedne na računar ({@code RACUNAR}), pa ga
      * postavljanje premesti i ostaje nastavnikovo mesto. Postavljanje prvo: smeštanje vidi {@code NASTAVNIK} i ništa ne radi.
-     * Odgovor ulaza je uvek 200 sa upisanim koracima 1 i 2. Drugi krug: drugi student, test i učionica, da se krugovi ne dodiruju.
+     * Odgovor ulaza je uvek 200 sa upisanim koracima 1 i 2. Korak 2 se proverava kukom, a ne po {@code poslednji_put} posle oba
+     * poziva ({@code postavi} uči računar i sam ga upiše): {@code RACUNAR_VIDJEN} tačno jednom, sa novim {@code poslednji_put} u
+     * transakciji koraka 2, i smeštanje stiže do ključa T, što biva tek posle commit-a koraka 2. Drugi krug: drugi student, test i
+     * učionica, da se krugovi ne dodiruju.
      */
     @Test
     void smestanjeNaspramPostavi() throws Exception {
@@ -1383,7 +1411,16 @@ class RasporedMestaDbTest {
         CountDownLatch pustiPrvog = new CountDownLatch(1);
         AtomicReference<Map<String, Object>> mestoPrePostavljanja = new AtomicReference<>();
         AtomicInteger smesten = new AtomicInteger();
+        AtomicInteger vidjen = new AtomicInteger();
+        AtomicReference<LocalDateTime> vidjenU = new AtomicReference<>();
+        AtomicInteger doKljucaT = new AtomicInteger();
         raspored.kuka = k -> {
+            if (k == RasporedMesta.Korak.RACUNAR_VIDJEN) {
+                vidjen.incrementAndGet();
+                // nit i transakcija koraka 2 (ista veza): vidi sopstveni upis iz osvezi, pre nego što ga postavi prepiše
+                vidjenU.set((LocalDateTime) racunar(hes).orElseThrow().get("poslednji_put"));
+            }
+            if (k == RasporedMesta.Korak.SMESTANJE_POSLE_TESTA) doKljucaT.incrementAndGet();
             if (k == prvi) {
                 prviDrzi.countDown();
                 cekaj(pustiPrvog);
@@ -1423,7 +1460,10 @@ class RasporedMestaDbTest {
         assertTrue(p.racunar());
         assertEquals("U_TOKU", stanje(t, student), krug + "ulazak je upisan");
         assertEquals(hes, oznakaRacunara(s.uredjajId()), krug + "korak 1 upisan");
-        assertFalse(((LocalDateTime) racunar(hes).orElseThrow().get("poslednji_put")).isBefore(pocetak), krug + "korak 2 upisan");
+        assertEquals(1, vidjen.get(), krug + "korak 2 izvršen (računar viđen jednom)");
+        assertNotNull(vidjenU.get(), krug + "korak 2 je pročitao računar");
+        assertFalse(vidjenU.get().isBefore(pocetak), krug + "korak 2 je upisao poslednji_put");
+        assertEquals(1, doKljucaT.get(), krug + "korak 2 upisan: smeštanje je posle njega stiglo do ključa T");
         if (smestanjePrvo) {
             Map<String, Object> pre = mestoPrePostavljanja.get();
             assertNotNull(pre, krug + "postavljanje vidi mesto koje je smeštanje upisalo");
