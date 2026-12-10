@@ -1,7 +1,9 @@
 package tri.novica.gfssystem.rest.test;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
@@ -9,8 +11,10 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 import tri.novica.gfssystem.dto.test.online.*;
 import tri.novica.gfssystem.exceptions.SystemException;
+import tri.novica.gfssystem.security.OznakaUredjaja;
 import tri.novica.gfssystem.security.StudentAutentikacija;
 import tri.novica.gfssystem.service.test.PolaganjeOnlineTesta;
+import tri.novica.gfssystem.service.test.RasporedMesta;
 import tri.novica.gfssystem.utility.KlijentIp;
 
 import java.io.IOException;
@@ -25,12 +29,15 @@ import java.util.List;
 @RestController
 @RequestMapping(produces = MediaType.APPLICATION_JSON_VALUE)
 @RequiredArgsConstructor
+@Slf4j
 public class NalogTestoviRest {
 
     public static final int MAX_TELO = 8192;
     public static final String PREDUGACKO = "Odgovor je predugačak.";
 
     private final PolaganjeOnlineTesta polaganje;
+    private final RasporedMesta raspored;
+    private final OznakaUredjaja oznaka;
     private final JsonMapper json;
 
     @GetMapping("/public/nalog/testovi")
@@ -39,12 +46,26 @@ public class NalogTestoviRest {
         return polaganje.spisak(sesija().studentId());
     }
 
+    /**
+     * Ulaz u test. Sesija RACUNAR posle uspešnog ulaza obnavlja oznaku pregledača {@code gfs_uredjaj} (400 dana) i smešta studenta
+     * na naučeno mesto računara (spec učionica 5.5, najbolji pokušaj): greška smeštanja se samo beleži (id testa i klasa
+     * izuzetka), a odgovor je uvek onaj iz ulaza.
+     */
     @PostMapping("/public/nalog/testovi/{testId}/ulaz")
     @ResponseStatus(HttpStatus.OK)
     public PolaganjeStudenta ulaz(@PathVariable Long testId, @RequestBody(required = false) UlazCmd cmd,
-                                  HttpServletRequest req) {
+                                  HttpServletRequest req, HttpServletResponse res) {
         StudentAutentikacija s = sesija();
-        return polaganje.ulaz(s.studentId(), s.uredjajId(), testId, cmd, KlijentIp.iz(req));
+        PolaganjeStudenta odgovor = polaganje.ulaz(s.studentId(), s.uredjajId(), testId, cmd, KlijentIp.iz(req));
+        if (s.racunar()) {
+            String hes = oznaka.obnovi(req, res);
+            try {
+                raspored.posleUlaza(s.studentId(), s.uredjajId(), testId, hes);
+            } catch (RuntimeException e) {
+                log.warn("Smeštanje posle ulaza nije uspelo: test={}, {}", testId, e.getClass().getSimpleName());
+            }
+        }
+        return odgovor;
     }
 
     @GetMapping("/public/nalog/testovi/{testId}")

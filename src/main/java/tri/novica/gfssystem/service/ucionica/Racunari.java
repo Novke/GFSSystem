@@ -40,6 +40,47 @@ public class Racunari {
     private record Red(long id, long ucionicaId, int red, int kolona, boolean ovaj) {
     }
 
+    /** Naučeno mesto računara (automatsko smeštanje, 5.5); bez oznake i heša. */
+    public record PolozajRacunara(long id, long ucionicaId, int red, int kolona) {
+        /** Isto mesto (učionica, red, kolona), bez obzira na id reda. */
+        public boolean istoMesto(PolozajRacunara o) {
+            return ucionicaId == o.ucionicaId && red == o.red && kolona == o.kolona;
+        }
+    }
+
+    /**
+     * Korak 1 smeštanja posle ulaska (5.5): RACUNAR uređaj (sesija) se veže za računar sa ovom oznakom (D x na jednom redu,
+     * idempotentno). Kolonu piše samo JDBC; entitet {@code StudentskiUredjaj} je ne mapira.
+     */
+    public void vezi(long uredjajId, String oznakaHes) {
+        jdbc.update("UPDATE studentski_uredjaji SET oznaka_racunara_hes = :hes WHERE id = :id", new MapSqlParameterSource()
+                .addValue("hes", oznakaHes)
+                .addValue("id", uredjajId));
+    }
+
+    /**
+     * Korak 2 (5.5): računar je viđen ({@link #vidjen}, R x na jednom redu), pa njegovo naučeno mesto; prazno kad oznaka nema
+     * naučeno mesto (nijedan red se ne pravi).
+     */
+    public Optional<PolozajRacunara> osvezi(String oznakaHes) {
+        vidjen(oznakaHes);
+        return jdbc.query("SELECT id, ucionica_id, red, kolona FROM racunari WHERE oznaka_hes = :hes",
+                new MapSqlParameterSource("hes", oznakaHes), Racunari::polozaj).stream().findFirst();
+    }
+
+    /**
+     * Korak 6 (5.5), poslednja naredba smeštanja: ključ R na računaru sa ovom oznakom i njegovo mesto sada (zaključano čitanje
+     * vidi poslednje potvrđeno stanje); prazno kad ga je nastavnik u međuvremenu zaboravio.
+     */
+    public Optional<PolozajRacunara> zaOznakuForUpdate(String oznakaHes) {
+        return jdbc.query("SELECT id, ucionica_id, red, kolona FROM racunari WHERE oznaka_hes = :hes FOR UPDATE",
+                new MapSqlParameterSource("hes", oznakaHes), Racunari::polozaj).stream().findFirst();
+    }
+
+    private static PolozajRacunara polozaj(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+        return new PolozajRacunara(rs.getLong(1), rs.getLong(2), rs.getInt(3), rs.getInt(4));
+    }
+
     /**
      * Računar sa ovom oznakom je viđen: {@code poslednji_put} = sada (R x na jednom redu). Bez računara (oznaka nema naučeno mesto)
      * ne radi ništa; anonimni zahtev nikad ne pravi red. Poslednja naredba u transakciji pozivaoca.

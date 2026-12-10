@@ -22,6 +22,7 @@ import tri.novica.gfssystem.entity.test.TestSmena;
 import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.service.ucionica.Racunari;
 import tri.novica.gfssystem.service.ucionica.Racunari.IshodUcenja;
+import tri.novica.gfssystem.service.ucionica.Racunari.PolozajRacunara;
 import tri.novica.gfssystem.service.ucionica.Racunari.UredjajKojiUci;
 
 import java.sql.SQLException;
@@ -45,7 +46,8 @@ import java.util.function.Supplier;
  * ({@code mesta_na_testu}) → R ({@code racunari}); {@code test_smene} se samo čita. Postavljanje uči računar studenta koga je
  * nastavnik postavio (5.4, {@link Racunari#izaberi} i {@link Racunari#uci}); učionica računara se zaključava sa ostalim učionicama.
  * Potvrda indeksa ({@code potvrdi}) je postojeće {@link OnlineTestService#identitet} u svojoj transakciji, posle commit-a mesta:
- * njen neuspeh ne poništava mesto.
+ * njen neuspeh ne poništava mesto. Posle ulaska sesijom RACUNAR {@link #posleUlaza} smešta studenta na naučeno mesto računara
+ * (5.5), samo na testu u koji je ušao, kao najbolji pokušaj.
  */
 @Service
 @RequiredArgsConstructor
@@ -82,7 +84,7 @@ public class RasporedMesta {
     record Priprema(long studentId, LocalDate datum, List<Long> testIds, List<Long> primerakIds) {
     }
 
-    private record Primerak(long id, long testId, String stanje, long smenaId) {
+    private record Primerak(long id, long testId, String stanje, long smenaId, Long aktivniUredjajId) {
     }
 
     private record Ucionica(long id, String naziv, int redovi, int kolone) {
@@ -91,6 +93,13 @@ public class RasporedMesta {
     private record Mesto(long primerakId, long smenaId, long ucionicaId, int red, int kolona) {
         boolean isto(Mesto o) {
             return ucionicaId == o.ucionicaId && red == o.red && kolona == o.kolona;
+        }
+    }
+
+    /** Red {@code mesta_na_testu} sa {@code postavio} (automatsko smeštanje). */
+    private record RedMesta(long primerakId, long ucionicaId, int red, int kolona, String postavio) {
+        boolean na(PolozajRacunara s) {
+            return ucionicaId == s.ucionicaId() && red == s.red() && kolona == s.kolona();
         }
     }
 
@@ -266,6 +275,94 @@ public class RasporedMesta {
         });
     }
 
+    // ================================================================ automatsko smeštanje posle ulaska (5.5)
+
+    /**
+     * Posle uspešnog ulaska sesijom RACUNAR (5.5; zove ga {@code NalogTestoviRest.ulaz}, ulazak je već potvrđen). Tri transakcije
+     * (READ COMMITTED, {@code em.clear()} prvo): (1) uređaj se veže za oznaku računara (D), (2) računar je viđen (R) i daje svoje
+     * naučeno mesto S, (3) smeštanje samo na ovom testu, ključevi T (samo ovaj test) → U (učionica računara i sadašnjeg mesta) → P
+     * (samo ovaj primerak) → M → R (poslednja naredba). Pravilo: student već na S, mesto koje je postavio nastavnik ili S zauzeto:
+     * ništa; inače student prelazi na S sa {@code postavio = RACUNAR} (i preuzimanje na drugom računaru). Nikad ne izbacuje, ne
+     * potvrđuje indeks i ne uči. Računar pomeren posle koraka 2: transakcija se poništava.
+     * <p>
+     * Najbolji pokušaj: grešku smeštanja (i zastoj) hvata i beleži sama, a koraci 1 i 2 ostaju upisani; izuzetak iz koraka 1 i 2 ide
+     * pozivaocu, koji ga beleži i studentu vraća odgovor ulaza.
+     */
+    public void posleUlaza(Long studentId, Long uredjajId, Long testId, String oznakaHes) {
+        if (studentId == null || uredjajId == null || testId == null || oznakaHes == null) return;
+        pisi(() -> {
+            racunari.vezi(uredjajId, oznakaHes);
+            return null;
+        });
+        Optional<PolozajRacunara> polozaj = pisi(() -> racunari.osvezi(oznakaHes));
+        if (polozaj.isEmpty()) return;
+        Long primerakId = jdbc.query("SELECT id FROM test_primerci WHERE test_id = :t AND student_id = :s",
+                new MapSqlParameterSource().addValue("t", testId).addValue("s", studentId),
+                (rs, i) -> rs.getLong(1)).stream().findFirst().orElse(null);
+        if (primerakId == null) return;
+        try {
+            smestiPosleUlaza(primerakId, uredjajId, testId, oznakaHes, polozaj.get());
+        } catch (RuntimeException e) {
+            log.warn("Smeštanje posle ulaza nije uspelo: primerak={}, {}", primerakId, e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Koraci 4-6 iz 5.5 u jednoj transakciji. Sadašnje mesto primerka se čita posle ključa T (kao u {@link #postavi}): posle njega
+     * ga menja samo ko drži ključ učionice, pa učionica sadašnjeg mesta ulazi u ključ U.
+     */
+    private void smestiPosleUlaza(long primerakId, long uredjajId, Long testId, String oznakaHes, PolozajRacunara s) {
+        TransactionTemplate tx = new TransactionTemplate(transakcije);
+        tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        tx.executeWithoutResult(status -> {
+            em.clear();
+            Test test = online.zakljucaj(testId);
+            kuka.na(Korak.SMESTANJE_POSLE_TESTA);
+            if (Boolean.TRUE.equals(test.getPregledan())) return;
+
+            Set<Long> ucioniceZaKljuc = new TreeSet<>(trenutneUcionice(List.of(primerakId)));
+            ucioniceZaKljuc.add(s.ucionicaId());
+            Ucionica ucionica = zakljucajUcionice(ucioniceZaKljuc).get(s.ucionicaId());
+            if (ucionica == null || s.red() > ucionica.redovi() || s.kolona() > ucionica.kolone()) return;
+
+            Primerak p = zakljucajPrimerke(List.of(primerakId)).get(primerakId);
+            if (p == null || !Objects.equals(p.aktivniUredjajId(), uredjajId) || "PONISTEN".equals(p.stanje())
+                    || !zatvoreneSmene(List.of(p)).isEmpty()) {
+                return;
+            }
+            if (!sedniNaRacunar(p, s, LocalDateTime.now(clock))) return;
+
+            kuka.na(Korak.SMESTANJE_PRE_RACUNARA);
+            Optional<PolozajRacunara> sada = racunari.zaOznakuForUpdate(oznakaHes);
+            if (sada.isEmpty() || !sada.get().istoMesto(s)) status.setRollbackOnly();
+        });
+    }
+
+    /**
+     * Korak 5 iz 5.5 na smeni primerka (redovi {@code mesta_na_testu} sa {@code FOR UPDATE}): student već na S, mesto koje je
+     * postavio nastavnik (bilo gde) ili S zauzeo neko drugi: ništa ({@code false}). Inače se stari red (postavio računar) briše i
+     * student upisuje na S sa {@code postavio = RACUNAR} i {@code postavljeno} = sada.
+     */
+    private boolean sedniNaRacunar(Primerak x, PolozajRacunara s, LocalDateTime sada) {
+        MapSqlParameterSource p = new MapSqlParameterSource()
+                .addValue("sm", x.smenaId()).addValue("x", x.id())
+                .addValue("u", s.ucionicaId()).addValue("r", s.red()).addValue("k", s.kolona());
+        List<RedMesta> redovi = jdbc.query("""
+                SELECT primerak_id, ucionica_id, red, kolona, postavio FROM mesta_na_testu
+                WHERE smena_id = :sm AND (primerak_id = :x OR (ucionica_id = :u AND red = :r AND kolona = :k))
+                FOR UPDATE""", p,
+                (rs, i) -> new RedMesta(rs.getLong(1), rs.getLong(2), rs.getInt(3), rs.getInt(4), rs.getString(5)));
+        RedMesta staro = redovi.stream().filter(m -> m.primerakId() == x.id()).findFirst().orElse(null);
+        if (staro != null && (staro.na(s) || MestaTesta.NASTAVNIK.equals(staro.postavio()))) return false;
+        if (redovi.stream().anyMatch(m -> m.primerakId() != x.id())) return false;
+        if (staro != null) jdbc.update("DELETE FROM mesta_na_testu WHERE primerak_id = :x", p);
+        jdbc.update("""
+                INSERT INTO mesta_na_testu (primerak_id, smena_id, ucionica_id, red, kolona, postavio, postavljeno)
+                VALUES (:x, :sm, :u, :r, :k, :postavio, :sada)""",
+                p.addValue("postavio", MestaTesta.RACUNAR).addValue("sada", sada));
+        return true;
+    }
+
     // ================================================================ pripremno čitanje i ključevi
 
     /** Korak 1: pripremno čitanje, bez transakcije i bez ključeva; nema primerka na ovom testu: 404. */
@@ -344,7 +441,8 @@ public class RasporedMesta {
                 SELECT id, test_id, stanje, aktivni_uredjaj_id, smena_id FROM test_primerci
                 WHERE id IN (:ids) ORDER BY id FOR UPDATE""", new MapSqlParameterSource("ids", ids),
                 rs -> {
-                    r.put(rs.getLong(1), new Primerak(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getLong(5)));
+                    r.put(rs.getLong(1), new Primerak(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getLong(5),
+                            rs.getObject(4, Long.class)));
                 });
         return r;
     }

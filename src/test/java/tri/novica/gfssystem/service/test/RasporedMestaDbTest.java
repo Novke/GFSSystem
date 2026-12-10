@@ -1,5 +1,6 @@
 package tri.novica.gfssystem.service.test;
 
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -9,15 +10,27 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DeadlockLoserDataAccessException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.SimpleJdbcInsert;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.databind.json.JsonMapper;
 import tri.novica.gfssystem.dto.test.online.*;
 import tri.novica.gfssystem.entity.test.PrikazPoena;
 import tri.novica.gfssystem.entity.test.RezimTesta;
 import tri.novica.gfssystem.exceptions.SystemException;
+import tri.novica.gfssystem.security.Kolacici;
 import tri.novica.gfssystem.service.uzivo.TokenHash;
+import tri.novica.gfssystem.utility.TokenGenerator;
 
+import java.nio.charset.StandardCharsets;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -29,11 +42,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
  * Mesto studenta na online testu nad pravom MySQL bazom (spec učionica 5.1-5.3, 7.1): postavljanje sa prenosom na online testove
  * istog dana, zamena i izbacivanje po smeni, uklanjanje, provere tela i stanja, potvrda indeksa posle commit-a, učenje računara
- * (5.4: direktni i zamenski put). Bez
+ * (5.4: direktni i zamenski put), automatsko smeštanje posle ulaska sesijom računara (5.5, i kroz pravi lanac
+ * {@code POST /public/nalog/testovi/{id}/ulaz}). Bez
  * {@code @Transactional}: svaki poziv servisa se commit-uje, test čisti za sobom (testove, kaskadom primerke i mesta, i učionice
  * koje je napravio; posađenu glavnu ne dira). Dve sopstvene učionice: „glavna” (5 × 3) i druga (3 × 3).
  */
@@ -50,6 +65,8 @@ class RasporedMestaDbTest {
     @Autowired SablonTestaService sabloni;
     @Autowired NadoknadaZastoja nadoknada;
     @Autowired JdbcTemplate jdbc;
+    @Autowired MockMvc mvc;
+    @Autowired JsonMapper json;
 
     long predmet, grupa, tip, koren, list, sablon;
     long ana, bora, ceca;
@@ -806,7 +823,371 @@ class RasporedMestaDbTest {
         assertEquals(pre, racunari(), "racunari nepromenjen");
     }
 
+    // ---------------------------------------------------------------- automatsko smeštanje posle ulaska (5.5)
+
+    /**
+     * Kroz ceo lanac ({@code POST /public/nalog/testovi/{id}/ulaz} sesijom RACUNAR i kolačićem {@code gfs_uredjaj}): uređaj dobije
+     * oznaku, poznat računar je viđen ({@code poslednji_put}), kolačić se obnovi na 400 dana (spec 11.1 „ulaz sesijom RACUNAR
+     * obnavlja oznaku”) i student sedne na mesto računara.
+     */
+    @Test
+    void posleUlazaVezeUredjajIOsveziPoslednjiPut() throws Exception {
+        long t = test(LocalDate.now());
+        online.otvoriUlaz(t, new OtvoriUlazCmd(false));
+        Sesija s = sesija(ana, "RACUNAR");
+        String vrednost = new TokenGenerator().novi();
+        String hes = TokenHash.od(vrednost);
+        long id = racunar(hes, glavna, 2, 3);
+        LocalDateTime pocetak = LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS);
+
+        MvcResult r = ulaz(t, s, new Cookie(Kolacici.UREDJAJ, vrednost), 200);
+        assertEquals(hes, oznakaRacunara(s.uredjajId()), "uređaj je vezan za računar");
+        Map<String, Object> rac = racunar(hes).orElseThrow();
+        assertEquals(id, ((Number) rac.get("id")).longValue());
+        assertFalse(((LocalDateTime) rac.get("poslednji_put")).isBefore(pocetak), "računar je viđen");
+        assertTrue(((LocalDateTime) rac.get("naucio")).isBefore(pocetak), "viđen računar ne uči");
+        String kolacic = kolacicUredjaja(r);
+        assertNotNull(kolacic, "ulaz sesijom RACUNAR obnavlja oznaku");
+        assertTrue(kolacic.contains("Max-Age=34560000"), kolacic);
+        assertTrue(kolacic.contains("HttpOnly") && kolacic.contains("SameSite=Lax") && kolacic.contains("Path=/"), kolacic);
+        assertEquals(vrednost, kolacic.substring(kolacic.indexOf('=') + 1, kolacic.indexOf(';')), "ista oznaka");
+        Map<String, Object> m = mesto(primerak(t, ana)).orElseThrow(() -> new AssertionError("student nije smešten"));
+        assertEquals(List.of(glavna, 2L, 3L), List.of(((Number) m.get("ucionica_id")).longValue(),
+                ((Number) m.get("red")).longValue(), ((Number) m.get("kolona")).longValue()));
+        assertEquals(MestaTesta.RACUNAR, m.get("postavio"));
+        assertFalse(r.getResponse().getContentAsString().contains(hes), "heš ne izlazi u odgovoru");
+    }
+
+    /**
+     * Računar naučen na (1, 2): Ana uđe u T1 i sedne tamo samo na T1 ({@code RACUNAR}); T2 istog dana ostaje bez mesta dok ne uđe
+     * i u njega.
+     */
+    @Test
+    void smestaSamoNaTestUKojiJeUsao() {
+        long t1 = test(LocalDate.now());
+        long t2 = test(LocalDate.now());
+        String hes = hes();
+        racunar(hes, glavna, 1, 2);
+
+        udji(t1, ana, rA, hes);
+        Map<String, Object> m1 = mesto(primerak(t1, ana)).orElseThrow(() -> new AssertionError("nema mesta na T1"));
+        assertEquals(List.of(glavna, 1L, 2L), polozajMesta(m1));
+        assertEquals(MestaTesta.RACUNAR, m1.get("postavio"));
+        assertTrue(((LocalDateTime) m1.get("postavljeno")).isAfter(LocalDateTime.now().minusMinutes(1)));
+        assertTrue(mesto(primerak(t2, ana)).isEmpty(), "ostali testovi istog dana se ne diraju");
+
+        udji(t2, ana, rA, hes);
+        Map<String, Object> m2 = mesto(primerak(t2, ana)).orElseThrow(() -> new AssertionError("nema mesta na T2"));
+        assertEquals(List.of(glavna, 1L, 2L), polozajMesta(m2));
+        assertEquals(MestaTesta.RACUNAR, m2.get("postavio"));
+    }
+
+    /**
+     * Smeštanje drži ključ samo testa u koji je student ušao: dok stoji posle ključa T1, druga nit (čekanje ključa najviše 2 s)
+     * zaključa T2 istog dana bez greške, a T1 je zauzet.
+     */
+    @Test
+    void drziKljucSamoSvogTesta() throws Exception {
+        long t1 = test(LocalDate.now());
+        long t2 = test(LocalDate.now());
+        String hes = hes();
+        racunar(hes, glavna, 1, 2);
+        usao(t1, ana, rA);
+        ExecutorService ex = Executors.newSingleThreadExecutor();
+        AtomicReference<String> t2Kljuc = new AtomicReference<>();
+        AtomicReference<Boolean> t1Zakljucan = new AtomicReference<>();
+        try {
+            raspored.kuka = k -> {
+                if (k != RasporedMesta.Korak.SMESTANJE_POSLE_TESTA) return;
+                try {
+                    t2Kljuc.set(ex.submit(() -> zakljucajTest(t2)).get(30, TimeUnit.SECONDS));
+                    t1Zakljucan.set(ex.submit(() -> testZakljucan(t1)).get(30, TimeUnit.SECONDS));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            raspored.posleUlaza(ana, rA, t1, hes);
+        } finally {
+            ex.shutdownNow();
+        }
+        assertEquals("ok", t2Kljuc.get(), "T2 se zaključa bez čekanja");
+        assertEquals(Boolean.TRUE, t1Zakljucan.get(), "T1 drži smeštanje");
+        assertTrue(mesto(primerak(t1, ana)).isPresent(), "smeštanje je posle toga završeno");
+    }
+
+    /** Mesto računara u ovoj smeni zauzima Bora: Ana ostaje bez mesta, niko nije izbačen. */
+    @Test
+    void zauzetoMestoNista() {
+        long t = test(LocalDate.now());
+        String hes = hes();
+        racunar(hes, glavna, 1, 2);
+        LocalDateTime borino = LocalDateTime.now().minusHours(1).truncatedTo(ChronoUnit.MILLIS);
+        mesto(t, bora, glavna, 1, 2, MestaTesta.NASTAVNIK, borino);
+
+        udji(t, ana, rA, hes);
+        assertTrue(mesto(primerak(t, ana)).isEmpty(), "Ana bez mesta");
+        Map<String, Object> b = mesto(primerak(t, bora)).orElseThrow(() -> new AssertionError("Bora izbačen"));
+        assertEquals(List.of(glavna, 1L, 2L), polozajMesta(b));
+        assertEquals(MestaTesta.NASTAVNIK, b.get("postavio"));
+        assertEquals(borino, b.get("postavljeno"));
+    }
+
+    /** Ana ima mesto koje je postavio nastavnik (i u drugoj učionici): računar ga nikad ne pomera. */
+    @Test
+    void nastavnikovoMestoSeNePomera() {
+        long t1 = test(LocalDate.now());
+        long t2 = test(LocalDate.now());
+        String hes = hes();
+        racunar(hes, glavna, 1, 2);
+        LocalDateTime ranije = LocalDateTime.now().minusHours(1).truncatedTo(ChronoUnit.MILLIS);
+        mesto(t1, ana, glavna, 3, 3, MestaTesta.NASTAVNIK, ranije);
+        mesto(t2, ana, druga, 2, 2, MestaTesta.NASTAVNIK, ranije);
+
+        udji(t1, ana, rA, hes);
+        udji(t2, ana, rA, hes);
+        Map<String, Object> m1 = mesto(primerak(t1, ana)).orElseThrow();
+        assertEquals(List.of(glavna, 3L, 3L), polozajMesta(m1));
+        assertEquals(MestaTesta.NASTAVNIK, m1.get("postavio"));
+        assertEquals(ranije, m1.get("postavljeno"));
+        assertEquals(List.of(druga, 2L, 2L), polozajMesta(mesto(primerak(t2, ana)).orElseThrow()));
+    }
+
+    /**
+     * Preuzimanje: Ana radi T1 na računaru sa mestom (1, 1) koje je postavio računar, pa „Nastavi ovde” na drugom računaru naučenom
+     * na (2, 2): na T1 se seli na (2, 2); T2 istog dana, gde je takođe na (1, 1), ostaje.
+     */
+    @Test
+    void racunarovoMestoSeSeli() {
+        long t1 = test(LocalDate.now());
+        long t2 = test(LocalDate.now());
+        String hes1 = hes();
+        String hes2 = hes();
+        racunar(hes1, glavna, 1, 1);
+        racunar(hes2, glavna, 2, 2);
+        udji(t1, ana, rA, hes1);
+        udji(t2, ana, rA, hes1);
+        assertEquals(List.of(glavna, 1L, 1L), polozajMesta(mesto(primerak(t1, ana)).orElseThrow()));
+        long rA2 = uredjaj(ana, "RACUNAR");
+
+        polaganje.ulaz(ana, rA2, t1, new UlazCmd(null, true), "1.1.1.1");
+        raspored.posleUlaza(ana, rA2, t1, hes2);
+        Map<String, Object> m1 = mesto(primerak(t1, ana)).orElseThrow();
+        assertEquals(List.of(glavna, 2L, 2L), polozajMesta(m1));
+        assertEquals(MestaTesta.RACUNAR, m1.get("postavio"));
+        assertEquals(List.of(glavna, 1L, 1L), polozajMesta(mesto(primerak(t2, ana)).orElseThrow()), "samo na tom testu");
+        assertEquals(1, mestaNa(t1));
+    }
+
+    /** Smeštanje ne potvrđuje indeks (ni na testu sa potvrdom) i ništa ne uči: računar ostaje isti osim „viđen”. */
+    @Test
+    void nePotvrdjujeINeUci() {
+        long t = test(LocalDate.now(), true, studenti);
+        String hes = hes();
+        racunar(hes, glavna, 1, 2);
+        List<Map<String, Object>> pre = racunariBezVidjenja();
+
+        udji(t, ana, rA, hes);
+        assertEquals(List.of(glavna, 1L, 2L), polozajMesta(mesto(primerak(t, ana)).orElseThrow()));
+        assertNull(jdbc.queryForObject("select identitet_potvrdjen from test_primerci where id = ?", LocalDateTime.class,
+                primerak(t, ana)), "indeks nije potvrđen");
+        assertNull(red(online.konzola(t), ana).identitetPotvrdjen());
+        assertEquals(pre, racunariBezVidjenja(), "ništa se ne uči");
+    }
+
+    /** Review Focus 2: oznaka bez naučenog mesta (pregledač očišćen): uređaj se veže, ali niko ne sedne i nijedan računar ne nastaje. */
+    @Test
+    void nepoznataOznakaNistaNeSmesta() {
+        long t = test(LocalDate.now());
+        String stara = hes();
+        racunar(stara, glavna, 1, 2);
+        String nova = hes();
+        List<Map<String, Object>> pre = racunari();
+
+        udji(t, ana, rA, nova);
+        assertEquals(nova, oznakaRacunara(rA), "korak 1 je upisan");
+        assertTrue(mesto(primerak(t, ana)).isEmpty(), "nema mesta");
+        assertEquals(pre, racunari(), "računari nepromenjeni");
+        assertEquals(0, jdbc.queryForObject("select count(*) from racunari where oznaka_hes = ?", Integer.class, nova));
+    }
+
+    /**
+     * Računar pomeren između koraka 2 i 6 (kuka pre poslednje naredbe; druga nit ga premesti u učionicu koju smeštanje ne drži, jer
+     * izmena mesta u učionici koju drži čeka njen ključ): transakcija se poništava, mesta nema.
+     */
+    @Test
+    void racunarPomerenIzmedjuKoraka() throws Exception {
+        long treca = ucionica("Treća " + oznaka, 2, 2);
+        racunarPromenjenIzmedjuKoraka(hes -> jdbc.update("update racunari set ucionica_id = ?, red = 1, kolona = 1 "
+                + "where oznaka_hes = ?", treca, hes));
+        assertEquals(List.of(treca, 1L, 1L), polozaj(racunari().getFirst()));
+    }
+
+    /** Isto kad je računar između koraka 2 i 6 zaboravljen (red obrisan): ništa upisano. */
+    @Test
+    void racunarZaboravljenIzmedjuKoraka() throws Exception {
+        racunarPromenjenIzmedjuKoraka(hes -> jdbc.update("delete from racunari where oznaka_hes = ?", hes));
+        assertEquals(List.of(), racunari());
+    }
+
+    void racunarPromenjenIzmedjuKoraka(java.util.function.ToIntFunction<String> promena) throws Exception {
+        long t = test(LocalDate.now());
+        String hes = hes();
+        racunar(hes, glavna, 1, 2);
+        usao(t, ana, rA);
+        ExecutorService ex = Executors.newSingleThreadExecutor();
+        AtomicInteger promenjeno = new AtomicInteger();
+        AtomicInteger pozvana = new AtomicInteger();
+        try {
+            raspored.kuka = k -> {
+                if (k != RasporedMesta.Korak.SMESTANJE_PRE_RACUNARA) return;
+                pozvana.incrementAndGet();
+                try {
+                    promenjeno.set(ex.submit(() -> promena.applyAsInt(hes)).get(30, TimeUnit.SECONDS));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            raspored.posleUlaza(ana, rA, t, hes);
+        } finally {
+            ex.shutdownNow();
+        }
+        assertEquals(1, pozvana.get(), "smeštanje je stiglo do koraka 6");
+        assertEquals(1, promenjeno.get(), "druga nit je promenila računar bez čekanja");
+        assertTrue(mesto(primerak(t, ana)).isEmpty(), "ništa upisano");
+        assertEquals(hes, oznakaRacunara(rA), "korak 1 ostaje");
+    }
+
+    /**
+     * Zastoj u smeštanju (kuka posle ključa T baca kao InnoDB 1213): odgovor ulaza je 200 kao bez greške, koraci 1 i 2 su upisani,
+     * mesta nema.
+     */
+    @Test
+    void greskaUSmestanjuNeObaraUlaz() throws Exception {
+        long t = test(LocalDate.now());
+        online.otvoriUlaz(t, new OtvoriUlazCmd(false));
+        Sesija s = sesija(ana, "RACUNAR");
+        String vrednost = new TokenGenerator().novi();
+        String hes = TokenHash.od(vrednost);
+        racunar(hes, glavna, 2, 3);
+        LocalDateTime pocetak = LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS);
+        AtomicInteger pozvana = new AtomicInteger();
+        raspored.kuka = k -> {
+            if (k == RasporedMesta.Korak.SMESTANJE_POSLE_TESTA) {
+                pozvana.incrementAndGet();
+                throw new DeadlockLoserDataAccessException("test", new SQLException("Deadlock found", "40001", 1213));
+            }
+        };
+
+        MvcResult r = ulaz(t, s, new Cookie(Kolacici.UREDJAJ, vrednost), 200);
+        assertEquals(1, pozvana.get(), "smeštanje je stiglo do ključa T");
+        PolaganjeStudenta p = json.readValue(r.getResponse().getContentAsString(), PolaganjeStudenta.class);
+        assertEquals(t, p.testId());
+        assertTrue(p.racunar());
+        assertEquals("U_TOKU", stanje(t, ana), "ulazak je upisan");
+        assertEquals(hes, oznakaRacunara(s.uredjajId()), "korak 1 upisan");
+        assertFalse(((LocalDateTime) racunar(hes).orElseThrow().get("poslednji_put")).isBefore(pocetak), "korak 2 upisan");
+        assertTrue(mesto(primerak(t, ana)).isEmpty(), "nema reda");
+        assertNotNull(kolacicUredjaja(r));
+    }
+
+    /** Sesija KOD (telefon): nema oznake na uređaju, nema obnove {@code gfs_uredjaj}, nema mesta. */
+    @Test
+    void kodSesijaNista() throws Exception {
+        long t = test(LocalDate.now(), false, studenti, false);
+        online.otvoriUlaz(t, new OtvoriUlazCmd(false));
+        Sesija s = sesija(ana, "KOD");
+        String vrednost = new TokenGenerator().novi();
+        racunar(TokenHash.od(vrednost), glavna, 2, 3);
+        List<Map<String, Object>> pre = racunari();
+
+        MvcResult r = ulaz(t, s, new Cookie(Kolacici.UREDJAJ, vrednost), 200);
+        assertEquals("U_TOKU", stanje(t, ana));
+        assertNull(oznakaRacunara(s.uredjajId()));
+        assertNull(kolacicUredjaja(r), "telefon ne dobija oznaku");
+        assertTrue(mesto(primerak(t, ana)).isEmpty());
+        assertEquals(pre, racunari(), "računar nije ni viđen");
+    }
+
     // ---------------------------------------------------------------- pomoćno
+
+    /** Uređaj sa poznatim tokenom kolačića {@code gfs_student} (sesija za pravi lanac). */
+    record Sesija(Cookie kolacic, long uredjajId) {
+    }
+
+    Sesija sesija(long student, String nacin) {
+        String token = new TokenGenerator().novi();
+        Map<String, Object> red = new HashMap<>();
+        red.put("student_id", student);
+        red.put("token_hes", TokenHash.od(token));
+        red.put("nacin", nacin);
+        red.put("prvi_ulaz", LocalDateTime.now());
+        red.put("poslednji_ulaz", LocalDateTime.now());
+        red.put("istice", LocalDateTime.now().plusHours(4));
+        return new Sesija(new Cookie(Kolacici.STUDENT, token), insert("studentski_uredjaji", red));
+    }
+
+    /** {@code POST /public/nalog/testovi/{id}/ulaz} kroz pravi lanac (isto poreklo) sa sesijom i oznakom pregledača. */
+    MvcResult ulaz(long testId, Sesija s, Cookie uredjaj, int status) throws Exception {
+        MvcResult r = mvc.perform(post("/public/nalog/testovi/" + testId + "/ulaz").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"kod\":null,\"preuzmi\":false}").cookie(s.kolacic(), uredjaj)
+                .header("Sec-Fetch-Site", "same-origin")).andReturn();
+        assertEquals(status, r.getResponse().getStatus(), r.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        return r;
+    }
+
+    /** Zaglavlje {@code Set-Cookie} oznake {@code gfs_uredjaj} ili {@code null}. */
+    static String kolacicUredjaja(MvcResult r) {
+        return r.getResponse().getHeaders(HttpHeaders.SET_COOKIE).stream()
+                .filter(h -> h.startsWith(Kolacici.UREDJAJ + "=")).findFirst().orElse(null);
+    }
+
+    /** Ulaz sesijom računara pa smeštanje sa tom oznakom (kao {@code NalogTestoviRest.ulaz}). */
+    void udji(long testId, long studentId, long uredjaj, String hes) {
+        usao(testId, studentId, uredjaj);
+        raspored.posleUlaza(studentId, uredjaj, testId, hes);
+    }
+
+    static List<Long> polozajMesta(Map<String, Object> m) {
+        return List.of(((Number) m.get("ucionica_id")).longValue(), ((Number) m.get("red")).longValue(),
+                ((Number) m.get("kolona")).longValue());
+    }
+
+    /** Računari bez {@code poslednji_put} (koji smeštanje sme da osveži: korak 2). */
+    List<Map<String, Object>> racunariBezVidjenja() {
+        return jdbc.queryForList("select id, oznaka_hes, ucionica_id, red, kolona, opis, naucio from racunari "
+                + "where ucionica_id in (" + ids(napravljene) + ") order by id");
+    }
+
+    /** Ključ na testu iz sopstvene veze, sa čekanjem najviše 2 s (isteklo čekanje = greška 1205); vraća „ok”. */
+    String zakljucajTest(long testId) {
+        return jdbc.execute((ConnectionCallback<String>) c -> {
+            try (Statement st = c.createStatement()) {
+                st.execute("set session innodb_lock_wait_timeout = 2");
+                try (PreparedStatement ps = c.prepareStatement("select id from testovi where id = ? for update")) {
+                    ps.setLong(1, testId);
+                    ps.executeQuery().close();
+                }
+                return "ok";
+            } finally {
+                try (Statement st = c.createStatement()) {
+                    st.execute("set session innodb_lock_wait_timeout = default");
+                }
+            }
+        });
+    }
+
+    /** Da li je red testa upravo zaključan tuđom transakcijom ({@code NOWAIT}: zaključan red je odmah greška 3572). */
+    boolean testZakljucan(long testId) {
+        try {
+            jdbc.queryForList("select id from testovi where id = ? for update nowait", Long.class, testId);
+            return false;
+        } catch (DataAccessException e) {
+            for (Throwable x = e; x != null; x = x.getCause()) {
+                if (x instanceof SQLException s && s.getErrorCode() == 3572) return true;
+            }
+            throw e;
+        }
+    }
 
     PostavljenoMesto postavi(long testId, long studentId, long ucionica, int red, int kolona) {
         return raspored.postavi(testId, primerak(testId, studentId), new MestoCmd(ucionica, red, kolona, null, null));
