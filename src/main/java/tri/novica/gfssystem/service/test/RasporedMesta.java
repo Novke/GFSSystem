@@ -65,7 +65,9 @@ public class RasporedMesta {
     static final int MAX_NAPOMENA = 200;
 
     /** Tačke na kojima test ubacuje svoj korak (druga nit, izuzetak); u radu je kuka prazna. */
-    enum Korak { POSLE_PRIPREME, POSLE_TESTOVA, POSLE_UCIONICA, PRE_POTVRDE, SMESTANJE_POSLE_TESTA, SMESTANJE_PRE_RACUNARA }
+    enum Korak {
+        POSLE_PRIPREME, POSLE_TESTOVA, POSLE_UCIONICA, PRE_POTVRDE, RACUNAR_VIDJEN, SMESTANJE_POSLE_TESTA, SMESTANJE_PRE_RACUNARA
+    }
 
     interface Kuka {
         void na(Korak k);
@@ -294,7 +296,11 @@ public class RasporedMesta {
             racunari.vezi(uredjajId, oznakaHes);
             return null;
         });
-        Optional<PolozajRacunara> polozaj = pisi(() -> racunari.osvezi(oznakaHes));
+        Optional<PolozajRacunara> polozaj = pisi(() -> {
+            Optional<PolozajRacunara> s = racunari.osvezi(oznakaHes);
+            kuka.na(Korak.RACUNAR_VIDJEN);
+            return s;
+        });
         if (polozaj.isEmpty()) return;
         Long primerakId = jdbc.query("SELECT id FROM test_primerci WHERE test_id = :t AND student_id = :s",
                 new MapSqlParameterSource().addValue("t", testId).addValue("s", studentId),

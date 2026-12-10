@@ -978,6 +978,64 @@ class RasporedMestaDbTest {
         assertEquals(1, mestaNa(t1));
     }
 
+    /**
+     * 5.5 korak 4, preuzimanje: posle Aninog ulaska sa rA primerak preuzme rA2 („Nastavi ovde”), pa zakasnelo smeštanje za rA ne
+     * upisuje ništa; kontrola: isto smeštanje za rA2 smešta.
+     */
+    @Test
+    void primerakNaDrugomUredjajuNista() {
+        long t = test(LocalDate.now());
+        String hes = hes();
+        racunar(hes, glavna, 1, 2);
+        usao(t, ana, rA);
+        long rA2 = uredjaj(ana, "RACUNAR");
+        polaganje.ulaz(ana, rA2, t, new UlazCmd(null, true), "1.1.1.1");
+
+        raspored.posleUlaza(ana, rA, t, hes);
+        assertTrue(mesto(primerak(t, ana)).isEmpty(), "primerak je na drugom uređaju");
+        raspored.posleUlaza(ana, rA2, t, hes);
+        assertEquals(List.of(glavna, 1L, 2L), polozajMesta(mesto(primerak(t, ana)).orElseThrow()), "kontrola: aktivni uređaj smešta");
+    }
+
+    /** 5.5 korak 4: poništen primerak (nastavnik ga je poništio posle ulaska) se ne smešta. */
+    @Test
+    void ponistenPrimerakNista() {
+        korak4Nista(t -> online.ponisti(t, primerak(t, ana), null),
+                t -> jdbc.update("update test_primerci set stanje = 'U_TOKU' where id = ?", primerak(t, ana)));
+    }
+
+    /** 5.5 korak 4: u zatvorenoj smeni se ne smešta. */
+    @Test
+    void zatvorenaSmenaNista() {
+        korak4Nista(t -> jdbc.update("update test_smene set zatvorena = now(6) where test_id = ?", t),
+                t -> jdbc.update("update test_smene set zatvorena = null where test_id = ?", t));
+    }
+
+    /** 5.5 korak 4: na pregledanom testu se ne smešta. */
+    @Test
+    void pregledanTestNista() {
+        korak4Nista(t -> jdbc.update("update testovi set pregledan = 1 where id = ?", t),
+                t -> jdbc.update("update testovi set pregledan = 0 where id = ?", t));
+    }
+
+    /**
+     * Ana je ušla sa rA na računaru naučenom na (1, 2); dok važi {@code uslov}, smeštanje ne upiše ništa. Kontrola: posle
+     * {@code vrati} isti poziv smesti, pa je baš taj uslov bio razlog.
+     */
+    void korak4Nista(java.util.function.LongConsumer uslov, java.util.function.LongConsumer vrati) {
+        long t = test(LocalDate.now());
+        String hes = hes();
+        racunar(hes, glavna, 1, 2);
+        usao(t, ana, rA);
+        uslov.accept(t);
+
+        raspored.posleUlaza(ana, rA, t, hes);
+        assertTrue(mesto(primerak(t, ana)).isEmpty(), "nema reda");
+        vrati.accept(t);
+        raspored.posleUlaza(ana, rA, t, hes);
+        assertEquals(List.of(glavna, 1L, 2L), polozajMesta(mesto(primerak(t, ana)).orElseThrow()), "kontrola: bez uslova smešta");
+    }
+
     /** Smeštanje ne potvrđuje indeks (ni na testu sa potvrdom) i ništa ne uči: računar ostaje isti osim „viđen”. */
     @Test
     void nePotvrdjujeINeUci() {
@@ -1088,6 +1146,39 @@ class RasporedMestaDbTest {
         assertFalse(((LocalDateTime) racunar(hes).orElseThrow().get("poslednji_put")).isBefore(pocetak), "korak 2 upisan");
         assertTrue(mesto(primerak(t, ana)).isEmpty(), "nema reda");
         assertNotNull(kolacicUredjaja(r));
+    }
+
+    /**
+     * Greška u koraku 2 (kuka posle {@code osvezi} baca kao InnoDB 1205) izlazi iz {@code posleUlaza}, a kontroler je hvata: odgovor
+     * ulaza je 200 sa svojim telom i obnovljenom oznakom, korak 1 ostaje upisan, korak 2 je poništen, mesta nema.
+     */
+    @Test
+    void greskaUKoraku2NeObaraUlaz() throws Exception {
+        long t = test(LocalDate.now());
+        online.otvoriUlaz(t, new OtvoriUlazCmd(false));
+        Sesija s = sesija(ana, "RACUNAR");
+        String vrednost = new TokenGenerator().novi();
+        String hes = TokenHash.od(vrednost);
+        racunar(hes, glavna, 2, 3);
+        Object vidjen = racunar(hes).orElseThrow().get("poslednji_put");
+        AtomicInteger pozvana = new AtomicInteger();
+        raspored.kuka = k -> {
+            if (k == RasporedMesta.Korak.RACUNAR_VIDJEN) {
+                pozvana.incrementAndGet();
+                throw new CannotAcquireLockException("test", new SQLException("Lock wait timeout exceeded", "HY000", 1205));
+            }
+        };
+
+        MvcResult r = ulaz(t, s, new Cookie(Kolacici.UREDJAJ, vrednost), 200);
+        assertEquals(1, pozvana.get(), "greška je nastala u koraku 2");
+        PolaganjeStudenta p = json.readValue(r.getResponse().getContentAsString(), PolaganjeStudenta.class);
+        assertEquals(t, p.testId());
+        assertTrue(p.racunar());
+        assertEquals("U_TOKU", stanje(t, ana), "ulazak je upisan");
+        assertNotNull(kolacicUredjaja(r), "oznaka je obnovljena");
+        assertEquals(hes, oznakaRacunara(s.uredjajId()), "korak 1 upisan");
+        assertEquals(vidjen, racunar(hes).orElseThrow().get("poslednji_put"), "korak 2 poništen");
+        assertTrue(mesto(primerak(t, ana)).isEmpty(), "nema reda");
     }
 
     /** Sesija KOD (telefon): nema oznake na uređaju, nema obnove {@code gfs_uredjaj}, nema mesta. */
