@@ -1474,6 +1474,122 @@ publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for
   publish with JSON keys, teacher computer login 404/409/success, two tests in a row and identity inheritance only on the same device and day; its
   `napravi()` uses the pre-dorada settings so older cases stay as they were), `PristupMatricaKlasaTest` and the snapshot.
 
+### Učionice i mesta (paket A, V34)
+
+Branch `feature/ucionica-racunari` (plan `T20`, paket A). Spec: deploy repo `docs/superpowers/specs/2026-12-09-ucionica-racunari-design.md`
+(the source of truth for behaviour), plan and contract `docs/superpowers/plans/2026-12-09-ucionica-racunari.md` (binding for paths, record
+shapes and messages; "Dodatak A" = lock order). A student's seat on an online test is server data **per smena**, shared by every teacher device
+and carried over to every online test of the same day; classrooms are server objects; a lab computer remembers its seat and places the student
+by itself. Packages `entity|repository|dto|rest|service/ucionica` plus `service/test/{RasporedMesta,MestaTesta,DetaljiOnlineTesta}`,
+`security/OznakaUredjaja`. Paket B (prijava na računaru) is a separate branch: A does not change `Kolacici`, `StudentskiUredjaj`,
+`StudentskaPrijava`, `RacunarPublicRest`, `GfsAutentikacijaFilter` or `TestSmenaRepository`.
+- **Schema (`V34__ucionice.sql`, idempotent, additive):** `ucionice` (entity `entity/ucionica/Ucionica`, `Integer` sizes because `ddl-auto=validate`
+  rejects `tinyint`; `UcionicaRepository.findByIdForUpdate` / `findAllForUpdate`; name unique in the column collation `utf8mb4_0900_ai_ci`, so
+  "glavna ucionica" = "Glavna učionica"; "Glavna učionica" 5 × 3 is seeded only into an empty table, and the main classroom is the one with the
+  smallest id), `racunari` (a computer exists only while it has a learned seat: `oznaka_hes` = SHA-256 of the `gfs_uredjaj` cookie, unique per
+  oznaka and per seat `(ucionica_id, red, kolona)`, `opis` from the RACUNAR device, `naucio`, `poslednji_put`), `mesta_na_testu` (one row per
+  primerak, unique seat per smena, `postavio` `NASTAVNIK` | `RACUNAR` = `MestaTesta.NASTAVNIK|RACUNAR`, `postavljeno`; FKs `CASCADE` to primerak,
+  smena and classroom) and nullable `studentski_uredjaji.oznaka_racunara_hes` (the computer a RACUNAR device signed in from).
+  **`racunari`, `mesta_na_testu` and that column have no entity and are written and read only through JDBC** (`NamedParameterJdbcTemplate`, like
+  `PotvrdaIdentiteta`): Hibernate does not validate them and has no flush order that could break a unique key halfway through a swap (the swap is
+  delete X, then move or delete Y, then insert X); `StudentskiUredjaj` is `@DynamicUpdate` and never writes the column it does not map.
+  **Rollback across V34 needs no DB work** (new tables and a nullable column, no new enum value). `scripts/flyway-provera.sh` now runs the
+  container's `mysql` client with `--default-character-set=utf8mb4` (V34 has a non-ASCII literal, which `vec_migrirana` double-encoded before).
+- **Console:** `StudentKonzole` ends with `mesto` (`MestoInfo {ucionicaId, ucionica, red, kolona, postavio, postavljeno}` or `null`) and
+  `nacinPredaje` (`STUDENT` | `ISTEK` | `NASTAVNIK`, `null` before submit and after "Vrati u rad"); `OnlineTestService.konzola` reads all seats of
+  the page with one `MestaTesta.zaPrimerke(ids)` query. `MestaTesta` is its own read-only class so `OnlineTestService` and `RasporedMesta` do not
+  depend on each other. MCP: the description of `konzola_online_testa` says every student carries `mesto` and that the seat is set only in the
+  app (no MCP tool sets it; `McpAlatiTest.konzolaOnlineTestaOpisujeMesto`).
+- **Paths (all ADMIN, nothing under `/public/**`, 9 rows in the snapshot `pristup-matrica.txt`):** `PUT|DELETE /test/{id}/online/primerci/{pid}/mesto`
+  (`MestoCmd {ucionicaId, red, kolona, potvrdi, napomena}` -> 200 `PostavljenoMesto {konzola, potvrda}`; `DELETE` -> 200 `KonzolaTesta`, also
+  without a seat), `GET /test/{id}/online/primerci/{pid}/detalji` (`DetaljiPrimerka`), `GET|POST /ucionice`, `PUT|DELETE /ucionice/{id}`
+  (`PUT` = whole replacement of name and size), `GET /ucionice/{id}/racunari`, `DELETE /ucionice/{id}/racunari/{rid}` ("Zaboravi računar").
+- **Transactions:** the public methods of `RasporedMesta` and `UcionicaService` have **no `@Transactional`**: every transaction with a write is
+  their own `TransactionTemplate` with `ISOLATION_READ_COMMITTED` and `em.clear()` as the first statement (open-in-view keeps one
+  `EntityManager` per request, and a `FOR UPDATE` re-read would otherwise return the stale entity). The package-private `OnlineTestService`
+  methods they call (`zakljucaj`, `smena`, `konzola(Test, TestSmena)`) join it; that is why `RasporedMesta` lives in `service.test`. Existing
+  `OnlineTestService` paths keep REPEATABLE READ and their visibility. **New paths never call `obradiIstek`**; `test_smene` is only read.
+- **Lock order (spec 5.2, plan "Dodatak A"): T (`testovi`) -> U (`ucionice`) -> P (`test_primerci`) -> M (`mesta_na_testu`) -> R (`racunari`)**,
+  each group taken with **one** `... WHERE id IN (:ids) ORDER BY id FOR UPDATE` query, ascending. `postavi`: T of every target test -> U (target
+  classroom, classrooms of the student's current seats, classroom of the learning computer) -> P of the student's primerci -> M -> R. `ukloni`:
+  T -> U (classrooms of the current seats) -> P -> M. Placement after entry: T of that test only -> U -> P of that primerak -> M -> R (last).
+  Classrooms: `POST`/`DELETE` lock all of U ascending (`findAllForUpdate`), `PUT` and "Zaboravi" only their own (`findByIdForUpdate`), then
+  M/R. Rows M and R of a classroom are changed only by whoever holds its U. The current seat of a primerak is read **after** T (only a U holder
+  changes it then). Two existing edges against the order remain (a student holds his P and asks for a shared lock on T when he submits;
+  `identitet` holds P of linked primerci without their T); the new transactions add none (`RasporedMestaDbTest`, "paralelno").
+- **`RasporedMesta.postavi` (spec 5.1):** body first (400 `Učionica, red i kolona su obavezni.`, `Napomena je predugačka.` over 200), then a
+  preparation read without transaction or lock (404 `Primerak ne postoji.` when the primerak is not of this test): student, `datum`, target tests (ONLINE tests of the same `datum` with a primerak of the student,
+  plus the target test itself, so a non-online test reaches `zakljucaj` and gets 409 `Test nije online.`) and the student's primerci; after T the
+  same read again, and any change of tests, date or primerci is 409 `Mesto se upravo menja; pokušaj ponovo.` (`MESTO_SE_MENJA`). Then 409
+  `Evidentiranje je završeno.` (target `pregledan`), 404 `Učionica ne postoji.`, 400 `Klupa {red} · {kolona} je van učionice „{naziv}“
+  ({redovi} × {kolone}).`, 409 `Primerak je poništen.`. The seat goes to every target primerak per smena: the one sitting on the seat (Y) swaps to
+  the student's old seat when it is in the **same** classroom (Y keeps its `postavio`/`postavljeno`), otherwise Y is left without a seat (no
+  swap across classrooms). Closed smene, `pregledan` tests and cancelled primerci of the **other** tests are not touched; the target test always is
+  (a history fix until "Završi evidentiranje"). Two terms of one day are different smene, so different students share a seat without conflict.
+  The answer is `online.konzola(test, smena)` from inside the seat transaction.
+- **Identity confirmation (`potvrdi: true`) runs after the seat commit**, after `em.clear()`, as the existing `OnlineTestService.identitet` in
+  its own transaction: a failure never undoes the seat, the answer is 200 with the seat-transaction console and `potvrda.greska` = the
+  `SystemException` message (e.g. `Student još nije ušao u test.`), `Indeks se upravo menja; pokušaj ponovo.` (`INDEKS_SE_MENJA`) for a deadlock
+  or lock wait (`RasporedMesta.zastoj` walks the cause chain: 1205/1213, Spring and JPA lock exceptions), else `Sistemska greška.`.
+- **`ukloni`:** deletes the target primerak's seat and the student's seats on the other target tests only where the seat is the same and the
+  smena is not closed; no seat = 200 with an unchanged console.
+- **Learning a computer (spec 5.4, `Racunari.izaberi` / `uci`, step 8 of `postavi`, only for the placed student X, never for the swapped Y):**
+  `izaberi` (read after T, before U) takes the **direct** way = the target primerak's active device when it is RACUNAR with an oznaka, else the
+  **fallback** = the active device of the student's primerak that entered last (`usao` desc, then smaller id) among those whose smena is open and
+  whose entry opened within 12 h, only when that device is RACUNAR with an oznaka, not revoked and valid. `uci` (after M) locks, in one ascending
+  query, the computer on the seat and the computer with that oznaka; a row in a classroom the transaction did not lock is `NEZAKLJUCANA`
+  (direct: 409 `MESTO_SE_MENJA`, the seat transaction rolls back; fallback: nothing). Direct: deletes the other computer on the seat, then
+  inserts or moves its own row with a plain `UPDATE ... WHERE id` (**not** `INSERT ... ON DUPLICATE KEY UPDATE`, which in a race would silently
+  overwrite a row in a classroom whose U this request does not hold). Fallback: inserts only when neither the seat nor the oznaka has a row,
+  else `PRESKOCIO` (it never evicts). A browser whose cookie was cleared gets a new oznaka without a seat; when the teacher places the student,
+  the direct way learns the new computer and deletes the old one from that seat.
+- **Placement after entry (spec 5.5, `RasporedMesta.posleUlaza`, best effort):** `NalogTestoviRest.ulaz`, after a successful `polaganje.ulaz` and
+  only for a RACUNAR session, calls `OznakaUredjaja.obnovi` and passes the hash. Three transactions (READ COMMITTED, `em.clear()`): (1)
+  `Racunari.vezi` writes `oznaka_racunara_hes` on the device (D only), (2) `Racunari.osvezi` = `vidjen` plus the learned seat S (R only; no seat:
+  stop), (3) placement on **that test only**: nothing when the student already sits on S, has a seat set by the teacher, S is taken, the test is
+  `pregledan`, the primerak is cancelled, not on this device or its smena is closed, or S is outside the classroom; otherwise the student moves to
+  S with `postavio = RACUNAR` (also a takeover on another computer). The last statement is `Racunari.zaOznakuForUpdate`: a computer moved or
+  forgotten after step 2 rolls the placement back. It never evicts, never confirms identity, never learns. An exception in step 3 is caught and
+  logged by `posleUlaza` (`primerak=`, class); one from steps 1-2 is logged by the controller (`test=`, class); the answer is always the one
+  from `ulaz` (steps 1 and 2 stay written).
+- **Oznaka (`security/OznakaUredjaja`, spec 6):** `TRAJE` = 400 days (`Max-Age=34560000`, the Chrome/Edge cap); `obnovi(req, res)` keeps a valid
+  `gfs_uredjaj` (`TokenGenerator.FORMAT`) or makes a new one, always sets it again (`HttpOnly; SameSite=Lax; Path=/`, `Secure` on HTTPS) and
+  returns `TokenHash.od(...)`. Called by `PrijavaRacunaraService.zahtev` (then `Racunari.vidjen` as the last statement: `poslednji_put` of an
+  existing computer only, an anonymous request never creates a `racunari` row; a teacher session still gets 409 in `RacunarPublicRest` before the
+  service) and by `ulaz` for RACUNAR. `CasPublicRest` uses `OznakaUredjaja.TRAJE` and still sets the cookie only when it is missing. The 404/409
+  messages of the teacher's computer login now say "stranu /test". `CiscenjePrijave` deletes `racunari` unseen for more than 400 days
+  (`RACUNARI`, log `racunari=`).
+- **Classrooms (`UcionicaService`, `UcionicaRest`; spec 5.6, 7.2):** name `strip`ped, 1-60 code points (400 `Naziv učionice je obavezan.` /
+  `Naziv je predugačak (najviše 60 znakova).`), unique by a query in the DB collation (409 `Učionica „{naziv}“ već postoji.`; a racing
+  `uk_ucionice_naziv` violation is the same 409), sizes 1-10 (400 `Broj klupa i računara u redu je od 1 do 10.`), at most 20 (409), the last one is
+  never deleted (409 `Mora da postoji bar jedna učionica.`). **"Smena u toku"** = a seat in the classroom on a smena with `ulaz_otvoren` within
+  the last 12 h (`SATI_U_TOKU`) and not closed, for any online test (read without a lock): it blocks deleting (409 `U ovoj učionici sedi student na
+  testu koji je u toku.`) and shrinking past that seat (409 `Van nove veličine sedi student na testu koji je u toku (Klupa {red} · {kolona}). Prvo ga premesti.`); otherwise a
+  shrink deletes seats and computers outside the new size, and deleting cascades to both. Renaming and growing are always allowed.
+  `UcionicaRest` has its own `@ExceptionHandler` for lock failures and `DuplicateKeyException` -> 409 `Učionica se upravo menja; pokušaj ponovo.`
+- **409 mapping only on the new paths:** `OnlineTestRest.postaviMesto`/`ukloniMesto` turn `PessimisticLockingFailureException` (so also
+  `CannotAcquireLockException`, `DeadlockLoserDataAccessException`), `jakarta.persistence.PessimisticLockException`, `LockTimeoutException` and
+  `DuplicateKeyException` into 409 `MESTO_SE_MENJA`; `UcionicaRest` the same for classrooms. The global `ApiExceptionHandler` is unchanged, so a
+  deadlock on an existing path (console, submit, `identitet`) is still 500 `Sistemska greška.`.
+- **Card details (`DetaljiOnlineTesta`, spec 7.3):** `@Transactional(readOnly = true)`, **no locks, no `obradiIstek`, no writes**, so the expanded
+  card never waits behind a placement, a submit or the console (unlike `RezultatiOnlineTesta.primerak`); an expired primerak nobody has processed
+  yet looks as before the expiry until the next console. Events by (`vreme`, `id`); the active device with one JDBC query
+  (`studentski_uredjaji` -> `racunari` by oznaka -> `ucionice`), `racunar` is `null` when the device is not RACUNAR, has no oznaka or the
+  computer has no row. 404 `Primerak ne postoji.` for a primerak of another test.
+- **Logs and DTOs:** only the primerak or test id and the exception class; never a name, the oznaka or its hash, and neither ever leaves in a DTO
+  (`RacunarInfo` carries only id, seat, `opis`, `naucio` and `poslednjiPut`).
+- **Tests (DB `gftest_ucionica` on the throwaway MySQL 3307:
+  `SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3307/gftest_ucionica ./mvnw -B -Dtest=<Klasa> test`):** `UcioniceDbTest` (seeded main classroom,
+  rules, "smena u toku", parallel rename), `UcionicaRestTest`, `RasporedMestaDbTest` (placing and carrying over, swap/evict, confirmation after
+  commit, learning on both ways, placement after entry through the real `POST /public/nalog/testovi/{id}/ulaz`, and the "paralelno" tests of the
+  lock order with two threads), `OnlineTestRestMestoTest`, `DetaljiOnlineTestaDbTest`, `OnlineTestDbTest` (`konzolaNosiMestoINacinPredaje`,
+  `oznakaRacunaraNaZahtevu`, `zahtevBezKolacicaDajeNovuOznaku`, `zahtevOsvezavaPoslednjiPut`), `CasPublicRestIT`, `CiscenjePrijaveIT`, the access
+  snapshot. Test hooks: `RasporedMesta.kuka` (package-visible `volatile`, steps `RasporedMesta.Korak`: `POSLE_PRIPREME`, `POSLE_TESTOVA`,
+  `POSLE_UCIONICA`, `PRE_POTVRDE` (inside the confirmation `try`), `RACUNAR_VIDJEN`, `SMESTANJE_POSLE_TESTA`, `SMESTANJE_PRE_RACUNARA`; reset to
+  `k -> {}` in `tearDown`) and `UcionicaService.posleProvereNaziva`. Waiting for the other thread's lock: `RasporedMestaDbTest.cekajLockWait`
+  polls `performance_schema.data_lock_waits` of this database (not `information_schema.innodb_trx`, which does not show a transaction that has
+  only taken locking reads so far), never `sleep`.
+
 ## Build & Run
 
 ```bash
@@ -1564,7 +1680,9 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   `V32` = online testovi (`V32__online_testovi.sql`, see "Online testovi (faze 1 i 2)"; claimed V31 on its branch, renumbered at the
   merge of `origin/staging`). `V33` = heartbeat of an online test shift (`V33__otkucaj_smene.sql`, same branch: nullable
   `test_smene.otkucaj` datetime(6); additive, an older image ignores it and simply has no outage compensation; see "Online testovi", "Nadoknada
-  zastoja"). **Next free version: `V34`.**
+  zastoja"). `V34` = classrooms and seats (`V34__ucionice.sql`, branch `feature/ucionica-racunari`, paket A: tables `ucionice` (seeded
+  "Glavna učionica" 5 × 3), `racunari`, `mesta_na_testu`, nullable `studentski_uredjaji.oznaka_racunara_hes`; idempotent and additive, a
+  rollback needs no DB work; see "Učionice i mesta (paket A, V34)"). **Next free version: `V35`.**
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose
