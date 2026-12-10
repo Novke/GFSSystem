@@ -727,6 +727,8 @@ class PortalDbTest {
         assertEquals(3, jdbc.queryForObject("select count(*) from vezbanja where student_id = ?", Integer.class, s1));
 
         jdbc.update("update varijante set nivo = 2 where id = ?", varB);
+        vezbanje.provera(s1, nivo.pokusajId(), new ProveraCmd(Map.of("a", "13")));   // servis ponovo upisuje red
+        vezbanje.resenje(s1, nivo.pokusajId());
         assertEquals(3, ((Number) red(nivo).get("nivo")).intValue(), "kasnija promena nivoa varijante ne dira pokušaj");
     }
 
@@ -789,49 +791,7 @@ class PortalDbTest {
         assertEquals(2000, znakova(uneto), "skraćeno koliko mora, ne više");
         String a = (String) jsonMapper.readValue(uneto, Map.class).get("a");
         assertTrue(dugo.startsWith(a), "vrednost polja je početak unetog");
-
-        // pomoćna funkcija direktno: kratko ostaje tačno
-        assertEquals("{\"a\":\"45\"}", VezbanjeStudenta.prvoUneto(jsonMapper, Map.of("a", "45")));
-
-        // par surogata se ne cepa
-        String emoji = "\uD83D\uDE00";
-        String e = (String) jsonMapper.readValue(VezbanjeStudenta.prvoUneto(jsonMapper, Map.of("a", emoji.repeat(2500))),
-                Map.class).get("a");
-        assertEquals(1992, znakova(e));
-        assertEquals(emoji.repeat(1992), e);
-
-        // escape u JSON-u: broji se upisan tekst, ne vrednost
-        String navodnici = VezbanjeStudenta.prvoUneto(jsonMapper, Map.of("a", "\"".repeat(1500)));
-        assertTrue(znakova(navodnici) <= 2000, "dužina " + znakova(navodnici));
-        assertEquals("\"".repeat(996), jsonMapper.readValue(navodnici, Map.class).get("a"));
-
-        // skraćuje se najduže polje; kraća, opcije i ključevi ostaju
-        Map<String, Object> vise = new LinkedHashMap<>();
-        vise.put("a", "x".repeat(1500));
-        vise.put("b", "y".repeat(800));
-        vise.put("c", "kratko");
-        vise.put("d", List.of(1L, 4L));
-        String s = VezbanjeStudenta.prvoUneto(jsonMapper, vise);
-        assertEquals(2000, znakova(s));
-        Map<?, ?> m = jsonMapper.readValue(s, Map.class);
-        assertEquals(List.of("a", "b", "c", "d"), new ArrayList<>(m.keySet()), "redosled polja ostaje");
-        assertEquals("y".repeat(800), m.get("b"));
-        assertEquals("kratko", m.get("c"));
-        assertEquals(List.of(1, 4), m.get("d"));
-        assertTrue(((String) m.get("a")).length() > 800 && ((String) m.get("a")).length() < 1500);
-
-        // dva jednako duga: oba na istu dužinu
-        Map<String, Object> dva = new LinkedHashMap<>();
-        dva.put("a", "x".repeat(1500));
-        dva.put("b", "y".repeat(1500));
-        Map<?, ?> d2m = jsonMapper.readValue(VezbanjeStudenta.prvoUneto(jsonMapper, dva), Map.class);
-        assertEquals(((String) d2m.get("a")).length(), ((String) d2m.get("b")).length());
-        assertTrue(((String) d2m.get("a")).length() < 1000);
-
-        // poslednja mera (nedostižna kroz API: najviše 10 polja i 6 opcija): ni tada preko kolone
-        Map<String, Object> ogromno = new LinkedHashMap<>();
-        for (int i = 0; i < 300; i++) ogromno.put("p" + i, List.of(100_000L + i, 200_000L + i));
-        assertTrue(znakova(VezbanjeStudenta.prvoUneto(jsonMapper, ogromno)) <= 2000);
+        // pomoćna funkcija bez baze: PrvoUnetoTest
     }
 
     @Test
@@ -861,6 +821,26 @@ class PortalDbTest {
         assertNull(vreme("poslednja_provera", z));
         assertNull(prvoUneto(z));
         assertEquals(0, ((Number) red(z).get("broj_provera")).intValue());
+    }
+
+    @Test
+    void stariRedBezVremena() {
+        teme.otvori(k, g1);
+        ZadatakVezbanja z = vezbanje.novi(s1, new NoviZadatakCmd(k, null, true));
+        // red od pre V34: bez nivoa i razloga, sa ranijom proverom
+        jdbc.update("update vezbanja set nivo = null, razlog = null, broj_provera = 2, prva_provera_tacno = 0, tacno = 0 where id = ?",
+                z.pokusajId());
+        assertTrue(vezbanje.provera(s1, z.pokusajId(), new ProveraCmd(Map.of("a", tacnoZa(z)))).tacno());
+        assertEquals(3, ((Number) red(z).get("broj_provera")).intValue(), "provera se i dalje broji");
+        assertEquals(Boolean.TRUE, jdbc.queryForObject("select tacno from vezbanja where id = ?", Boolean.class, z.pokusajId()));
+        vezbanje.resenje(s1, z.pokusajId());
+        assertEquals(Boolean.TRUE, jdbc.queryForObject("select resenje_prikazano from vezbanja where id = ?", Boolean.class,
+                z.pokusajId()), "rešenje se i dalje beleži");
+        assertNull(vreme("prva_provera", z), "stari red ne dobija vremena");
+        assertNull(vreme("poslednja_provera", z));
+        assertNull(vreme("resenje_vreme", z), "inače bi izgledalo kao rešenje pre pokušaja");
+        assertNull(prvoUneto(z));
+        assertNull(red(z).get("nivo"));
     }
 
     @Test

@@ -59,8 +59,13 @@ import java.util.*;
  * <b>Podaci o učenju (spec podataka o učenju 4.3):</b> novo izvlačenje pamti {@code nivo} izvučene varijante i {@code razlog}
  * ({@link RazlogIzvlacenja}); prva brojana provera upisuje {@code prva_provera} i {@code prvo_uneto}, svaka brojana provera
  * {@code poslednja_provera}, a prvo otvaranje rešenja {@code resenje_vreme}. Brojana provera je tačno ona koja se broji u
- * {@code broj_provera}: ne posle rešenja, ne odbijena (400, 404, 409). Stari redovi (pre V34) ostaju bez ovih vrednosti, i
- * kad se na njima nastavi rad. Vreme ide kroz {@code Clock}.
+ * {@code broj_provera}: ne posle rešenja, ne odbijena (400, 404, 409). Vreme ide kroz {@code Clock}.
+ * <p>
+ * <b>Redovi od pre V34</b> se prepoznaju po praznom {@code nivo} (svako novo izvlačenje upisuje nivo, a {@code varijante.nivo}
+ * je NOT NULL). Takav red nikad ne dobija {@code prva_provera}, {@code prvo_uneto}, {@code poslednja_provera} ni
+ * {@code resenje_vreme}, ni kad se na njemu radi posle izdanja: inače bi red sa ranijim proverama kome se rešenje otvori
+ * kasnije izgledao kao "rešenje pre pokušaja". {@code broj_provera}, {@code prva_provera_tacno}, {@code tacno} i
+ * {@code resenje_prikazano} se na njemu menjaju kao i ranije.
  */
 @Service
 @RequiredArgsConstructor
@@ -219,7 +224,8 @@ public class VezbanjeStudenta {
      * Provera odgovora (više puta): ocena po trenutnoj varijanti i šemi; 400 sa porukom za neispravan unos (isti tekstovi
      * kao na času), 404 za tuđ pokušaj ili varijantu koja više nije otvorena i aktivna, 409 dok je zadatak na času. Posle
      * "Prikaži rešenje" provera samo odgovara: ne broji se, ne menja "tačno iz prve" ni {@code tacno}. Brojana provera upisuje
-     * {@code poslednja_provera}, a prva brojana i {@code prva_provera} i {@code prvo_uneto} ({@link #prvoUneto}).
+     * {@code poslednja_provera}, a prva brojana i {@code prva_provera} i {@code prvo_uneto} ({@link #prvoUneto}); red od pre
+     * V34 ne dobija vremena (vidi opis klase).
      */
     @Transactional
     public ProveraVezbanja provera(long studentId, Long pokusajId, ProveraCmd cmd) {
@@ -228,13 +234,14 @@ public class VezbanjeStudenta {
         nijeNaCasu(vz.getVarijantaId());
         OcenaZadatka.Ishod ishod = OcenaZadatka.oceni(v, cmd == null ? null : cmd.polja());
         if (!vz.isResenjePrikazano()) {
-            LocalDateTime sada = sada();
-            if (vz.getBrojProvera() == 0) {
-                // prva brojana provera; stari red sa proverama od pre V34 i dalje nema prvu (nije poznata)
-                vz.setPrvaProvera(sada);
-                vz.setPrvoUneto(prvoUneto(json, uneto(ishod)));
+            if (!odPreV34(vz)) {
+                LocalDateTime sada = sada();
+                if (vz.getBrojProvera() == 0) {
+                    vz.setPrvaProvera(sada);
+                    vz.setPrvoUneto(prvoUneto(json, uneto(ishod)));
+                }
+                vz.setPoslednjaProvera(sada);
             }
-            vz.setPoslednjaProvera(sada);
             vz.setBrojProvera(vz.getBrojProvera() + 1);
             if (vz.getPrvaProveraTacno() == null) vz.setPrvaProveraTacno(ishod.tacno());
             vz.setTacno(ishod.tacno());
@@ -246,15 +253,15 @@ public class VezbanjeStudenta {
 
     /**
      * "Prikaži rešenje": SVG rešenja (ili {@code null}) i tačne vrednosti po polju šeme; beleži da je rešenje otvoreno, a
-     * vreme ({@code resenje_vreme}) samo pri prvom otvaranju. 409 dok je zadatak na času.
+     * vreme ({@code resenje_vreme}) samo pri prvom otvaranju i nikad na redu od pre V34 (vidi opis klase). 409 dok je zadatak
+     * na času.
      */
     @Transactional
     public ResenjeVezbanja resenje(long studentId, Long pokusajId) {
         Vezbanje vz = vezbanjeRepository.findForUpdate(pokusajId, studentId).orElseThrow(KontekstStudenta::nema);
         VarijantaSnimak v = trenutna(studentId, vz);
         nijeNaCasu(vz.getVarijantaId());
-        // samo prvo otvaranje; red kome je rešenje otvoreno pre V34 ostaje bez vremena (nije poznato)
-        if (!vz.isResenjePrikazano()) vz.setResenjeVreme(sada());
+        if (!vz.isResenjePrikazano() && !odPreV34(vz)) vz.setResenjeVreme(sada());
         vz.setResenjePrikazano(true);
         Map<String, OdgovorPolja> tacne = new LinkedHashMap<>();
         if (v.polja() != null && v.odgovori() != null) {
@@ -349,6 +356,11 @@ public class VezbanjeStudenta {
 
     private static int znakova(String s) {
         return s.codePointCount(0, s.length());
+    }
+
+    /** Red od pre V34: prazan {@code nivo} (svako novo izvlačenje ga upisuje, {@code varijante.nivo} je NOT NULL). */
+    private static boolean odPreV34(Vezbanje vz) {
+        return vz.getNivo() == null;
     }
 
     private LocalDateTime sada() {
