@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import tri.novica.gfssystem.dto.test.online.*;
 import tri.novica.gfssystem.exceptions.SystemException;
+import tri.novica.gfssystem.service.test.DetaljiOnlineTesta;
 import tri.novica.gfssystem.service.test.OnlineTestService;
 import tri.novica.gfssystem.service.test.RasporedMesta;
 import tri.novica.gfssystem.service.test.RezultatiOnlineTesta;
@@ -25,6 +26,7 @@ public class OnlineTestRest {
     private final OnlineTestService service;
     private final RezultatiOnlineTesta rezultati;
     private final RasporedMesta raspored;
+    private final DetaljiOnlineTesta detalji;
 
     // ---------------------------------------------------------------- pravljenje i priprema
 
@@ -181,6 +183,16 @@ public class OnlineTestRest {
     @ResponseStatus(HttpStatus.OK)
     public PrimerakNastavnika primerak(@PathVariable Long id, @PathVariable Long pid) {
         return rezultati.primerak(id, pid);
+    }
+
+    /**
+     * Detalji primerka za raširenu karticu (spec učionica 7.3): uređaj sa mestom računara i svi događaji. Samo čitanje, bez ključeva i
+     * bez obrade isteka (za razliku od {@link #primerak}), pa se ne zaglavi iza postavljanja mesta ili predaje.
+     */
+    @GetMapping("/{id}/online/primerci/{pid}/detalji")
+    @ResponseStatus(HttpStatus.OK)
+    public DetaljiPrimerka detaljiPrimerka(@PathVariable Long id, @PathVariable Long pid) {
+        return detalji.primerak(id, pid);
     }
 
     @PutMapping("/{id}/online/zadaci/{zid}/rucni-poeni")

@@ -12,6 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tri.novica.gfssystem.dto.test.online.*;
+import tri.novica.gfssystem.service.test.DetaljiOnlineTesta;
 import tri.novica.gfssystem.service.test.OnlineTestService;
 import tri.novica.gfssystem.service.test.RasporedMesta;
 import tri.novica.gfssystem.service.test.RezultatiOnlineTesta;
@@ -40,6 +41,7 @@ class OnlineTestRestMestoTest {
     @MockitoBean OnlineTestService service;
     @MockitoBean RezultatiOnlineTesta rezultati;
     @MockitoBean RasporedMesta raspored;
+    @MockitoBean DetaljiOnlineTesta detalji;
 
     @Test
     void postavljanjeIUklanjanje() throws Exception {
