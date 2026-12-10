@@ -248,8 +248,9 @@ public class OceneAlati {
             + "jednom primerku (`primerakId`) ili svima koji rade; `VRATI`: predat primerak se vraća studentu (poeni se brišu "
             + "dok ponovo ne preda); `PONISTI`: primerak se poništava, bez poena (`napomena`); `PREPISIVAO`: `prepisivao` "
             + "true/false na primerku. `primerakId` je iz `online_test` KONZOLA. Vraća konzolu: sa `primerakId` samo taj red, "
-            + "inače prvu stranu." + KARTICA + " Ponovljen `PRODUZI` dodaje minute još jednom; stanje posle prekida "
-            + "vidiš u `online_test` KONZOLA. " + McpAlati.NE_PONAVLJAJ,
+            + "inače prvu stranu. Svaki student nosi `mesto` (učionica, red = klupa, kolona = računar u redu) ili `null`; "
+            + "mesto se postavlja samo u aplikaciji." + KARTICA + " Ponovljen `PRODUZI` dodaje minute još jednom; stanje "
+            + "posle prekida vidiš u `online_test` KONZOLA. " + McpAlati.NE_PONAVLJAJ,
             annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = true, idempotentHint = false,
                     openWorldHint = false),
             metaProvider = TraziPotvrdu.class)

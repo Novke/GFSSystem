@@ -219,6 +219,17 @@ class McpAlatiTest {
         assertAll(provere);
     }
 
+    /** Spec učionica 9: konzola vraća i {@code mesto} studenta (samo za čitanje), pa opis alata to kaže. */
+    @Test
+    void konzolaOnlineTestaOpisujeMesto() {
+        String opis = klijent.alati().stream()
+                .filter(a -> "konzola_online_testa".equals(a.path("name").asString()))
+                .findFirst().orElseThrow()
+                .path("description").asString();
+        assertTrue(opis.contains("Svaki student nosi `mesto` (učionica, red = klupa, kolona = računar u redu) ili `null`; "
+                + "mesto se postavlja samo u aplikaciji."), opis);
+    }
+
     @Test
     void konstantaUpozorenja() {
         assertEquals("Ne ponavljaj posle isteka vremena; prvo proveri `pretraga_banke`, `grupa` ili `prezentacija`.",
