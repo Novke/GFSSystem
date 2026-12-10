@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.SimpleJdbcInsert;
 import tri.novica.gfssystem.dto.test.online.*;
@@ -16,6 +17,7 @@ import tri.novica.gfssystem.entity.test.RezimTesta;
 import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.service.uzivo.TokenHash;
 
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -385,6 +387,51 @@ class RasporedMestaDbTest {
         assertEquals("READ-COMMITTED", izolacija.get());
     }
 
+    /**
+     * Spec 11.1: student sa mestom u drugoj učionici se premešta, pa se ključ U uzima i na tu učionicu, ne samo na ciljnu.
+     * Kontrola: treća učionica, koju zahtev ne dira, ostaje slobodna.
+     */
+    @Test
+    void postaviZakljucavaIUcionicuTrenutnogMesta() throws Exception {
+        long t = test(LocalDate.now());
+        long treca = ucionica("Treća " + oznaka, 2, 2);
+        mesto(t, ana, druga, 1, 1, MestaTesta.NASTAVNIK, LocalDateTime.now().minusHours(1));
+        ExecutorService ex = Executors.newSingleThreadExecutor();
+        AtomicReference<Map<Long, Boolean>> kljucevi = new AtomicReference<>();
+        try {
+            raspored.kuka = k -> {
+                if (k == RasporedMesta.Korak.POSLE_UCIONICA) kljucevi.set(zakljucane(ex, druga, glavna, treca));
+            };
+            postavi(t, ana, glavna, 2, 2);
+        } finally {
+            ex.shutdownNow();
+        }
+        assertEquals(Map.of(druga, true, glavna, true, treca, false), kljucevi.get());
+        assertEquals(glavna, ((Number) mesto(primerak(t, ana)).orElseThrow().get("ucionica_id")).longValue());
+    }
+
+    /** Uklanjanje mesta u drugoj učionici zaključava tu učionicu (ključ U samo na učionice trenutnih mesta studenta). */
+    @Test
+    void ukloniZakljucavaUcionicuTrenutnogMesta() throws Exception {
+        long t1 = test(LocalDate.now());
+        long t2 = test(LocalDate.now());
+        mesto(t1, ana, druga, 3, 3, MestaTesta.NASTAVNIK, LocalDateTime.now());
+        mesto(t2, ana, druga, 3, 3, MestaTesta.NASTAVNIK, LocalDateTime.now());
+        ExecutorService ex = Executors.newSingleThreadExecutor();
+        AtomicReference<Map<Long, Boolean>> kljucevi = new AtomicReference<>();
+        try {
+            raspored.kuka = k -> {
+                if (k == RasporedMesta.Korak.POSLE_UCIONICA) kljucevi.set(zakljucane(ex, druga, glavna));
+            };
+            raspored.ukloni(t1, primerak(t1, ana));
+        } finally {
+            ex.shutdownNow();
+        }
+        assertEquals(Map.of(druga, true, glavna, false), kljucevi.get());
+        assertTrue(mesto(primerak(t1, ana)).isEmpty());
+        assertTrue(mesto(primerak(t2, ana)).isEmpty());
+    }
+
     /** Test napravljen između pripremnog čitanja i ključa: 409 i ništa upisano. */
     @Test
     void promenjenSkupCiljnihTestova409() throws Exception {
@@ -531,6 +578,35 @@ class RasporedMestaDbTest {
         long id = insert("ucionice", Map.of("naziv", naziv, "redovi", redovi, "kolone", kolone));
         napravljene.add(id);
         return id;
+    }
+
+    /** Za svaku učionicu: da li je njen red upravo zaključan tuđom transakcijom (proba iz druge niti, svojom vezom). */
+    Map<Long, Boolean> zakljucane(ExecutorService ex, long... ucionice) {
+        Map<Long, Boolean> r = new HashMap<>();
+        for (long u : ucionice) {
+            try {
+                r.put(u, ex.submit(() -> zakljucana(u)).get(30, TimeUnit.SECONDS));
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return r;
+    }
+
+    /**
+     * {@code FOR UPDATE NOWAIT} van transakcije (autocommit, ključ se odmah pušta): slobodan red prolazi, a zaključan MySQL odmah
+     * odbija greškom 3572 umesto da čeka; svaka druga greška ide dalje.
+     */
+    boolean zakljucana(long ucionica) {
+        try {
+            jdbc.queryForList("select id from ucionice where id = ? for update nowait", Long.class, ucionica);
+            return false;
+        } catch (DataAccessException e) {
+            for (Throwable t = e; t != null; t = t.getCause()) {
+                if (t instanceof SQLException s && s.getErrorCode() == 3572) return true;
+            }
+            throw e;
+        }
     }
 
     static StudentKonzole red(KonzolaTesta k, long studentId) {
