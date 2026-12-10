@@ -5,6 +5,7 @@ import tri.novica.gfssystem.entity.prijava.VrstaObavestenja;
 import tri.novica.gfssystem.service.raspored.PromenaTermina;
 import tri.novica.gfssystem.service.raspored.TerminOpis;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -104,6 +105,21 @@ class PushTekstoviTest {
         LocalTime osam = LocalTime.of(20, 0);
         assertTrue(PodsetnikPosao.dospeva(d.atTime(22, 0), osam));
         assertFalse(PodsetnikPosao.dospeva(LocalDateTime.of(d, LocalTime.of(22, 1)), osam), "nikad posle 22:00");
+    }
+
+    /**
+     * Vrsta reda zvona ide na kraj JSON-a (service worker beleži dodir obaveštenja po vrsti, spec podataka o učenju 4.1); bez
+     * nje je sadržaj bajt po bajt kao pre, istim redosledom polja.
+     */
+    @Test
+    void jsonNosiVrstuSamoKadJeIma() {
+        String bez = "{\"naslov\":\"N\",\"tekst\":\"T\",\"putanja\":\"nalog\",\"oznaka\":\"o\"}";
+        assertEquals(bez, new String(new PushPoruka("N", "T", "nalog", "o", null).json(), StandardCharsets.UTF_8));
+        assertEquals(bez, new String(new PushPoruka("N", "T", "nalog", "o", "  ").json(), StandardCharsets.UTF_8));
+        assertEquals("{\"naslov\":\"N\",\"tekst\":\"T\",\"putanja\":\"nalog\",\"oznaka\":\"o\",\"vrsta\":\"OTKAZAN_CAS\"}",
+                new String(new PushPoruka("N", "T", "nalog", "o", "OTKAZAN_CAS").json(), StandardCharsets.UTF_8));
+        assertNull(PushTekstovi.proba(true).vrsta(), "poruke van zvona nemaju vrstu");
+        assertNull(PushTekstovi.nastavniku(VrstaObavestenja.MNOGO_NAJAVA, TERMIN, 6, 5).vrsta());
     }
 
     @Test

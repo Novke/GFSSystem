@@ -144,11 +144,12 @@ public final class PushTekstovi {
 
     /** Probno obaveštenje (ugovor API-ja): studentu putanja {@code nalog}, nastavniku prazna (kontrolna tabla). */
     public static PushPoruka proba(boolean student) {
-        return new PushPoruka("GFS radi", "Obaveštenja na ovom uređaju su uključena.", student ? "nalog" : "", "proba");
+        return new PushPoruka("GFS radi", "Obaveštenja na ovom uređaju su uključena.", student ? "nalog" : "", "proba",
+                null);
     }
 
     private static PushPoruka poruka(String naslov, String tekst, String putanja, String oznaka) {
-        return new PushPoruka(skrati(naslov, MAX_NASLOV), skrati(tekst, MAX_TEKST), putanja, oznaka);
+        return new PushPoruka(skrati(naslov, MAX_NASLOV), skrati(tekst, MAX_TEKST), putanja, oznaka, null);
     }
 
     /** Najviše {@code max} znakova (code point-a), sa {@code …} na kraju kad je skraćeno. */

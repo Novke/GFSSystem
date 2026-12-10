@@ -47,4 +47,8 @@ public interface SlajdRepository extends JpaRepository<Slajd, Long> {
             select s.serija, count(s), max(p.izmenjeno) from Slajd s join s.prezentacija p
             where s.serija is not null and (:predmetId is null or p.predmet.id = :predmetId) group by s.serija""")
     List<Object[]> brojaciPoSeriji(@Param("predmetId") Long predmetId);
+
+    /** Od datih id-jeva samo slajdovi te prezentacije (sažetak posete ne prima slajd druge prezentacije); lista ne sme biti prazna. */
+    @Query("select s.id from Slajd s where s.prezentacija.id = :prezentacijaId and s.id in :ids")
+    List<Long> idsUPrezentaciji(@Param("prezentacijaId") Long prezentacijaId, @Param("ids") Collection<Long> ids);
 }
