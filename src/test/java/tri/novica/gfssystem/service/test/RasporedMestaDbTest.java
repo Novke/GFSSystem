@@ -25,6 +25,7 @@ import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -728,6 +729,51 @@ class RasporedMestaDbTest {
     @Test
     void zamenskiRacunarNaucenDrugaUcionica() {
         zamenskiNista(t1 -> racunar(oznakaRacunara(rA), druga, 1, 1));
+    }
+
+    /**
+     * Zamenski put i računar u nezaključanoj učionici: Anin računar sa T1 je naučen u drugoj učionici, a druga nit ga posle ključa U
+     * premesti u treću i potvrdi. Učenje tada vraća {@code NEZAKLJUCANA}, ali zamenski put ne uči ništa i ne poništava mesto
+     * (za razliku od {@link #direktnoRacunarUNezakljucanojUcionici409}): postavljanje na DODELJEN T2 uspe, a računar ostaje u trećoj.
+     */
+    @Test
+    void zamenskiRacunarUNezakljucanojUcioniciNista() throws Exception {
+        long t1 = test(LocalDate.now());
+        long t2 = test(LocalDate.now());
+        long treca = ucionica("Treća " + oznaka, 2, 2);
+        String hes = hes();
+        oznaka(rA, hes);
+        long id = racunar(hes, druga, 1, 1);
+        usao(t1, ana, rA);
+        assertEquals("DODELJEN", stanje(t2, ana));
+        Object naucio = racunar(hes).orElseThrow().get("naucio");
+        ExecutorService ex = Executors.newSingleThreadExecutor();
+        AtomicInteger pomereno = new AtomicInteger();
+        try {
+            raspored.kuka = k -> {
+                if (k == RasporedMesta.Korak.POSLE_UCIONICA) {
+                    try {
+                        pomereno.set(ex.submit(() -> jdbc.update("update racunari set ucionica_id = ?, red = 1, kolona = 1 "
+                                + "where oznaka_hes = ?", treca, hes)).get(30, TimeUnit.SECONDS));
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+            };
+            postavi(t2, ana, glavna, 2, 2);
+        } finally {
+            ex.shutdownNow();
+        }
+        assertEquals(1, pomereno.get(), "druga nit je premestila računar pre učenja");
+        Map<String, Object> m = mesto(primerak(t2, ana)).orElseThrow(() -> new AssertionError("mesto na T2 nije upisano"));
+        assertEquals(List.of(glavna, 2L, 2L), List.of(((Number) m.get("ucionica_id")).longValue(),
+                ((Number) m.get("red")).longValue(), ((Number) m.get("kolona")).longValue()));
+        assertTrue(mesto(primerak(t1, ana)).isPresent(), "prenos na T1 istog dana");
+        Map<String, Object> r = racunar(hes).orElseThrow();
+        assertEquals(id, ((Number) r.get("id")).longValue(), "isti računar");
+        assertEquals(List.of(treca, 1L, 1L), polozaj(r), "računar ostaje gde ga je druga nit stavila");
+        assertEquals(naucio, r.get("naucio"), "zamenski put ništa ne uči");
+        assertEquals(1, racunari().size(), "na mestu (2, 2) u glavnoj nema računara");
     }
 
     /** Ana nije ušla ni u jedan test istog dana: nema čiji bi računar učio. */
