@@ -63,7 +63,7 @@ class DetaljiOnlineTestaDbTest {
 
     long predmet, grupa, tip, koren, list, sablon;
     long ana, bora, ceca;
-    /** Ana i Ceca imaju uređaj RACUNAR, Bora uređaj KOD (telefon). */
+    /** Ana i Ceca imaju uređaj RACUNAR (4 h), Bora uređaj KOD (telefon, duga sesija od 365 dana). */
     long rA, kB, rC;
     long ucionica;
     final List<Long> studenti = new ArrayList<>();
@@ -161,7 +161,7 @@ class DetaljiOnlineTestaDbTest {
         racunar(hes, ucionica, 2, 3);
 
         DetaljiPrimerka d = detalji(t, primerak(t, ana));
-        assertEquals(new UredjajPrimerka("RACUNAR", OPIS, new MestoRacunara(ucionica, "Glavna " + oznaka, 2, 3)), d.uredjaj());
+        assertEquals(new UredjajPrimerka("RACUNAR", OPIS, new MestoRacunara(ucionica, "Glavna " + oznaka, 2, 3), false), d.uredjaj());
     }
 
     /** RACUNAR bez oznake, pa RACUNAR sa oznakom koju nijedan računar nije naučio: uređaj je tu, {@code racunar} je {@code null}. */
@@ -172,9 +172,9 @@ class DetaljiOnlineTestaDbTest {
         opis(rA, OPIS);
         long pa = primerak(t, ana);
 
-        assertEquals(new UredjajPrimerka("RACUNAR", OPIS, null), detalji(t, pa).uredjaj(), "bez oznake");
+        assertEquals(new UredjajPrimerka("RACUNAR", OPIS, null, false), detalji(t, pa).uredjaj(), "bez oznake");
         oznaka(rA, hes());
-        assertEquals(new UredjajPrimerka("RACUNAR", OPIS, null), detalji(t, pa).uredjaj(), "oznaka bez reda u racunari");
+        assertEquals(new UredjajPrimerka("RACUNAR", OPIS, null, false), detalji(t, pa).uredjaj(), "oznaka bez reda u racunari");
     }
 
     /**
@@ -190,7 +190,7 @@ class DetaljiOnlineTestaDbTest {
         racunar(hes, ucionica, 1, 1);
         long pb = primerak(t, bora);
 
-        assertEquals(new UredjajPrimerka("KOD", null, null), detalji(t, pb).uredjaj());
+        assertEquals(new UredjajPrimerka("KOD", null, null, false), detalji(t, pb).uredjaj(), "duga KOD sesija (telefon)");
 
         online.pokreni(t);
         polaganje.predaj(bora, kB, t);
@@ -198,6 +198,31 @@ class DetaljiOnlineTestaDbTest {
         assertEquals("STUDENT", d.nacinPredaje());
         assertEquals(jdbc.queryForObject("select predato from test_primerci where id = ?", LocalDateTime.class, pb), d.predato());
         assertNotNull(d.predato());
+    }
+
+    /**
+     * {@code kratka} (nalaz 8 završnog pregleda): kratka KOD sesija (prijava kodom bez „Zapamti me”, kakva je na računaru u učionici)
+     * je {@code KOD} čiji {@code istice} nije više od jednog dana posle {@code prvi_ulaz}, isto pravilo kao {@code StudentskaPrijava.kratka}
+     * prijave na računaru. Duga KOD sesija (telefon), LTI (12 h) i RACUNAR (4 h) nisu kratke ni kad traju manje od dana.
+     */
+    @Test
+    void uredjajKratkaKodSesija() throws Exception {
+        long t = test(List.of(bora), false);
+        usao(t, bora, kB);
+        long pb = primerak(t, bora);
+        long dan = TimeUnit.DAYS.toMillis(1);
+
+        assertFalse(detalji(t, pb).uredjaj().kratka(), "duga KOD sesija (365 dana)");
+        trajanje(kB, "KOD", TimeUnit.HOURS.toMillis(12));
+        assertEquals(new UredjajPrimerka("KOD", null, null, true), detalji(t, pb).uredjaj(), "kratka KOD sesija (12 h)");
+        trajanje(kB, "KOD", dan);
+        assertTrue(detalji(t, pb).uredjaj().kratka(), "tačno jedan dan je još kratka");
+        trajanje(kB, "KOD", dan + 1);
+        assertFalse(detalji(t, pb).uredjaj().kratka(), "jedan dan i 1 ms nije kratka");
+        trajanje(kB, "LTI", TimeUnit.HOURS.toMillis(12));
+        assertEquals(new UredjajPrimerka("LTI", null, null, false), detalji(t, pb).uredjaj(), "LTI nikad nije kratka");
+        trajanje(kB, "RACUNAR", TimeUnit.HOURS.toMillis(4));
+        assertEquals(new UredjajPrimerka("RACUNAR", null, null, false), detalji(t, pb).uredjaj(), "RACUNAR nikad nije kratka");
     }
 
     /** Ceca još nije ušla: nema aktivnog uređaja ni ulaska, događaja nema. */
@@ -323,7 +348,7 @@ class DetaljiOnlineTestaDbTest {
         assertEquals(List.of("primerakId", "usao", "predato", "nacinPredaje", "uredjaj", "dogadjaji"), List.copyOf(k.keySet()));
         @SuppressWarnings("unchecked")
         Map<String, Object> u = (Map<String, Object>) k.get("uredjaj");
-        assertEquals(List.of("nacin", "opis", "racunar"), List.copyOf(u.keySet()));
+        assertEquals(List.of("nacin", "opis", "racunar", "kratka"), List.copyOf(u.keySet()));
         @SuppressWarnings("unchecked")
         Map<String, Object> r = (Map<String, Object>) u.get("racunar");
         assertEquals(List.of("ucionicaId", "ucionica", "red", "kolona"), List.copyOf(r.keySet()));
@@ -497,15 +522,26 @@ class DetaljiOnlineTestaDbTest {
         insert("varijante", red);
     }
 
+    /**
+     * Uređaj sa trajanjem kao u pravoj prijavi, iz jednog trenutka (da granica kratke sesije ne zavisi od dva poziva {@code now()}):
+     * RACUNAR 4 h, KOD 365 dana (telefon, „Zapamti me”), tako da ni jedan od njih nije kratka KOD sesija.
+     */
     long uredjaj(long student, String nacin) {
+        LocalDateTime sada = LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS);
         Map<String, Object> red = new HashMap<>();
         red.put("student_id", student);
         red.put("token_hes", TokenHash.od(UUID.randomUUID().toString()));
         red.put("nacin", nacin);
-        red.put("prvi_ulaz", LocalDateTime.now());
-        red.put("poslednji_ulaz", LocalDateTime.now());
-        red.put("istice", LocalDateTime.now().plusDays(1));
+        red.put("prvi_ulaz", sada);
+        red.put("poslednji_ulaz", sada);
+        red.put("istice", "KOD".equals(nacin) ? sada.plusDays(365) : sada.plusHours(4));
         return insert("studentski_uredjaji", red);
+    }
+
+    /** {@code istice} = {@code prvi_ulaz} + {@code ms} (računa baza, tačno do milisekunde) i način uređaja. */
+    void trajanje(long uredjajId, String nacin, long ms) {
+        jdbc.update("update studentski_uredjaji set nacin = ?, istice = prvi_ulaz + interval ? microsecond where id = ?",
+                nacin, ms * 1000, uredjajId);
     }
 
     static String ids(List<Long> l) {

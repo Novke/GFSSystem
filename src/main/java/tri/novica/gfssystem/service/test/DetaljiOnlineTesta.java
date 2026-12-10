@@ -50,11 +50,16 @@ public class DetaljiOnlineTesta {
 
     /**
      * Uređaj jednim upitom, sa mestom računara koji je uređaj obeležio ({@code oznaka_racunara_hes} = {@code racunari.oznaka_hes});
-     * {@code racunar} je {@code null} kad uređaj nije RACUNAR, nema oznaku ili računar nije naučio mesto.
+     * {@code racunar} je {@code null} kad uređaj nije RACUNAR, nema oznaku ili računar nije naučio mesto. {@code kratka} = kratka KOD
+     * sesija (prijava kodom bez „Zapamti me”, podrazumevana na računaru u učionici): isto pravilo kao {@code StudentskaPrijava.kratka}
+     * prijave na računaru, {@code KOD} čiji {@code istice} nije više od jednog dana posle {@code prvi_ulaz}; LTI i RACUNAR nikad.
+     * Menja li se to pravilo tamo, menja se i ovde.
      */
     private UredjajPrimerka uredjaj(long uredjajId) {
         return jdbc.query("""
-                SELECT u.nacin, u.opis, r.ucionica_id, c.naziv, r.red, r.kolona
+                SELECT u.nacin, u.opis, r.ucionica_id, c.naziv, r.red, r.kolona,
+                       -- kratka KOD sesija: isto pravilo kao StudentskaPrijava.kratka (istice najviše 1 dan posle prvi_ulaz)
+                       u.nacin = 'KOD' AND u.istice <= u.prvi_ulaz + INTERVAL 1 DAY AS kratka
                 FROM studentski_uredjaji u
                 LEFT JOIN racunari r ON r.oznaka_hes = u.oznaka_racunara_hes
                 LEFT JOIN ucionice c ON c.id = r.ucionica_id
@@ -63,7 +68,7 @@ public class DetaljiOnlineTesta {
             Long ucionica = rs.getObject(3, Long.class);
             MestoRacunara racunar = NacinPrijave.RACUNAR.name().equals(nacin) && ucionica != null
                     ? new MestoRacunara(ucionica, rs.getString(4), rs.getInt(5), rs.getInt(6)) : null;
-            return new UredjajPrimerka(nacin, rs.getString(2), racunar);
+            return new UredjajPrimerka(nacin, rs.getString(2), racunar, rs.getBoolean(7));
         }).stream().findFirst().orElse(null);
     }
 }

@@ -1575,7 +1575,10 @@ by itself. Packages `entity|repository|dto|rest|service/ucionica` plus `service/
   card never waits behind a placement, a submit or the console (unlike `RezultatiOnlineTesta.primerak`); an expired primerak nobody has processed
   yet looks as before the expiry until the next console. Events by (`vreme`, `id`); the active device with one JDBC query
   (`studentski_uredjaji` -> `racunari` by oznaka -> `ucionice`), `racunar` is `null` when the device is not RACUNAR, has no oznaka or the
-  computer has no row. 404 `Primerak ne postoji.` for a primerak of another test.
+  computer has no row. `UredjajPrimerka.kratka` (last field) is computed in the same query: `nacin = 'KOD' AND istice <= prvi_ulaz + INTERVAL
+  1 DAY`, the short code session of the computer login (no "Zapamti me", the default on a lab computer), the same rule as
+  `StudentskaPrijava.kratka`; false for LTI, RACUNAR and a long KOD session (phone), so the card tells a lab computer signed in with a code
+  from a phone. Change both together. 404 `Primerak ne postoji.` for a primerak of another test.
 - **Logs and DTOs:** only the primerak or test id and the exception class; never a name, the oznaka or its hash, and neither ever leaves in a DTO
   (`RacunarInfo` carries only id, seat, `opis`, `naucio` and `poslednjiPut`).
 - **Tests (DB `gftest_ucionica` on the throwaway MySQL 3307:
