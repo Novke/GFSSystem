@@ -187,6 +187,7 @@ class UcioniceDbTest {
 
     @Test
     void najvise20() {
+        obrisiOstatkeTestova();
         int pre = brojUcionica();
         assertTrue(pre < 20, "pre testa već postoji " + pre + " učionica");
         for (int i = pre; i < 20; i++) napravi("Učionica " + i + " " + oznaka, 2, 2);
@@ -195,12 +196,17 @@ class UcioniceDbTest {
         assertEquals(20, brojUcionica());
     }
 
-    /** Ne-poslednja se briše; poslednja (ovde glavna, kad ostane sama) ne. */
+    /**
+     * Ne-poslednja se briše; poslednja (ovde glavna, kad ostane sama) ne. Pravilo traži da glavna bude sama, pa test prvo briše
+     * ostatke prekinutih pokretanja ({@link #obrisiOstatkeTestova}); bez toga bi jedan prekid obarao test pri svakom sledećem pokretanju.
+     */
     @Test
     void poslednjaSeNeBrise() {
         long glavna = glavna();
+        obrisiOstatkeTestova();
         assertEquals(List.of(glavna), jdbc.queryForList("select id from ucionice order by id", Long.class),
-                "pre testa postoji samo glavna učionica");
+                "pre testa postoji samo glavna učionica; ostale nisu ostaci testova: " + jdbc.queryForList(
+                        "select naziv from ucionice where id <> ? order by id", String.class, glavna));
         UcionicaInfo druga = napravi("Druga " + oznaka, 2, 2);
         service.obrisi(druga.id());
         assertEquals(0, jdbc.queryForObject("select count(*) from ucionice where id = ?", Integer.class, druga.id()));
@@ -312,13 +318,16 @@ class UcioniceDbTest {
     }
 
     /**
-     * Istovremeno preimenovanje: nit A proveri naziv „X” i stane posle provere; nit B preimenuje drugu učionicu u „x” i potvrdi;
-     * A nastavi i jedinstveni ključ je odbije, a servis to vrati kao 409 sa nazivom A.
+     * Istovremeno preimenovanje: nit A proveri naziv „Q<OZNAKA>” i stane posle provere; nit B preimenuje drugu učionicu u „q<oznaka>”
+     * i potvrdi; A nastavi i jedinstveni ključ je odbije, a servis to vrati kao 409 sa nazivom A. Nazivi nose oznaku testa (sudar je i
+     * dalje samo po velikim i malim slovima), da učionica koju ostavi prekinuto pokretanje ne obori sledeće.
      */
     @Test
     void istovremenoPreimenovanje409() throws Exception {
         long u1 = ucionica("Prva " + oznaka, 3, 3);
         long u2 = ucionica("Druga " + oznaka, 3, 3);
+        String veliko = "Q" + oznaka.toUpperCase(Locale.ROOT);
+        String malo = "q" + oznaka;
         CountDownLatch stigao = new CountDownLatch(1);
         CountDownLatch nastavi = new CountDownLatch(1);
         AtomicBoolean prvi = new AtomicBoolean(true);
@@ -335,21 +344,21 @@ class UcioniceDbTest {
         };
         ExecutorService nit = Executors.newSingleThreadExecutor();
         try {
-            Future<UcionicaInfo> a = nit.submit(() -> service.izmeni(u1, new UcionicaCmd("X", 3, 3)));
+            Future<UcionicaInfo> a = nit.submit(() -> service.izmeni(u1, new UcionicaCmd(veliko, 3, 3)));
             assertTrue(stigao.await(20, TimeUnit.SECONDS), "nit A nije stigla do provere naziva");
-            UcionicaInfo b = service.izmeni(u2, new UcionicaCmd("x", 3, 3));
-            assertEquals("x", b.naziv());
+            UcionicaInfo b = service.izmeni(u2, new UcionicaCmd(malo, 3, 3));
+            assertEquals(malo, b.naziv());
             nastavi.countDown();
             ExecutionException e = assertThrows(ExecutionException.class, () -> a.get(30, TimeUnit.SECONDS));
             SystemException se = assertInstanceOf(SystemException.class, e.getCause());
             assertEquals(409, se.getCode());
-            assertEquals("Učionica „X“ već postoji.", se.getMessage());
+            assertEquals("Učionica „" + veliko + "“ već postoji.", se.getMessage());
         } finally {
             nastavi.countDown();
             nit.shutdownNow();
         }
         assertEquals("Prva " + oznaka, jdbc.queryForObject("select naziv from ucionice where id = ?", String.class, u1));
-        assertEquals("x", jdbc.queryForObject("select naziv from ucionice where id = ?", String.class, u2));
+        assertEquals(malo, jdbc.queryForObject("select naziv from ucionice where id = ?", String.class, u2));
     }
 
     // ---------------------------------------------------------------- računari
@@ -487,6 +496,15 @@ class UcioniceDbTest {
 
     int brojUcionica() {
         return jdbc.queryForObject("select count(*) from ucionice", Integer.class);
+    }
+
+    /**
+     * Briše ostatke prekinutih pokretanja (spot, earlyoom, Ctrl+C usred klase): sve učionice osim glavne čiji naziv završava sa 8 heks
+     * znakova (oznaka testa, i „T9-” + 12 heks iz {@code CiscenjePrijaveIT}), i „x” iz starije verzije {@link #istovremenoPreimenovanje409}.
+     * Kaskadom nestaju i njihovi računari i mesta. Samo za testove koji zavise od ukupnog broja učionica; ostali rade sa svojom oznakom.
+     */
+    void obrisiOstatkeTestova() {
+        jdbc.update("delete from ucionice where id <> ? and (regexp_like(naziv, '[0-9a-f]{8}$', 'i') or naziv = 'x')", glavna());
     }
 
     /** Uređaj sa poznatim tokenom (kolačić {@code gfs_student}) za studenta; briše se sa studentom (CASCADE). */

@@ -1583,7 +1583,9 @@ by itself. Packages `entity|repository|dto|rest|service/ucionica` plus `service/
   (`RacunarInfo` carries only id, seat, `opis`, `naucio` and `poslednjiPut`).
 - **Tests (DB `gftest_ucionica` on the throwaway MySQL 3307:
   `SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3307/gftest_ucionica ./mvnw -B -Dtest=<Klasa> test`):** `UcioniceDbTest` (seeded main classroom,
-  rules, "smena u toku", parallel rename), `UcionicaRestTest`, `RasporedMestaDbTest` (placing and carrying over, swap/evict, confirmation after
+  rules, "smena u toku", parallel rename; the tests that need the total count, `poslednjaSeNeBrise` and `najvise20`, first delete leftovers of
+  interrupted runs with `obrisiOstatkeTestova`: every classroom but the main one whose name ends in 8 hex chars, so a test that creates a
+  classroom names it with its random `oznaka` at the end, never a fixed name), `UcionicaRestTest`, `RasporedMestaDbTest` (placing and carrying over, swap/evict, confirmation after
   commit, learning on both ways, placement after entry through the real `POST /public/nalog/testovi/{id}/ulaz`, and the "paralelno" tests of the
   lock order with two threads), `OnlineTestRestMestoTest`, `DetaljiOnlineTestaDbTest`, `OnlineTestDbTest` (`konzolaNosiMestoINacinPredaje`,
   `oznakaRacunaraNaZahtevu`, `zahtevBezKolacicaDajeNovuOznaku`, `zahtevOsvezavaPoslednjiPut`), `CasPublicRestIT`, `CiscenjePrijaveIT`, the access
