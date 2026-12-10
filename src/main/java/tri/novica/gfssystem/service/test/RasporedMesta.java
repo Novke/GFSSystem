@@ -20,6 +20,9 @@ import tri.novica.gfssystem.dto.test.online.PotvrdaMesta;
 import tri.novica.gfssystem.entity.Test;
 import tri.novica.gfssystem.entity.test.TestSmena;
 import tri.novica.gfssystem.exceptions.SystemException;
+import tri.novica.gfssystem.service.ucionica.Racunari;
+import tri.novica.gfssystem.service.ucionica.Racunari.IshodUcenja;
+import tri.novica.gfssystem.service.ucionica.Racunari.UredjajKojiUci;
 
 import java.sql.SQLException;
 import java.sql.Types;
@@ -39,8 +42,10 @@ import java.util.function.Supplier;
  * {@code em.clear()} prvo), a paketne metode {@link OnlineTestService} ({@code zakljucaj}, {@code smena},
  * {@code konzola(Test, TestSmena)}) joj se pridružuju. {@code obradiIstek} se ne zove. Ključevi (Dodatak A, spec 5.2), svaka
  * grupa jednim upitom i rastuće po id-ju: T ({@code testovi}) → U ({@code ucionice}) → P ({@code test_primerci}) → M
- * ({@code mesta_na_testu}) → R ({@code racunari}, BE6); {@code test_smene} se samo čita. Potvrda indeksa ({@code potvrdi}) je
- * postojeće {@link OnlineTestService#identitet} u svojoj transakciji, posle commit-a mesta: njen neuspeh ne poništava mesto.
+ * ({@code mesta_na_testu}) → R ({@code racunari}); {@code test_smene} se samo čita. Postavljanje uči računar studenta koga je
+ * nastavnik postavio (5.4, {@link Racunari#izaberi} i {@link Racunari#uci}); učionica računara se zaključava sa ostalim učionicama.
+ * Potvrda indeksa ({@code potvrdi}) je postojeće {@link OnlineTestService#identitet} u svojoj transakciji, posle commit-a mesta:
+ * njen neuspeh ne poništava mesto.
  */
 @Service
 @RequiredArgsConstructor
@@ -67,6 +72,7 @@ public class RasporedMesta {
     volatile Kuka kuka = k -> {};
 
     private final OnlineTestService online;
+    private final Racunari racunari;
     private final NamedParameterJdbcTemplate jdbc;
     private final EntityManager em;
     private final PlatformTransactionManager transakcije;
@@ -101,8 +107,11 @@ public class RasporedMesta {
             TestSmena smena = online.smena(test);
             if (Boolean.TRUE.equals(test.getPregledan())) throw conflict(PREGLEDAN);
 
+            LocalDateTime sada = LocalDateTime.now(clock);
+            Optional<UredjajKojiUci> uredjaj = racunari.izaberi(primerakId, pre.primerakIds(), sada);
             Set<Long> ucioniceZaKljuc = new TreeSet<>(trenutneUcionice(pre.primerakIds()));
             ucioniceZaKljuc.add(cmd.ucionicaId());
+            uredjaj.map(UredjajKojiUci::ucionicaRacunara).ifPresent(ucioniceZaKljuc::add);
             Map<Long, Ucionica> ucionice = zakljucajUcionice(ucioniceZaKljuc);
             kuka.na(Korak.POSLE_UCIONICA);
             Ucionica cilj = ucionice.get(cmd.ucionicaId());
@@ -119,7 +128,6 @@ public class RasporedMesta {
             if ("PONISTEN".equals(ciljni.stanje())) throw conflict(PONISTEN);
 
             Set<Long> zatvorene = zatvoreneSmene(primerci.values());
-            LocalDateTime sada = LocalDateTime.now(clock);
             for (Primerak p : primerci.values()) {
                 boolean ostali = p.id() != ciljni.id();
                 if (ostali && (zatvorene.contains(p.smenaId()) || Boolean.TRUE.equals(pregledani.get(p.testId()))
@@ -128,7 +136,7 @@ public class RasporedMesta {
                 }
                 smesti(p, cilj.id(), red, kolona, sada);
             }
-            uci(ciljni, cilj, red, kolona);
+            uredjaj.ifPresent(u -> uci(u, cilj, red, kolona, ucionice.keySet(), sada));
             return online.konzola(test, smena);
         });
         if (!Boolean.TRUE.equals(cmd.potvrdi())) return new PostavljenoMesto(konzola, null);
@@ -168,8 +176,14 @@ public class RasporedMesta {
                 p.addValue("postavio", MestaTesta.NASTAVNIK).addValue("sada", sada));
     }
 
-    /** Korak 8, učenje računara (5.4): popunjava BE6; do tada ništa. */
-    private void uci(Primerak ciljni, Ucionica cilj, int red, int kolona) {
+    /**
+     * Korak 8, učenje računara (5.4), samo za studenta X (nikad za zamenjenog Y). Računar se posle izbora uređaja pomerio u učionicu
+     * koju korak 5 nije zaključao: direktni put vraća 409 (transakcija mesta se poništava), zamenski ne uči ništa.
+     */
+    private void uci(UredjajKojiUci u, Ucionica cilj, int red, int kolona, Set<Long> zakljucane, LocalDateTime sada) {
+        if (racunari.uci(u, cilj.id(), red, kolona, zakljucane, sada) == IshodUcenja.NEZAKLJUCANA && u.direktan()) {
+            throw conflict(MESTO_SE_MENJA);
+        }
     }
 
     /**

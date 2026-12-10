@@ -31,7 +31,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Mesto studenta na online testu nad pravom MySQL bazom (spec učionica 5.1-5.3, 7.1): postavljanje sa prenosom na online testove
- * istog dana, zamena i izbacivanje po smeni, uklanjanje, provere tela i stanja, potvrda indeksa posle commit-a. Bez
+ * istog dana, zamena i izbacivanje po smeni, uklanjanje, provere tela i stanja, potvrda indeksa posle commit-a, učenje računara
+ * (5.4: direktni i zamenski put). Bez
  * {@code @Transactional}: svaki poziv servisa se commit-uje, test čisti za sobom (testove, kaskadom primerke i mesta, i učionice
  * koje je napravio; posađenu glavnu ne dira). Dve sopstvene učionice: „glavna” (5 × 3) i druga (3 × 3).
  */
@@ -508,6 +509,257 @@ class RasporedMestaDbTest {
         greska(409, "Evidentiranje je završeno.", () -> raspored.ukloni(t1, primerak(t1, ana)));
     }
 
+    // ---------------------------------------------------------------- učenje računara, direktni put (5.4)
+
+    /** Ana radi T na računaru sa oznakom koji još nema mesto: postavljanje ga nauči (opis iz uređaja, naučio = poslednji put). */
+    @Test
+    void direktnoNoviRacunar() {
+        long t = test(LocalDate.now());
+        String hes = hes();
+        oznaka(rA, hes);
+        jdbc.update("update studentski_uredjaji set opis = 'Chrome na Windowsu' where id = ?", rA);
+        usao(t, ana, rA);
+        LocalDateTime pre = LocalDateTime.now().minusSeconds(1);
+
+        postavi(t, ana, glavna, 2, 3);
+        Map<String, Object> r = racunar(hes).orElseThrow(() -> new AssertionError("računar nije naučio mesto"));
+        assertEquals(List.of(glavna, 2L, 3L), polozaj(r));
+        assertEquals("Chrome na Windowsu", r.get("opis"));
+        assertEquals(r.get("naucio"), r.get("poslednji_put"));
+        assertTrue(((LocalDateTime) r.get("naucio")).isAfter(pre));
+        assertEquals(1, racunari().size());
+    }
+
+    /**
+     * Review Focus 3: Anin računar je naučen u drugoj učionici, a nastavnik je postavi u glavnu: ključ U se uzima i na učionicu
+     * računara, a računar (isti red) prelazi u glavnu.
+     */
+    @Test
+    void direktnoPomeranjeIzDrugeUcionice() throws Exception {
+        long t = test(LocalDate.now());
+        String hes = hes();
+        oznaka(rA, hes);
+        long id = racunar(hes, druga, 1, 1);
+        usao(t, ana, rA);
+        ExecutorService ex = Executors.newSingleThreadExecutor();
+        AtomicReference<Map<Long, Boolean>> kljucevi = new AtomicReference<>();
+        try {
+            raspored.kuka = k -> {
+                if (k == RasporedMesta.Korak.POSLE_UCIONICA) kljucevi.set(zakljucane(ex, druga, glavna));
+            };
+            postavi(t, ana, glavna, 2, 2);
+        } finally {
+            ex.shutdownNow();
+        }
+        assertEquals(Map.of(druga, true, glavna, true), kljucevi.get(), "zaključana i učionica računara");
+        Map<String, Object> r = racunar(hes).orElseThrow();
+        assertEquals(id, ((Number) r.get("id")).longValue(), "isti računar");
+        assertEquals(List.of(glavna, 2L, 2L), polozaj(r));
+        assertEquals(0, jdbc.queryForObject("select count(*) from racunari where ucionica_id = ?", Integer.class, druga));
+    }
+
+    /** Jedan računar po mestu: drugi računar na S se briše, a Anin se pomera sa svog starog mesta na S. */
+    @Test
+    void jedanRacunarPoMestu() {
+        long t = test(LocalDate.now());
+        String hes = hes();
+        String tudj = hes();
+        oznaka(rA, hes);
+        racunar(tudj, glavna, 2, 3);
+        long id = racunar(hes, glavna, 1, 1);
+        usao(t, ana, rA);
+
+        postavi(t, ana, glavna, 2, 3);
+        assertTrue(racunar(tudj).isEmpty(), "drugi računar na tom mestu je obrisan");
+        Map<String, Object> r = racunar(hes).orElseThrow();
+        assertEquals(id, ((Number) r.get("id")).longValue());
+        assertEquals(List.of(glavna, 2L, 3L), polozaj(r));
+        assertEquals(1, racunari().size());
+    }
+
+    /** Ana (1, 1) → (1, 2) gde je Bora: Bora zamenom prelazi na (1, 1), ali njegov računar ništa ne uči i ostaje gde je bio. */
+    @Test
+    void zamenjeniStudentNeUci() {
+        long t = test(LocalDate.now());
+        String hesA = hes();
+        String hesB = hes();
+        oznaka(rA, hesA);
+        oznaka(rB, hesB);
+        usao(t, ana, rA);
+        usao(t, bora, rB);
+        racunar(hesB, glavna, 3, 3);
+        mesto(t, ana, glavna, 1, 1, MestaTesta.NASTAVNIK, LocalDateTime.now().minusHours(1));
+        mesto(t, bora, glavna, 1, 2, MestaTesta.NASTAVNIK, LocalDateTime.now().minusHours(1));
+
+        postavi(t, ana, glavna, 1, 2);
+        assertEquals(1, ((Number) mesto(primerak(t, bora)).orElseThrow().get("kolona")).intValue(), "Bora zamenom na (1, 1)");
+        assertEquals(List.of(glavna, 1L, 2L), polozaj(racunar(hesA).orElseThrow()));
+        assertEquals(List.of(glavna, 3L, 3L), polozaj(racunar(hesB).orElseThrow()), "Borin računar ostaje gde je bio");
+        assertEquals(2, racunari().size(), "na (1, 1) nema računara");
+    }
+
+    /** Uređaj KOD (telefon) ne uči, i kad nosi oznaku; nema ni zamenskog puta (poslednji ušao je baš taj primerak). */
+    @Test
+    void kodUredjajNeUci() {
+        long t = test(LocalDate.now(), false, studenti, false);
+        long kod = uredjaj(ana, "KOD");
+        oznaka(kod, hes());
+        usao(t, ana, kod);
+
+        postavi(t, ana, glavna, 2, 2);
+        assertTrue(mesto(primerak(t, ana)).isPresent());
+        assertEquals(List.of(), racunari());
+    }
+
+    /**
+     * Review Focus 2: pregledač je očišćen, isti računar sada ima novu oznaku; nastavnik postavi Anu na isto mesto: stari red se
+     * briše, ostaje jedan računar sa novom oznakom.
+     */
+    @Test
+    void novaOznakaNaIstomMestuBriseStariRacunar() {
+        long t = test(LocalDate.now());
+        String stara = hes();
+        String nova = hes();
+        racunar(stara, glavna, 2, 3);
+        oznaka(rA, nova);
+        usao(t, ana, rA);
+
+        postavi(t, ana, glavna, 2, 3);
+        assertTrue(racunar(stara).isEmpty());
+        assertEquals(List.of(glavna, 2L, 3L), polozaj(racunar(nova).orElseThrow()));
+        assertEquals(1, racunari().size());
+    }
+
+    /**
+     * Računar je posle izbora uređaja (pre ključa R) premešten u učionicu koju zahtev nije zaključao: direktni put vraća 409, a
+     * transakcija mesta se poništava (Anino mesto ostaje staro).
+     */
+    @Test
+    void direktnoRacunarUNezakljucanojUcionici409() throws Exception {
+        long t = test(LocalDate.now());
+        long treca = ucionica("Treća " + oznaka, 2, 2);
+        String hes = hes();
+        oznaka(rA, hes);
+        racunar(hes, druga, 1, 1);
+        usao(t, ana, rA);
+        mesto(t, ana, glavna, 3, 3, MestaTesta.NASTAVNIK, LocalDateTime.now().minusHours(1));
+        ExecutorService ex = Executors.newSingleThreadExecutor();
+        try {
+            raspored.kuka = k -> {
+                if (k == RasporedMesta.Korak.POSLE_UCIONICA) {
+                    try {
+                        ex.submit(() -> jdbc.update("update racunari set ucionica_id = ?, red = 1, kolona = 1 where oznaka_hes = ?",
+                                treca, hes)).get(30, TimeUnit.SECONDS);
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+            };
+            greska(409, RasporedMesta.MESTO_SE_MENJA, () -> postavi(t, ana, glavna, 2, 2));
+        } finally {
+            ex.shutdownNow();
+        }
+        Map<String, Object> m = mesto(primerak(t, ana)).orElseThrow();
+        assertEquals(List.of(glavna, 3L, 3L), List.of(((Number) m.get("ucionica_id")).longValue(),
+                ((Number) m.get("red")).longValue(), ((Number) m.get("kolona")).longValue()), "mesto nepromenjeno");
+        assertEquals(List.of(treca, 1L, 1L), polozaj(racunar(hes).orElseThrow()), "računar ostaje gde ga je druga nit stavila");
+    }
+
+    // ---------------------------------------------------------------- učenje računara, zamenski put (5.4)
+
+    /**
+     * Ana je ušla u T1 pa u T3 (drugim računarom); na T2 je još DODELJEN. Postavljanje na T2 nauči računar primerka koji je poslednji
+     * ušao (T3), na mesto bez računara.
+     */
+    @Test
+    void zamenskiPutUciRacunarPoslednjeUslog() {
+        long t1 = test(LocalDate.now());
+        long t2 = test(LocalDate.now());
+        long t3 = test(LocalDate.now());
+        long rA2 = uredjaj(ana, "RACUNAR");
+        String hes1 = hes();
+        String hes3 = hes();
+        oznaka(rA, hes1);
+        oznaka(rA2, hes3);
+        jdbc.update("update studentski_uredjaji set opis = 'Edge na Windowsu' where id = ?", rA2);
+        usao(t1, ana, rA);
+        usao(t3, ana, rA2);
+        jdbc.update("update test_primerci set usao = usao - interval 5 minute where id = ?", primerak(t1, ana));
+        assertEquals("DODELJEN", stanje(t2, ana));
+
+        postavi(t2, ana, glavna, 2, 2);
+        assertTrue(racunar(hes1).isEmpty(), "računar ranijeg ulaska ne uči");
+        Map<String, Object> r = racunar(hes3).orElseThrow(() -> new AssertionError("zamenski put nije naučio"));
+        assertEquals(List.of(glavna, 2L, 2L), polozaj(r));
+        assertEquals("Edge na Windowsu", r.get("opis"));
+        assertEquals(r.get("naucio"), r.get("poslednji_put"));
+    }
+
+    @Test
+    void zamenskiOpozvan() {
+        zamenskiNista(t1 -> jdbc.update("update studentski_uredjaji set opozvan = now(6) where id = ?", rA));
+    }
+
+    @Test
+    void zamenskiIstekao() {
+        zamenskiNista(t1 -> jdbc.update("update studentski_uredjaji set istice = now(6) - interval 1 second where id = ?", rA));
+    }
+
+    @Test
+    void zamenskiZatvorenaSmena() {
+        zamenskiNista(t1 -> jdbc.update("update test_smene set zatvorena = now(6) where test_id = ?", t1));
+    }
+
+    @Test
+    void zamenskiUlazStariji12h() {
+        zamenskiNista(t1 -> jdbc.update("update test_smene set ulaz_otvoren = now(6) - interval 13 hour where test_id = ?", t1));
+    }
+
+    @Test
+    void zamenskiMestoImaDrugiRacunar() {
+        zamenskiNista(t1 -> racunar(hes(), glavna, 2, 2));
+    }
+
+    @Test
+    void zamenskiRacunarNaucenIstaUcionica() {
+        zamenskiNista(t1 -> racunar(oznakaRacunara(rA), glavna, 1, 1));
+    }
+
+    @Test
+    void zamenskiRacunarNaucenDrugaUcionica() {
+        zamenskiNista(t1 -> racunar(oznakaRacunara(rA), druga, 1, 1));
+    }
+
+    /** Ana nije ušla ni u jedan test istog dana: nema čiji bi računar učio. */
+    @Test
+    void zamenskiNemaUslogPrimerka() {
+        long t1 = test(LocalDate.now());
+        long t2 = test(LocalDate.now());
+        oznaka(rA, hes());
+        online.otvoriUlaz(t1, new OtvoriUlazCmd(false));
+
+        postavi(t2, ana, glavna, 2, 2);
+        assertTrue(mesto(primerak(t1, ana)).isPresent() && mesto(primerak(t2, ana)).isPresent());
+        assertEquals(List.of(), racunari());
+    }
+
+    /**
+     * Zajednički tok odbijanja zamenskog puta: Ana je ušla u T1 računarom sa oznakom, T2 istog dana je DODELJEN; {@code priprema}
+     * pokvari jedan uslov, pa postavljanje na T2 upiše mesto, a {@code racunari} ostaje nepromenjen.
+     */
+    void zamenskiNista(java.util.function.LongConsumer priprema) {
+        long t1 = test(LocalDate.now());
+        long t2 = test(LocalDate.now());
+        oznaka(rA, hes());
+        usao(t1, ana, rA);
+        priprema.accept(t1);
+        List<Map<String, Object>> pre = racunari();
+
+        postavi(t2, ana, glavna, 2, 2);
+        assertEquals(2, ((Number) mesto(primerak(t2, ana)).orElseThrow().get("red")).intValue(), "mesto upisano");
+        assertEquals(pre, racunari(), "racunari nepromenjen");
+    }
+
     // ---------------------------------------------------------------- pomoćno
 
     PostavljenoMesto postavi(long testId, long studentId, long ucionica, int red, int kolona) {
@@ -520,8 +772,12 @@ class RasporedMestaDbTest {
     }
 
     long test(LocalDate datum, boolean potvrda, List<Long> ko) {
+        return test(datum, potvrda, ko, true);
+    }
+
+    long test(LocalDate datum, boolean potvrda, List<Long> ko, boolean samoRacunar) {
         OnlineTest t = online.kreiraj(new NoviOnlineTestCmd(sablon, grupa, tip, datum, 30, null, null, ko,
-                true, potvrda, PrikazPoena.NA_OBJAVI, true));
+                samoRacunar, potvrda, PrikazPoena.NA_OBJAVI, true));
         synchronized (testovi) {
             testovi.add(t.testId());
         }
@@ -578,6 +834,43 @@ class RasporedMestaDbTest {
         long id = insert("ucionice", Map.of("naziv", naziv, "redovi", redovi, "kolone", kolone));
         napravljene.add(id);
         return id;
+    }
+
+    /** Nova oznaka računara (SHA-256 izmišljene vrednosti kolačića {@code gfs_uredjaj}). */
+    static String hes() {
+        return TokenHash.od(UUID.randomUUID().toString());
+    }
+
+    /** Veže RACUNAR uređaj (sesiju) za računar, kao korak 1 posle ulaska (5.5). */
+    void oznaka(long uredjajId, String hes) {
+        jdbc.update("update studentski_uredjaji set oznaka_racunara_hes = ? where id = ?", hes, uredjajId);
+    }
+
+    String oznakaRacunara(long uredjajId) {
+        return jdbc.queryForObject("select oznaka_racunara_hes from studentski_uredjaji where id = ?", String.class, uredjajId);
+    }
+
+    /** Računar sa naučenim mestom (JDBC); nestaje sa učionicom u {@code tearDown}. */
+    long racunar(String hes, long ucionica, int red, int kolona) {
+        LocalDateTime ranije = LocalDateTime.now().minusDays(1).truncatedTo(ChronoUnit.MILLIS);
+        return insert("racunari", Map.of("oznaka_hes", hes, "ucionica_id", ucionica, "red", red, "kolona", kolona,
+                "naucio", ranije, "poslednji_put", ranije));
+    }
+
+    /** Red {@code racunari} sa tom oznakom ili prazno. */
+    Optional<Map<String, Object>> racunar(String hes) {
+        return jdbc.queryForList("select * from racunari where oznaka_hes = ?", hes).stream().findFirst();
+    }
+
+    /** Svi računari u učionicama ovog testa, po id-u (snimak za poređenje „nepromenjen”). */
+    List<Map<String, Object>> racunari() {
+        return jdbc.queryForList("select id, oznaka_hes, ucionica_id, red, kolona, opis, naucio, poslednji_put from racunari "
+                + "where ucionica_id in (" + ids(napravljene) + ") order by id");
+    }
+
+    static List<Long> polozaj(Map<String, Object> racunar) {
+        return List.of(((Number) racunar.get("ucionica_id")).longValue(), ((Number) racunar.get("red")).longValue(),
+                ((Number) racunar.get("kolona")).longValue());
     }
 
     /** Za svaku učionicu: da li je njen red upravo zaključan tuđom transakcijom (proba iz druge niti, svojom vezom). */
