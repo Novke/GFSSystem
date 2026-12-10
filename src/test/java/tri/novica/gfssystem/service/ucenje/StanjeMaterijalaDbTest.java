@@ -5,9 +5,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -42,8 +44,9 @@ import static org.mockito.Mockito.when;
  * brojač ima vrednost po kojoj se razlikuje od ostalih (predmet A: 2, 3, 1, 1, 4, 5, 6, 7; predmet B razdvaja pripremu i
  * fajlove), a uz svaki stoji ono što se ne broji: varijanta NACRT/ARHIVIRANA i TEST banke, zatvoren tip, izvođenje iz
  * prethodne i sledeće školske godine, predavanje posle nedelje i iz prethodne godine, materijal drugog predmeta. Predmet
- * bez ičega dobija red nula. Posao se poziva direktno ({@code upisi}), cron je u testovima ugašen; bez
- * {@code @Transactional}: posao piše u sopstvenoj transakciji, test briše za sobom.
+ * bez ičega dobija red nula. Posao se poziva direktno ({@code upisi}, {@code nadoknadi}), cron je u testovima ugašen
+ * ({@code -}, pa ni nadoknada posle starta konteksta ništa ne upisuje); bez {@code @Transactional}: posao piše u sopstvenoj
+ * transakciji, test briše za sobom.
  */
 @SpringBootTest
 @ExtendWith(OutputCaptureExtension.class)
@@ -52,6 +55,10 @@ class StanjeMaterijalaDbTest {
     /** Ponedeljak; školska godina 2026/27 (1. 10. 2026 - 30. 9. 2027), nedelja traje do 14. 3. 2027. */
     static final LocalDate NEDELJA = LocalDate.of(2027, 3, 8);
     static final ZoneId BEOGRAD = ZoneId.of("Europe/Belgrade");
+    /** Sreda u nedelji {@link #NEDELJA}: posle starta tog dana nadoknađuje se ponedeljak 8. 3. */
+    static final Clock SREDA = Clock.fixed(LocalDateTime.of(2027, 3, 10, 12, 0).atZone(BEOGRAD).toInstant(), BEOGRAD);
+    static final UcenjeSvojstva UKLJUCEN = new UcenjeSvojstva(true, new UcenjeSvojstva.Stanje(UcenjeSvojstva.PODRAZUMEVANI_CRON));
+    static final UcenjeSvojstva UGASEN = new UcenjeSvojstva(true, new UcenjeSvojstva.Stanje("-"));
     static final AtomicInteger KOD = new AtomicInteger(500_000 + (int) Math.floorMod(System.nanoTime(), 400_000L));
 
     @Autowired JdbcTemplate jdbc;
@@ -215,6 +222,10 @@ class StanjeMaterijalaDbTest {
         return jdbc.queryForObject("select count(*) from stanje_materijala where predmet_id = ?", Integer.class, predmetId);
     }
 
+    StanjeMaterijalaPosao posaoSa(PlatformTransactionManager tm, Clock sat, UcenjeSvojstva s) {
+        return new StanjeMaterijalaPosao(imenovani, tm, sat, s);
+    }
+
     Brojevi ocekivanoA() {
         return new Brojevi(a.predmetId, 2, 3, 1, 1, 4, 5, 6, 7);
     }
@@ -291,12 +302,12 @@ class StanjeMaterijalaDbTest {
     void zakazanoUpisujePonedeljakTekuceNedelje() {
         // nedelja 14. 3. 2027 kasno uveče po beogradskom vremenu: još uvek nedelja koja počinje 8. 3.
         Clock nedeljaUvece = Clock.fixed(LocalDateTime.of(2027, 3, 14, 23, 30).atZone(BEOGRAD).toInstant(), BEOGRAD);
-        new StanjeMaterijalaPosao(imenovani, transakcije, nedeljaUvece).zakazano();
+        posaoSa(transakcije, nedeljaUvece, UKLJUCEN).zakazano();
         assertEquals(ocekivanoA(), red(a.predmetId, NEDELJA));
 
         // ponedeljak u 4:30 (cron): nedelja je taj ponedeljak
         Clock ponedeljak = Clock.fixed(LocalDateTime.of(2027, 3, 15, 4, 30).atZone(BEOGRAD).toInstant(), BEOGRAD);
-        new StanjeMaterijalaPosao(imenovani, transakcije, ponedeljak).zakazano();
+        posaoSa(transakcije, ponedeljak, UKLJUCEN).zakazano();
         assertNotNull(red(a.predmetId, NEDELJA.plusWeeks(1)));
         assertEquals(2, redovaPredmeta(a.predmetId));
     }
@@ -305,10 +316,40 @@ class StanjeMaterijalaDbTest {
     void rasporedPonedeljkomU430() throws Exception {
         Scheduled s = StanjeMaterijalaPosao.class.getMethod("zakazano").getAnnotation(Scheduled.class);
         assertNotNull(s, "zakazano() mora biti @Scheduled");
-        // svojstvo prepisuje podrazumevani izraz (u testovima je "-" = isključeno)
-        assertEquals("${gfs.ucenje.stanje.cron:0 30 4 * * MON}", s.cron());
+        // raspored dolazi iz svojstva (u testovima je "-" = isključeno)
+        assertTrue(s.cron().matches("\\$\\{gfs\\.ucenje\\.stanje\\.cron(:[^}]*)?}"), s.cron());
         assertEquals(LocalDateTime.of(2027, 3, 15, 4, 30),
                 CronExpression.parse(UcenjeSvojstva.PODRAZUMEVANI_CRON).next(LocalDateTime.of(2027, 3, 8, 4, 31)));
+    }
+
+    @Test
+    void posleStartaUpisujePropustenuNedelju() throws Exception {
+        EventListener e = StanjeMaterijalaPosao.class.getMethod("posleStarta").getAnnotation(EventListener.class);
+        assertNotNull(e, "posleStarta() mora da sluša start");
+        assertArrayEquals(new Class<?>[]{ApplicationReadyEvent.class}, e.value());
+
+        assertTrue(posaoSa(transakcije, SREDA, UKLJUCEN).nadoknadi());
+
+        assertEquals(ocekivanoA(), red(a.predmetId, NEDELJA));
+        assertEquals(new Brojevi(c.predmetId, 0, 0, 0, 0, 0, 0, 0, 0), red(c.predmetId, NEDELJA));
+    }
+
+    @Test
+    void posleStartaNeDiraNedeljuKojaVecImaRed() {
+        posao.upisi(NEDELJA);
+        Long a3 = fa.prezentacija("Stanje A3 " + a.oznaka);   // materijal je posle upisa porastao
+        fa.slajd(a3, "Novi");
+
+        assertFalse(posaoSa(transakcije, SREDA, UKLJUCEN).nadoknadi());
+
+        assertEquals(ocekivanoA(), red(a.predmetId, NEDELJA), "red ostaje kakav ga je upisao posao te nedelje");
+    }
+
+    @Test
+    void posleStartaNistaKadJePosaoUgasen() {
+        assertFalse(posao.nadoknadi(), "test svojstva: gfs.ucenje.stanje.cron=-");
+        assertFalse(posaoSa(transakcije, SREDA, UGASEN).nadoknadi());
+        assertNull(red(a.predmetId, NEDELJA));
     }
 
     @Test
@@ -317,13 +358,16 @@ class StanjeMaterijalaDbTest {
         when(pada.getTransaction(any())).thenThrow(new CannotCreateTransactionException("baza ne odgovara: tajna-vrednost"));
         Clock sat = Clock.fixed(LocalDateTime.of(2027, 3, 10, 12, 0).atZone(BEOGRAD).toInstant(), BEOGRAD);
 
-        assertDoesNotThrow(() -> new StanjeMaterijalaPosao(imenovani, pada, sat).zakazano());
+        StanjeMaterijalaPosao pao = posaoSa(pada, sat, UKLJUCEN);
+        assertDoesNotThrow(pao::zakazano);
+        assertDoesNotThrow(pao::posleStarta);   // nema reda za nedelju, nadoknada pokušava i pada
 
         List<String> upozorenja = izlaz.getOut().lines().filter(l -> l.contains("Stanje materijala nije upisano")).toList();
-        assertEquals(1, upozorenja.size(), izlaz.getOut());
-        assertTrue(upozorenja.get(0).contains("WARN"), upozorenja.get(0));
-        assertTrue(upozorenja.get(0).endsWith("Stanje materijala nije upisano: CannotCreateTransactionException"),
-                upozorenja.get(0));
+        assertEquals(2, upozorenja.size(), izlaz.getOut());
+        for (String u : upozorenja) {
+            assertTrue(u.contains("WARN"), u);
+            assertTrue(u.endsWith("Stanje materijala nije upisano: CannotCreateTransactionException"), u);
+        }
         assertFalse(izlaz.getOut().contains("tajna-vrednost"), "poruka greške ne ide u log");
         assertNull(red(a.predmetId, NEDELJA));
     }

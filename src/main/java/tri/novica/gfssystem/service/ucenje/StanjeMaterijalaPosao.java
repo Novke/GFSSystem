@@ -1,6 +1,8 @@
 package tri.novica.gfssystem.service.ucenje;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
@@ -36,8 +38,14 @@ import java.util.List;
  * Brojevi se čitaju jednim zbirnim upitom (čitanje bez zaključavanja izvornih tabela), pa se upisuju
  * {@code INSERT ... ON DUPLICATE KEY UPDATE} po predmetu u istoj transakciji: drugi prolaz iste nedelje menja isti red.
  * <p>
- * Ponedeljkom u 4:30 ({@code gfs.ucenje.stanje.cron}, {@code -} gasi; testovi ga gase i zovu {@link #upisi(LocalDate)}).
- * Ne zavisi od {@code gfs.ucenje.belezi}: ta kočnica je za podatke o studentima. Greška se samo zapisuje (WARN, klasa izuzetka).
+ * <b>Kada:</b> ponedeljkom u 4:30 ({@code gfs.ucenje.stanje.cron}, {@code -} gasi; testovi ga gase i zovu
+ * {@link #upisi(LocalDate)}). Spring cron ne nadoknađuje propušteno okidanje, a prod je na spot instanci: ako je server bio
+ * ugašen u ponedeljak u 4:30, ta nedelja bi ostala bez reda. Zato posle svakog starta ({@link ApplicationReadyEvent}, kad
+ * server već prima zahteve) {@link #nadoknadi()} upisuje tekuću nedelju ako za njen ponedeljak još nema nijednog reda (i
+ * posao nije ugašen); tako istorija nema rupa za nedelje u kojima je server radio bar jednom. Start u ponedeljak pre 4:30
+ * upiše tu nedelju odmah, a cron je u 4:30 samo osveži (isti red). Hibernacija (zamrznut proces) ne gubi okidanje, samo ga
+ * pomeri. Ne zavisi od {@code gfs.ucenje.belezi}: ta kočnica je za podatke o studentima. Greška se samo zapisuje (WARN,
+ * klasa izuzetka) i nikad ne prekida start ni nit rasporeda.
  */
 @Component
 @Slf4j
@@ -90,22 +98,58 @@ public class StanjeMaterijalaPosao {
     private final NamedParameterJdbcTemplate jdbc;
     private final TransactionTemplate transakcija;
     private final Clock clock;
+    private final UcenjeSvojstva svojstva;
 
-    public StanjeMaterijalaPosao(NamedParameterJdbcTemplate jdbc, PlatformTransactionManager transakcije, Clock clock) {
+    public StanjeMaterijalaPosao(NamedParameterJdbcTemplate jdbc, PlatformTransactionManager transakcije, Clock clock,
+                                 UcenjeSvojstva svojstva) {
         this.jdbc = jdbc;
         this.transakcija = new TransactionTemplate(transakcije);
         this.transakcija.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.clock = clock;
+        this.svojstva = svojstva;
     }
 
     @Scheduled(cron = "${gfs.ucenje.stanje.cron:" + UcenjeSvojstva.PODRAZUMEVANI_CRON + "}")
     public void zakazano() {
         try {
-            upisi(LocalDate.now(clock).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)));
+            upisi(tekucaNedelja());
         } catch (RuntimeException e) {
             // samo klasa: poruka može da nosi vrednosti iz upita
             log.warn("Stanje materijala nije upisano: {}", e.getClass().getSimpleName());
         }
+    }
+
+    /** Posle starta: nadoknada nedelje propuštene dok server nije radio (vidi opis klase). */
+    @EventListener(ApplicationReadyEvent.class)
+    public void posleStarta() {
+        try {
+            nadoknadi();
+        } catch (RuntimeException e) {
+            log.warn("Stanje materijala nije upisano: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Upisuje tekuću nedelju ako posao nije ugašen ({@code -}) i za njen ponedeljak još nema nijednog reda; vraća da li je
+     * upisao.
+     */
+    boolean nadoknadi() {
+        if (Scheduled.CRON_DISABLED.equals(svojstva.stanje().cron().trim())) {
+            return false;
+        }
+        LocalDate nedelja = tekucaNedelja();
+        Boolean ima = jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM stanje_materijala WHERE nedelja = :nedelja)",
+                new MapSqlParameterSource("nedelja", nedelja), Boolean.class);
+        if (Boolean.TRUE.equals(ima)) {
+            return false;
+        }
+        log.info("Stanje materijala za nedelju {} nedostaje: upisuje se posle starta", nedelja);
+        upisi(nedelja);
+        return true;
+    }
+
+    private LocalDate tekucaNedelja() {
+        return LocalDate.now(clock).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
     }
 
     /**
