@@ -8,9 +8,11 @@ import org.springframework.web.bind.annotation.*;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 import tri.novica.gfssystem.dto.test.online.*;
+import tri.novica.gfssystem.entity.ucenje.VrstaDogadjaja;
 import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.security.StudentAutentikacija;
 import tri.novica.gfssystem.service.test.PolaganjeOnlineTesta;
+import tri.novica.gfssystem.service.ucenje.DnevnikUcenja;
 import tri.novica.gfssystem.utility.KlijentIp;
 
 import java.io.IOException;
@@ -32,6 +34,7 @@ public class NalogTestoviRest {
 
     private final PolaganjeOnlineTesta polaganje;
     private final JsonMapper json;
+    private final DnevnikUcenja dnevnik;
 
     @GetMapping("/public/nalog/testovi")
     @ResponseStatus(HttpStatus.OK)
@@ -76,10 +79,20 @@ public class NalogTestoviRest {
         polaganje.dogadjaj(s.studentId(), s.uredjajId(), testId, cmd);
     }
 
+    /**
+     * Rezultat testa. Znak {@code pregled} ({@code ?pregled=1}) šalje samo strana rezultata koju je student namerno otvorio
+     * (spec podataka o učenju 4.1); tada se, posle uspešnog povratka servisa, beleži {@code REZULTAT_TESTA}. Prikaz posle
+     * predaje u učionici i ponovno čitanje na tajmer ga ne šalju, pa se ne broje. Bez znaka je odgovor isti kao pre.
+     */
     @GetMapping("/public/nalog/testovi/{testId}/rezultat")
     @ResponseStatus(HttpStatus.OK)
-    public RezultatTestaStudenta rezultat(@PathVariable Long testId) {
-        return polaganje.rezultat(sesija().studentId(), testId);
+    public RezultatTestaStudenta rezultat(@PathVariable Long testId,
+                                         @RequestParam(defaultValue = "false") boolean pregled) {
+        RezultatTestaStudenta rezultat = polaganje.rezultat(sesija().studentId(), testId);
+        if (pregled) {
+            dnevnik.zabelezi(VrstaDogadjaja.REZULTAT_TESTA, testId, null);
+        }
+        return rezultat;
     }
 
     @GetMapping("/public/nalog/predmeti/{id}/testovi")

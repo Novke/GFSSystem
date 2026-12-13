@@ -6,6 +6,7 @@ import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStateless
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import tri.novica.gfssystem.config.NastavnikSvojstva;
+import tri.novica.gfssystem.service.ucenje.UcenjeSvojstva;
 import org.springframework.context.annotation.Bean;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration;
@@ -16,7 +17,7 @@ import java.util.Random;
 // bez korisnika sa generisanom lozinkom: nastavnik i studenti se prijavljuju našim sesijama (security/SecurityConfig);
 // MCP stateless server pravi mcp/McpKonfig (isključena SDK provera argumenata prema šemi, vidi McpKonfig.StatelessServer)
 @SpringBootApplication(exclude = {UserDetailsServiceAutoConfiguration.class, McpServerStatelessAutoConfiguration.class})
-@EnableConfigurationProperties(NastavnikSvojstva.class)
+@EnableConfigurationProperties({NastavnikSvojstva.class, UcenjeSvojstva.class})
 public class GfsSystemApplication {
 
     public static void main(String[] args) {

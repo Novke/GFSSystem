@@ -200,6 +200,7 @@ POST /public/nalog/cas/skeniraj ANONIMNO
 GET /public/nalog/casovi STUDENT
 POST /public/nalog/casovi/najavi STUDENT
 POST /public/nalog/casovi/povuci STUDENT
+POST /public/nalog/dogadjaj STUDENT
 GET /public/nalog/fajlovi/{id} STUDENT
 POST /public/nalog/fajlovi/{id}/mejl STUDENT
 GET /public/nalog/fajlovi/{id}/prikaz STUDENT
@@ -212,6 +213,7 @@ POST /public/nalog/odjava-svuda STUDENT
 GET /public/nalog/podesavanja STUDENT
 PUT /public/nalog/podesavanja STUDENT
 POST /public/nalog/pomoc ANONIMNO
+POST /public/nalog/poseta STUDENT
 GET /public/nalog/predmeti STUDENT
 GET /public/nalog/predmeti/{id}/fajlovi STUDENT
 GET /public/nalog/predmeti/{id}/moji-zadaci STUDENT
