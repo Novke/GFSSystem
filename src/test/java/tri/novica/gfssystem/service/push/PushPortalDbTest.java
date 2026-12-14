@@ -95,7 +95,8 @@ class PushPortalDbTest {
         assertEquals(Duration.ofHours(24).toSeconds(), z.getFirst().ttlSekundi());
         String predmet = "Čas " + d.oznaka;
         assertEquals("{\"naslov\":\"Ocene su objavljene\",\"tekst\":\"" + predmet + ": pogledaj predlog ocene.\","
-                + "\"putanja\":\"nalog/predmet/" + d.predmetId + "\",\"oznaka\":\"ocene-" + d.predmetId + "\"}",
+                + "\"putanja\":\"nalog/predmet/" + d.predmetId + "\",\"oznaka\":\"ocene-" + d.predmetId
+                + "\",\"vrsta\":\"OCENE\"}",
                 tel.desifruj(z.getFirst()), "bez broja ni ocene");
         assertEquals(List.of("Ocene su objavljene"), naslovi(prva, "OCENE"));
         assertEquals(List.of("Ocene su objavljene"), naslovi(druga, "OCENE"), "zvono i bez pretplate");
@@ -149,7 +150,8 @@ class PushPortalDbTest {
         Thread.sleep(200);
         assertEquals(1, transport.primljeni().size(), "Druga je isključila push posle časa");
         assertEquals("{\"naslov\":\"Posle današnjeg časa\",\"tekst\":\"Prezentacija je dostupna za ponavljanje.\","
-                + "\"putanja\":\"nalog/predmet/" + d.predmetId + "\",\"oznaka\":\"posle-casa-" + danas + "\"}",
+                + "\"putanja\":\"nalog/predmet/" + d.predmetId + "\",\"oznaka\":\"posle-casa-" + danas
+                + "\",\"vrsta\":\"POSLE_CASA\"}",
                 tel.desifruj(z.getFirst()));
         assertEquals(1, naslovi(druga, "POSLE_CASA").size());
         assertEquals(0, posleCasa.posalji(), "jednom po grupi i danu");

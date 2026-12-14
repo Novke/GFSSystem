@@ -96,7 +96,8 @@ public class StudentskaObavestenja {
             Map<Long, PushPoruka> m = new LinkedHashMap<>();
             for (StudentskoObavestenje o : repository.findAllByKljucAndStudentIdIn(kljuc, studentIds)) {
                 if (!ne.contains(o.getStudentId())) {
-                    m.put(o.getStudentId(), new PushPoruka(o.getNaslov(), o.getTekst(), o.getPutanja(), o.getOznaka()));
+                    m.put(o.getStudentId(), new PushPoruka(o.getNaslov(), o.getTekst(), o.getPutanja(), o.getOznaka(),
+                            o.getVrsta() == null ? null : o.getVrsta().name()));
                 }
             }
             return m;

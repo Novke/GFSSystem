@@ -157,6 +157,10 @@ public final class PristupMatrica {
             // telefon prijavljen kodom odobrava računar (zahtev je ANONIMNO, zato je izuzet)
             new Pravilo(GET, "/public/nalog/racunar/{token}", "/public/nalog/racunar/zahtev"),
             new Pravilo(POST, "/public/nalog/racunar/{token}/odobri"),
+            // podaci o učenju (spec podataka o učenju 4.1, 4.2): tri vrste događaja koje javlja front i sažetak posete; student
+            // i uređaj samo iz sesije i zahteva; računar u učionici ne (nisu na listi RACUNAR)
+            new Pravilo(POST, "/public/nalog/dogadjaj"),
+            new Pravilo(POST, "/public/nalog/poseta"),
             // povezivanje traži i studenta i važeći __Host-gfs_lti_par (proverava servis)
             new Pravilo(POST, "/public/lti/povezi"));
 

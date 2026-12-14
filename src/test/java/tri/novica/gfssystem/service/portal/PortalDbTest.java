@@ -15,6 +15,7 @@ import tri.novica.gfssystem.dto.banka.RenderOdgovor;
 import tri.novica.gfssystem.dto.portal.*;
 import tri.novica.gfssystem.dto.uzivo.*;
 import tri.novica.gfssystem.entity.TipAktivnosti;
+import tri.novica.gfssystem.entity.ucenje.RazlogIzvlacenja;
 import tri.novica.gfssystem.entity.uzivo.TipPitanja;
 import tri.novica.gfssystem.entity.uzivo.TipSlajda;
 import tri.novica.gfssystem.exceptions.SystemException;
@@ -26,6 +27,7 @@ import tri.novica.gfssystem.service.uzivo.*;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -597,6 +599,8 @@ class PortalDbTest {
         assertEquals(409, status(() -> vezbanje.resenje(s1, z.pokusajId())), "zatvorena runda, izvođenje traje: i dalje ne");
         assertEquals(0, ((Number) jdbc.queryForObject("select broj_provera from vezbanja where id = ?", Integer.class,
                 z.pokusajId())).intValue());
+        assertNull(vreme("prva_provera", z), "odbijena provera (409) ne upisuje vreme");
+        assertNull(vreme("resenje_vreme", z), "odbijeno rešenje (409) ne upisuje vreme");
         k(c, TipKomande.ZAVRSI, null);
         assertTrue(vezbanje.provera(s1, z.pokusajId(), new ProveraCmd(Map.of("a", tacno))).tacno(), "posle časa radi");
 
@@ -643,11 +647,6 @@ class PortalDbTest {
         assertEquals(429, ex.getCode());
         assertEquals(VezbanjeStudenta.PREVISE, ex.getMessage());
         assertEquals(c.pokusajId(), vezbanje.novi(s1, new NoviZadatakCmd(k, null)).pokusajId(), "netaknut i dalje može");
-
-        // čišćenje: netaknuti stariji od 30 dana, provereni ostaju
-        jdbc.update("update vezbanja set izvuceno = ? where student_id = ?", LocalDateTime.now().minusDays(31), s1);
-        ciscenje.ocisti();
-        assertEquals(List.of(b.pokusajId()), jdbc.queryForList("select id from vezbanja where student_id = ?", Long.class, s1));
     }
 
     @Test
@@ -666,6 +665,195 @@ class PortalDbTest {
         assertEquals(0, tk.provereno());
         assertEquals(0, tk.tacno());
         assertEquals(1, statistika.statistika(d.predmetId, null, null, null).getFirst().resenjeBezTacne());
+    }
+
+    // ---------------------------------------------------------------- podaci o učenju (spec podataka o učenju 4.3)
+
+    Map<String, Object> red(ZadatakVezbanja z) {
+        return jdbc.queryForMap("select varijanta_id, nivo, razlog, broj_provera, prvo_uneto from vezbanja where id = ?",
+                z.pokusajId());
+    }
+
+    LocalDateTime vreme(String kolona, ZadatakVezbanja z) {
+        return jdbc.queryForObject("select " + kolona + " from vezbanja where id = ?", LocalDateTime.class, z.pokusajId());
+    }
+
+    String prvoUneto(ZadatakVezbanja z) {
+        return jdbc.queryForObject("select prvo_uneto from vezbanja where id = ?", String.class, z.pokusajId());
+    }
+
+    String tacnoZa(ZadatakVezbanja z) {
+        return jdbc.queryForObject("select varijanta_id from vezbanja where id = ?", Long.class, z.pokusajId()) == varA
+                ? "45" : "13";
+    }
+
+    static int znakova(String s) {
+        return s.codePointCount(0, s.length());
+    }
+
+    /** Sat ranije, na celu sekundu: upisan kroz JDBC i pročitan nazad je isti {@link LocalDateTime}. */
+    static LocalDateTime satRanije() {
+        return LocalDateTime.now().minusHours(1).truncatedTo(ChronoUnit.SECONDS);
+    }
+
+    @Test
+    void izvlacenjePamtiNivoIRazlog() {
+        teme.otvori(k, g1);
+        jdbc.update("update varijante set nivo = 1 where id = ?", varA);
+        jdbc.update("update varijante set nivo = 3 where id = ?", varB);
+
+        ZadatakVezbanja prvi = vezbanje.novi(s1, new NoviZadatakCmd(k, null, null, RazlogIzvlacenja.PRVI));
+        Map<String, Object> r1 = red(prvi);
+        long v1 = ((Number) r1.get("varijanta_id")).longValue();
+        assertEquals(v1 == varA ? 1 : 3, ((Number) r1.get("nivo")).intValue(), "nivo izvučene varijante");
+        assertEquals("PRVI", r1.get("razlog"));
+
+        ZadatakVezbanja nivo = vezbanje.novi(s1, new NoviZadatakCmd(k, 3, true, RazlogIzvlacenja.NIVO));
+        assertEquals(varB, ((Number) red(nivo).get("varijanta_id")).longValue());
+        assertEquals(3, ((Number) red(nivo).get("nivo")).intValue());
+        assertEquals("NIVO", red(nivo).get("razlog"), "poslat razlog važi i uz novi=true");
+
+        ZadatakVezbanja novi = vezbanje.novi(s1, new NoviZadatakCmd(k, 1, true, RazlogIzvlacenja.NOVI));
+        assertEquals(1, ((Number) red(novi).get("nivo")).intValue());
+        assertEquals("NOVI", red(novi).get("razlog"));
+
+        // bez novi=true u 10 minuta: vraća se netaknut pokušaj, nepromenjen (ni razlog, ni nivo, ni vreme)
+        LocalDateTime izvuceno = vreme("izvuceno", novi);
+        ZadatakVezbanja vracen = vezbanje.novi(s1, new NoviZadatakCmd(k, 1, null, RazlogIzvlacenja.NIVO));
+        assertEquals(novi.pokusajId(), vracen.pokusajId());
+        assertEquals("NOVI", red(novi).get("razlog"));
+        assertEquals(1, ((Number) red(novi).get("nivo")).intValue());
+        assertEquals(izvuceno, vreme("izvuceno", novi));
+        assertEquals(3, jdbc.queryForObject("select count(*) from vezbanja where student_id = ?", Integer.class, s1));
+
+        jdbc.update("update varijante set nivo = 2 where id = ?", varB);
+        vezbanje.provera(s1, nivo.pokusajId(), new ProveraCmd(Map.of("a", "13")));   // servis ponovo upisuje red
+        vezbanje.resenje(s1, nivo.pokusajId());
+        assertEquals(3, ((Number) red(nivo).get("nivo")).intValue(), "kasnija promena nivoa varijante ne dira pokušaj");
+    }
+
+    @Test
+    void starKlijentBezRazlogaNoviJeNOVI() {
+        teme.otvori(k, g1);
+        ZadatakVezbanja otvaranje = vezbanje.novi(s1, new NoviZadatakCmd(k, null));
+        assertNull(red(otvaranje).get("razlog"), "stari klijent bez novi: razlog nepoznat");
+        assertEquals(2, ((Number) red(otvaranje).get("nivo")).intValue(), "nivo se pamti i za stari klijent");
+        ZadatakVezbanja dugme = vezbanje.novi(s1, new NoviZadatakCmd(k, null, true));
+        assertNotEquals(otvaranje.pokusajId(), dugme.pokusajId());
+        assertEquals("NOVI", red(dugme).get("razlog"), "stari klijent sa novi=true je dugme Novi zadatak");
+
+        jdbc.update("update vezbanja set izvuceno = ? where student_id = ?", LocalDateTime.now().minusMinutes(11), s1);
+        ZadatakVezbanja bezNovog = vezbanje.novi(s1, new NoviZadatakCmd(k, null, false));
+        assertNotEquals(dugme.pokusajId(), bezNovog.pokusajId(), "stariji od 10 minuta: novo izvlačenje");
+        assertNull(red(bezNovog).get("razlog"), "novi=false bez razloga: razlog nepoznat");
+    }
+
+    @Test
+    void prvaProveraPamtiVremeIUnetoJednom() {
+        teme.otvori(k, g1);
+        ZadatakVezbanja z = vezbanje.novi(s1, new NoviZadatakCmd(k, null, null, RazlogIzvlacenja.PRVI));
+        assertEquals(400, status(() -> vezbanje.provera(s1, z.pokusajId(), new ProveraCmd(Map.of("a", "x")))));
+        assertNull(vreme("prva_provera", z), "neispravan unos nije provera");
+        assertNull(vreme("poslednja_provera", z));
+        assertNull(prvoUneto(z));
+
+        assertFalse(vezbanje.provera(s1, z.pokusajId(), new ProveraCmd(Map.of("a", "  99 "))).tacno());
+        LocalDateTime prva = vreme("prva_provera", z);
+        assertNotNull(prva);
+        assertFalse(prva.isBefore(vreme("izvuceno", z)));
+        assertEquals(prva, vreme("poslednja_provera", z), "prva provera je i poslednja");
+        assertEquals(Map.of("a", "99"), jsonMapper.readValue(prvoUneto(z), Map.class), "uneto po polju, kako je ocenjeno");
+
+        // vremena unazad, da druga provera sigurno bude kasnije
+        LocalDateTime ranije = satRanije();
+        jdbc.update("update vezbanja set prva_provera = ?, poslednja_provera = ? where id = ?", ranije, ranije, z.pokusajId());
+        assertTrue(vezbanje.provera(s1, z.pokusajId(), new ProveraCmd(Map.of("a", tacnoZa(z)))).tacno());
+        assertEquals(ranije, vreme("prva_provera", z), "druga provera ne menja prvu");
+        assertEquals(Map.of("a", "99"), jsonMapper.readValue(prvoUneto(z), Map.class), "ni prvi unos");
+        LocalDateTime poslednja = vreme("poslednja_provera", z);
+        assertTrue(poslednja.isAfter(ranije), "druga provera je poslednja");
+
+        // posle rešenja provera se ne broji: vremena i uneto ostaju
+        vezbanje.resenje(s1, z.pokusajId());
+        vezbanje.provera(s1, z.pokusajId(), new ProveraCmd(Map.of("a", "1")));
+        assertEquals(poslednja, vreme("poslednja_provera", z));
+        assertEquals(ranije, vreme("prva_provera", z));
+        assertEquals(2, ((Number) red(z).get("broj_provera")).intValue());
+    }
+
+    @Test
+    void predugackoUnetoSeOdseca() {
+        teme.otvori(k, g1);
+        ZadatakVezbanja z = vezbanje.novi(s1, new NoviZadatakCmd(k, null, true));
+        String dugo = "0".repeat(3000) + tacnoZa(z);   // ispravan broj (vodeće nule), duži od kolone
+        vezbanje.provera(s1, z.pokusajId(), new ProveraCmd(Map.of("a", dugo)));
+        String uneto = prvoUneto(z);
+        assertEquals(2000, znakova(uneto), "skraćeno koliko mora, ne više");
+        String a = (String) jsonMapper.readValue(uneto, Map.class).get("a");
+        assertTrue(dugo.startsWith(a), "vrednost polja je početak unetog");
+        // pomoćna funkcija bez baze: PrvoUnetoTest
+    }
+
+    @Test
+    void resenjeVremeSamoPrviPut() {
+        teme.otvori(k, g1);
+        ZadatakVezbanja z = vezbanje.novi(s1, new NoviZadatakCmd(k, null, true));
+        vezbanje.provera(s1, z.pokusajId(), new ProveraCmd(Map.of("a", "99")));
+        vezbanje.resenje(s1, z.pokusajId());
+        LocalDateTime resenje = vreme("resenje_vreme", z);
+        assertNotNull(resenje);
+        assertFalse(resenje.isBefore(vreme("prva_provera", z)), "rešenje posle pokušaja");
+
+        LocalDateTime ranije = satRanije();
+        jdbc.update("update vezbanja set resenje_vreme = ? where id = ?", ranije, z.pokusajId());
+        vezbanje.resenje(s1, z.pokusajId());
+        assertEquals(ranije, vreme("resenje_vreme", z), "drugo otvaranje rešenja ne menja vreme");
+    }
+
+    @Test
+    void resenjePrePokusajaSeVidi() {
+        teme.otvori(k, g1);
+        ZadatakVezbanja z = vezbanje.novi(s1, new NoviZadatakCmd(k, null, true));
+        vezbanje.resenje(s1, z.pokusajId());
+        assertTrue(vezbanje.provera(s1, z.pokusajId(), new ProveraCmd(Map.of("a", tacnoZa(z)))).tacno());
+        assertNotNull(vreme("resenje_vreme", z));
+        assertNull(vreme("prva_provera", z), "provera posle rešenja nije pokušaj");
+        assertNull(vreme("poslednja_provera", z));
+        assertNull(prvoUneto(z));
+        assertEquals(0, ((Number) red(z).get("broj_provera")).intValue());
+    }
+
+    @Test
+    void stariRedBezVremena() {
+        teme.otvori(k, g1);
+        ZadatakVezbanja z = vezbanje.novi(s1, new NoviZadatakCmd(k, null, true));
+        // red od pre V34: bez nivoa i razloga, sa ranijom proverom
+        jdbc.update("update vezbanja set nivo = null, razlog = null, broj_provera = 2, prva_provera_tacno = 0, tacno = 0 where id = ?",
+                z.pokusajId());
+        assertTrue(vezbanje.provera(s1, z.pokusajId(), new ProveraCmd(Map.of("a", tacnoZa(z)))).tacno());
+        assertEquals(3, ((Number) red(z).get("broj_provera")).intValue(), "provera se i dalje broji");
+        assertEquals(Boolean.TRUE, jdbc.queryForObject("select tacno from vezbanja where id = ?", Boolean.class, z.pokusajId()));
+        vezbanje.resenje(s1, z.pokusajId());
+        assertEquals(Boolean.TRUE, jdbc.queryForObject("select resenje_prikazano from vezbanja where id = ?", Boolean.class,
+                z.pokusajId()), "rešenje se i dalje beleži");
+        assertNull(vreme("prva_provera", z), "stari red ne dobija vremena");
+        assertNull(vreme("poslednja_provera", z));
+        assertNull(vreme("resenje_vreme", z), "inače bi izgledalo kao rešenje pre pokušaja");
+        assertNull(prvoUneto(z));
+        assertNull(red(z).get("nivo"));
+    }
+
+    @Test
+    void netaknutStar31DanOstaje() {
+        teme.otvori(k, g1);
+        ZadatakVezbanja netaknut = vezbanje.novi(s1, new NoviZadatakCmd(k, null, null, RazlogIzvlacenja.PRVI));
+        ZadatakVezbanja proveren = vezbanje.novi(s1, new NoviZadatakCmd(k, null, true));
+        vezbanje.provera(s1, proveren.pokusajId(), new ProveraCmd(Map.of("a", "1")));
+        jdbc.update("update vezbanja set izvuceno = ? where student_id = ?", LocalDateTime.now().minusDays(31), s1);
+        ciscenje.ocisti();
+        assertEquals(Set.of(netaknut.pokusajId(), proveren.pokusajId()),
+                new HashSet<>(jdbc.queryForList("select id from vezbanja where student_id = ?", Long.class, s1)),
+                "netaknut pokušaj je podatak (preskočen zadatak) i ne briše se");
     }
 
     // ---------------------------------------------------------------- objava ocena

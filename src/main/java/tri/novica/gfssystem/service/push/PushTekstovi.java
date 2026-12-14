@@ -142,13 +142,21 @@ public final class PushTekstovi {
         return "Anketa: " + skrati(p, MAX_PITANJE_ANKETE);
     }
 
-    /** Probno obaveštenje (ugovor API-ja): studentu putanja {@code nalog}, nastavniku prazna (kontrolna tabla). */
+    /**
+     * Probno obaveštenje (ugovor API-ja): studentu putanja {@code nalog} i vrsta {@code PROBA} (service worker beleži dodir
+     * kao {@code OBAVESTENJE_DODIR} sa detaljem {@code proba}, pa se proba telefona posle izdanja vidi u dnevniku), nastavniku
+     * prazna putanja (kontrolna tabla) i bez vrste (dodir van naloga se ne beleži), JSON kao ranije.
+     */
     public static PushPoruka proba(boolean student) {
-        return new PushPoruka("GFS radi", "Obaveštenja na ovom uređaju su uključena.", student ? "nalog" : "", "proba");
+        return new PushPoruka("GFS radi", "Obaveštenja na ovom uređaju su uključena.", student ? "nalog" : "", "proba",
+                student ? VRSTA_PROBA : null);
     }
 
+    /** Vrsta probnog obaveštenja studentu; nije red zvona ({@code VrstaStudentskogObavestenja}), samo oznaka za dodir. */
+    static final String VRSTA_PROBA = "PROBA";
+
     private static PushPoruka poruka(String naslov, String tekst, String putanja, String oznaka) {
-        return new PushPoruka(skrati(naslov, MAX_NASLOV), skrati(tekst, MAX_TEKST), putanja, oznaka);
+        return new PushPoruka(skrati(naslov, MAX_NASLOV), skrati(tekst, MAX_TEKST), putanja, oznaka, null);
     }
 
     /** Najviše {@code max} znakova (code point-a), sa {@code …} na kraju kad je skraćeno. */

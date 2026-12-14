@@ -103,6 +103,20 @@ class NalogPortalRestIT {
     }
 
     @Test
+    void razlogIzvlacenja() throws Exception {
+        Cookie a = studentskiKolacic(ana);
+        mvc.perform(post("/public/nalog/vezbanje").cookie(a).header("Sec-Fetch-Site", "same-origin")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"tipId\":999999999,\"razlog\":\"PRESKOCI\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.reason").value("Neispravan format podataka."));
+        // poznat razlog prolazi čitanje tela; tip ne postoji
+        mvc.perform(post("/public/nalog/vezbanje").cookie(a).header("Sec-Fetch-Site", "same-origin")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"tipId\":999999999,\"novi\":true,\"razlog\":\"NIVO\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.reason").value("Nije pronađeno."));
+    }
+
+    @Test
     void nastavnickePutanjeNePrihvatajuStudenta() throws Exception {
         Cookie a = studentskiKolacic(ana);
         mvc.perform(get("/ocenjivanje/predmet/{p}/objava", d.predmetId).param("grupa", grupa.toString()).cookie(a))

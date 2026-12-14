@@ -47,4 +47,7 @@ public interface VezbanjeRepository extends JpaRepository<Vezbanje, Long> {
             select v.temaId, sum(case when v.brojProvera > 0 then 1 else 0 end), sum(case when v.tacno = true then 1 else 0 end)
             from Vezbanje v where v.studentId = :studentId and v.temaId in :temaIds group by v.temaId""")
     List<Object[]> ucinak(@Param("studentId") Long studentId, @Param("temaIds") Collection<Long> temaIds);
+
+    /** Da li je student izvukao zadatak tog lista ({@code temaId}) od {@code od} (provera otvaranja posete vežbanja). */
+    boolean existsByStudentIdAndTemaIdAndIzvucenoGreaterThanEqual(Long studentId, Long temaId, LocalDateTime od);
 }
