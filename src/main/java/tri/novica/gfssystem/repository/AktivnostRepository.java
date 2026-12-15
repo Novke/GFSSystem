@@ -23,6 +23,9 @@ public interface AktivnostRepository extends JpaRepository<Aktivnost, Long> {
 
     List<Aktivnost> findAllByStudentAndPredavanjePredmetOrderByPredavanjeDatumAsc(Student student, Predmet predmet);
 
+    /** Student ima aktivnost na predavanju (prisutan): ulazak u izvođenje sa predavanja bez čekiranja. */
+    boolean existsByPredavanjeIdAndStudentId(Long predavanjeId, Long studentId);
+
     /**
      * Brojači prisutnih po predavanju, za stranicu liste, jednim prolazom. Svaka aktivnost (prisustvo, zadatak,
      * zvezdica) znači da je student bio prisutan. Redovi: {@code [predavanjeId, brojPrisutnih, brojStarijihPrisutnih]},

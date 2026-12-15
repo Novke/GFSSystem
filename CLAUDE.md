@@ -998,9 +998,14 @@ Spec `docs/superpowers/specs/2026-10-28-studentski-portal-design.md` (deploy rep
   because Hibernate writes the whole row and a stale entity would reopen a finished lecture or restore an old secret) lock the lecture row first; check-in **never** locks a run
   row. A manual add of a student who is already present returns the lecture unchanged (no more 400 "vec zabelezeno"); removing attendance deletes the
   check-in too (the phone stops following the class).
-- **Uživo:** `UcesnikService.prijavi` gives a logged-in student 403 `Izbačen si iz ovog izvođenja.` when they have an expelled row in that run, and,
-  for a scored run with a lecture, 403 `Prvo se čekiraj: skeniraj QR sa table.` without a check-in on that lecture in the last 5 h (also for an
-  existing participant); order: `Potrebna je prijava studenta.`, then expelled, then check-in. `NastavnickoStanje` ends with `brojOcekivanih`
+- **Uživo:** `UcesnikService.prijavi` gives a logged-in student 403 `Izbačen si iz ovog izvođenja.` when they have an expelled row in that run.
+  **Every run with a lecture (scored or not; spec `2026-12-15-ekran-predavanja-design.md` in the deploy repo) admits only a logged-in student who is
+  on class** (`UcesnikService.trazePrijavu`, `naCasu`): a guest is 403 `Potrebna je prijava studenta.` (`JavnoIzvodjenjeInfo.prijavaObavezna` is
+  true, so the phone goes to the login), and a student without a check-in on that lecture in the last 5 h **and** without any activity on it (the
+  teacher's manual "prisutan" writes an activity, not a check-in; a check-in always leaves an activity) is 403 `Prvo se čekiraj: skeniraj QR sa
+  table.` (also for an existing participant); order: `Potrebna je prijava studenta.`, then expelled, then on class. Runs without a lecture are
+  unchanged (guests with the code). Guest participants of lecture runs exist only from before this rule (tests create them with
+  `gostIzRanije`); token bans of the lecture and the rank's guest merge stay for them. `NastavnickoStanje` ends with `brojOcekivanih`
   (non-expelled participants plus students on class who are neither participants nor expelled; without a lecture just the participants) and
   `brojCekiranih` (`null` without a lecture). `JavnoStanje` and every phone snapshot are unchanged.
 - **REST:** `CasPublicRest` `/public/nalog/cas`: `POST skeniraj` ANONIMNO (409 `Odjavi se kao nastavnik.` with a teacher session), `POST potvrdi`

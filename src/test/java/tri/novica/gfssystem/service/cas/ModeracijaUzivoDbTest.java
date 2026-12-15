@@ -25,6 +25,8 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Moderacija uživo (spec 2026-11-18-moderacija-uzivo-design.md), nad pravom bazom: utišavanje, sakrivanje sa oznakom,
  * izbacivanje do kraja predavanja (student po oznaci, telefon po zabrani tokena), narandžast učesnik i karton.
+ * Izvođenje sa predavanja prima samo prijavljenog studenta na času (spec ekrana predavanja): Ana i Bora su ručno upisani
+ * kao prisutni, a gosti rade u izvođenjima bez predavanja.
  */
 @SpringBootTest
 class ModeracijaUzivoDbTest {
@@ -53,6 +55,8 @@ class ModeracijaUzivoDbTest {
         predavanje = d.predavanje(grupa, LocalDate.now(clock));
         ana = d.student(grupa, "Ana");
         bora = d.student(grupa, "Bora");
+        d.aktivnost(predavanje, ana, "PRISUSTVO");
+        d.aktivnost(predavanje, bora, "PRISUSTVO");
         iz = pokreni(predavanje);
     }
 
@@ -67,6 +71,19 @@ class ModeracijaUzivoDbTest {
                 new PitanjeCmd(TipPitanja.KRATAK_TEKST, "Materijal?", null, null, null, null, null, null, null, null,
                         List.of("beton"), null, null), null, null), null);
         return izvodjenjeService.pokreni(prez, new PokreniCmd(false, null, predavanjeId));
+    }
+
+    /**
+     * Gost u izvođenju predavanja iz vremena pre ekrana predavanja (danas takvo izvođenje traži prijavu studenta): ulazi
+     * dok izvođenje privremeno nema predavanje.
+     */
+    UcesnikService.Prijavljen gostIzRanije(IzvodjenjeInfo i, String ime) {
+        jdbc.update("update izvodjenja set predavanje_id = null where id = ?", i.id());
+        try {
+            return ucesnikService.prijavi(i.kod(), ime, Optional.empty());
+        } finally {
+            jdbc.update("update izvodjenja set predavanje_id = ? where id = ?", predavanje, i.id());
+        }
     }
 
     /** Na pitanje i otvori rundu; vraća id runde. */
@@ -126,11 +143,12 @@ class ModeracijaUzivoDbTest {
 
     @Test
     void utisanGostBezKartona() {
-        UcesnikService.Prijavljen g = ucesnikService.prijavi(iz.kod(), "Gost", Optional.empty());
-        izvodjenjeService.utisaj(iz.id(), g.info().ucesnikId(), Utisanje.SVE);
+        IzvodjenjeInfo bez = pokreni(null);
+        UcesnikService.Prijavljen g = ucesnikService.prijavi(bez.kod(), "Gost", Optional.empty());
+        izvodjenjeService.utisaj(bez.id(), g.info().ucesnikId(), Utisanje.SVE);
         assertEquals(0L, jdbc.queryForObject("select count(*) from oznake_ponasanja where izvodjenje_id = ?",
-                Long.class, iz.id()));
-        UcesnikStanje u = uKonzoli(iz, g);
+                Long.class, bez.id()));
+        UcesnikStanje u = uKonzoli(bez, g);
         assertEquals(Utisanje.SVE, u.utisan());
         assertFalse(u.oznacen());
         assertEquals(0, u.brojOznaka());
@@ -153,6 +171,8 @@ class ModeracijaUzivoDbTest {
 
     @Test
     void sakrijPiseOznakuIVracanjeJeBrise() {
+        // sa gostom: izvođenje bez predavanja (oznaka se tada vezuje za izvođenje)
+        IzvodjenjeInfo iz = pokreni(null);
         UcesnikService.Prijavljen a = ucesnikService.prijavi(iz.kod(), "x", Optional.of(ana));
         UcesnikService.Prijavljen b = ucesnikService.prijavi(iz.kod(), "x", Optional.of(bora));
         UcesnikService.Prijavljen g = ucesnikService.prijavi(iz.kod(), "Gost", Optional.empty());
@@ -202,8 +222,8 @@ class ModeracijaUzivoDbTest {
 
         IzvodjenjeInfo drugo = pokreni(predavanje);
         ocekuj(403, UcesnikService.IZBACEN, () -> ucesnikService.prijavi(drugo.kod(), "x", Optional.of(ana)));
-        // ni kao gost sa istog telefona
-        ocekuj(403, UcesnikService.IZBACEN,
+        // ni kao gost sa istog telefona (izvođenje predavanja gosta i tako ne prima)
+        ocekuj(403, UcesnikService.POTREBNA_PRIJAVA,
                 () -> ucesnikService.prijavi(drugo.kod(), "Neko", Optional.empty(), a.token()));
         // izvođenje bez predavanja: slobodno
         IzvodjenjeInfo bez = pokreni(null);
@@ -254,25 +274,38 @@ class ModeracijaUzivoDbTest {
 
     @Test
     void izbacenGostNeUlaziSaIstogTelefona() {
-        UcesnikService.Prijavljen g = ucesnikService.prijavi(iz.kod(), "Gost", Optional.empty());
-        izvodjenjeService.izbaci(iz.id(), g.info().ucesnikId());
-        ocekuj(403, UcesnikService.IZBACEN, () -> ucesnikService.prijavi(iz.kod(), "Drugo ime", Optional.empty(), g.token()));
+        // gosti postoje samo van predavanja
+        IzvodjenjeInfo prvo = pokreni(null);
+        UcesnikService.Prijavljen g = ucesnikService.prijavi(prvo.kod(), "Gost", Optional.empty());
+        izvodjenjeService.izbaci(prvo.id(), g.info().ucesnikId());
+        ocekuj(403, UcesnikService.IZBACEN,
+                () -> ucesnikService.prijavi(prvo.kod(), "Drugo ime", Optional.empty(), g.token()));
         // drugi telefon (bez kolačića) ulazi, kao i do sada
-        assertNotNull(ucesnikService.prijavi(iz.kod(), "Drugo ime", Optional.empty(), null).token());
-        // samo iz ovog izvođenja: drugo izvođenje predavanja prima, a zabrana prelazi na nov token
-        IzvodjenjeInfo drugo = pokreni(predavanje);
+        assertNotNull(ucesnikService.prijavi(prvo.kod(), "Drugo ime", Optional.empty(), null).token());
+        // samo iz ovog izvođenja: drugo izvođenje prima, a zabrana prelazi na nov token
+        IzvodjenjeInfo drugo = pokreni(null);
         UcesnikService.Prijavljen g2 = ucesnikService.prijavi(drugo.kod(), "Gost", Optional.empty(), g.token());
-        ocekuj(403, UcesnikService.IZBACEN, () -> ucesnikService.prijavi(iz.kod(), "Treće", Optional.empty(), g2.token()));
+        ocekuj(403, UcesnikService.IZBACEN,
+                () -> ucesnikService.prijavi(prvo.kod(), "Treće", Optional.empty(), g2.token()));
     }
 
     @Test
     void zabranaGostaDoKrajaPredavanjaPrezivljavaBrisanjeUcesnika() {
-        UcesnikService.Prijavljen g = ucesnikService.prijavi(iz.kod(), "Gost", Optional.empty());
+        UcesnikService.Prijavljen g = gostIzRanije(iz, "Gost");
         izvodjenjeService.izbaci(iz.id(), g.info().ucesnikId(), true);
         // "Ne čuvaj" na kraju briše učesnike; zabrana telefona ostaje
         jdbc.update("delete from ucesnici where izvodjenje_id = ?", iz.id());
+        assertEquals(1L, jdbc.queryForObject("select count(*) from zabrane_gostiju where predavanje_id = ?",
+                Long.class, predavanje));
         IzvodjenjeInfo drugo = pokreni(predavanje);
-        ocekuj(403, UcesnikService.IZBACEN, () -> ucesnikService.prijavi(drugo.kod(), "Gost", Optional.empty(), g.token()));
+        // a izvođenje predavanja gosta i tako ne prima
+        ocekuj(403, UcesnikService.POTREBNA_PRIJAVA,
+                () -> ucesnikService.prijavi(drugo.kod(), "Gost", Optional.empty(), g.token()));
+    }
+
+    @Test
+    void gostNeUlaziUIzvodjenjePredavanja() {
+        ocekuj(403, UcesnikService.POTREBNA_PRIJAVA, () -> ucesnikService.prijavi(iz.kod(), "Gost", Optional.empty()));
     }
 
     // ---------------------------------------------------------------- narandžast i karton

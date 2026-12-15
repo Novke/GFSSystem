@@ -14,7 +14,9 @@ import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.repository.PredmetRepository;
 import tri.novica.gfssystem.utility.SkolskaGodina;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -35,6 +37,7 @@ class RangTacnostiDbTest {
     @Autowired PrezentacijaService prezentacijaService;
     @Autowired PredmetRepository predmetRepository;
     @Autowired JdbcTemplate jdbc;
+    @Autowired Clock clock;
 
     final String oznaka = UUID.randomUUID().toString().substring(0, 8);
     final List<Long> prezentacije = new ArrayList<>();
@@ -59,6 +62,24 @@ class RangTacnostiDbTest {
         jdbc.update("insert into predavanja (predmet_id, grupa_id, rb, datum, tema, posecenost, zavrseno) "
                 + "values (?, ?, 4, curdate(), 'Sile', 0, 0)", predmet.getId(), grupaId);
         predavanjeId = jdbc.queryForObject("select max(id) from predavanja where predmet_id = ?", Long.class, predmet.getId());
+        // izvođenje sa predavanja prima samo studenta na času (spec ekrana predavanja): svi su čekirani
+        for (Long s : List.of(ana, bojan, ceca)) {
+            jdbc.update("insert into cekiranja (predavanje_id, student_id, vreme) values (?, ?, ?)",
+                    predavanjeId, s, LocalDateTime.now(clock));
+        }
+    }
+
+    /**
+     * Gost u izvođenju predavanja iz vremena pre ekrana predavanja (danas takvo izvođenje traži prijavu studenta): ulazi
+     * dok izvođenje privremeno nema predavanje. Rang predavanja i dalje spaja takve goste po imenu.
+     */
+    Long gostIzRanije(IzvodjenjeInfo i, String ime) {
+        jdbc.update("update izvodjenja set predavanje_id = null where id = ?", i.id());
+        try {
+            return ucesnikService.prijavi(i.kod(), ime).info().ucesnikId();
+        } finally {
+            jdbc.update("update izvodjenja set predavanje_id = ? where id = ?", predavanjeId, i.id());
+        }
     }
 
     @AfterEach
@@ -129,7 +150,7 @@ class RangTacnostiDbTest {
         IzvodjenjeInfo i1 = izvodjenjeService.pokreni(p1.id(), new PokreniCmd(true, null, predavanjeId));
         Long u1Ana = ucesnikService.prijavi(i1.kod(), "x", Optional.of(ana)).info().ucesnikId();
         Long u1Bojan = ucesnikService.prijavi(i1.kod(), "x", Optional.of(bojan)).info().ucesnikId();
-        Long u1Mile = ucesnikService.prijavi(i1.kod(), "Mile").info().ucesnikId();
+        Long u1Mile = gostIzRanije(i1, "Mile");
 
         Long r1 = otvoriSledece(i1.id());
         odgovori(i1.id(), u1Ana, r1, opcija(p1, 0, 0));
@@ -172,7 +193,7 @@ class RangTacnostiDbTest {
         IzvodjenjeInfo i2 = izvodjenjeService.pokreni(p2.id(), new PokreniCmd(true, null, predavanjeId));
         Long u2Ana = ucesnikService.prijavi(i2.kod(), "x", Optional.of(ana)).info().ucesnikId();
         Long u2Ceca = ucesnikService.prijavi(i2.kod(), "x", Optional.of(ceca)).info().ucesnikId();
-        Long u2Mile = ucesnikService.prijavi(i2.kod(), " mile ").info().ucesnikId();
+        Long u2Mile = gostIzRanije(i2, " mile ");
         Long r3 = otvoriSledece(i2.id());
         odgovori(i2.id(), u2Ana, r3, opcija(p2, 0, 1));
         odgovori(i2.id(), u2Ceca, r3, opcija(p2, 0, 0));
@@ -335,7 +356,7 @@ class RangTacnostiDbTest {
         PrezentacijaDetails p = prezentacija("Preskočeno", 2);
         jdbc.update("update prezentacije set takmicenje = 1 where id = ?", p.id());
         IzvodjenjeInfo i = izvodjenjeService.pokreni(p.id(), new PokreniCmd(true, null, predavanjeId));
-        Long u = ucesnikService.prijavi(i.kod(), "Zoki").info().ucesnikId();
+        Long u = gostIzRanije(i, "Zoki");
         Long r1 = otvoriSledece(i.id());
         odgovori(i.id(), u, r1, opcija(p, 0, 0));
         k(i.id(), TipKomande.OTVORI_ZATVORI);

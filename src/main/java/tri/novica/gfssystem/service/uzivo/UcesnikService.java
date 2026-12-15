@@ -13,6 +13,7 @@ import tri.novica.gfssystem.entity.uzivo.Izvodjenje;
 import tri.novica.gfssystem.entity.uzivo.StatusIzvodjenja;
 import tri.novica.gfssystem.entity.uzivo.Ucesnik;
 import tri.novica.gfssystem.exceptions.SystemException;
+import tri.novica.gfssystem.repository.AktivnostRepository;
 import tri.novica.gfssystem.repository.StudentRepository;
 import tri.novica.gfssystem.repository.cas.CekiranjeRepository;
 import tri.novica.gfssystem.service.cas.CekiranjeService;
@@ -41,7 +42,10 @@ public class UcesnikService {
     public static final String POTREBNA_PRIJAVA = "Potrebna je prijava studenta.";
     /** Prijavljen student koga je nastavnik izbacio iz ovog izvođenja ne ulazi ponovo (spec studentskog dela 4.7). */
     public static final String IZBACEN = "Izbačen si iz ovog izvođenja.";
-    /** Bodovano izvođenje sa predavanja traži čekiranje na tom predavanju u poslednjih 5 h (spec studentskog dela 4.6). */
+    /**
+     * Izvođenje sa predavanja (bodovano ili ne, spec ekrana predavanja) traži čekiranje na tom predavanju u poslednjih 5 h
+     * ili aktivnost na njemu (nastavnik ga je ručno upisao kao prisutnog).
+     */
     public static final String PRVO_CEKIRANJE = "Prvo se čekiraj: skeniraj QR sa table.";
     /** Spec 2.12: najviše 300 (neizbačenih) učesnika po izvođenju. */
     static final int MAX_UCESNIKA = 300;
@@ -57,6 +61,7 @@ public class UcesnikService {
     private final CekiranjeRepository cekiranjeRepository;
     private final Clock clock;
     private final OznakePonasanja oznake;
+    private final AktivnostRepository aktivnostRepository;
 
     /**
      * Prijavljen učesnik i token za kolačić (token se ne čuva i ne loguje); {@code student}: učesnik je prijavljen
@@ -77,7 +82,8 @@ public class UcesnikService {
     }
 
     /**
-     * Naziv prezentacije aktivnog izvođenja, da li je prijava studenta obavezna (bodovan run) i da li zahtev nosi
+     * Naziv prezentacije aktivnog izvođenja, da li je prijava studenta obavezna (bodovan run ili izvođenje sa predavanja,
+     * {@link #trazePrijavu}) i da li zahtev nosi
      * prijavljenog studenta ({@code imaIdentitet}), i godina upisa grupe predavanja izvođenja (predlog godine na
      * {@code /nalog}; null bez predavanja ili grupe); nepoznat ili završen kod -> 404.
      */
@@ -86,7 +92,7 @@ public class UcesnikService {
         Izvodjenje iz = aktivno(kod);
         Integer godinaUpisa = iz.getPredavanje() == null || iz.getPredavanje().getGrupa() == null ? null
                 : iz.getPredavanje().getGrupa().getGodinaUpisa();
-        return new JavnoIzvodjenjeInfo(iz.getPrezentacija().getNaziv(), iz.isBoduje(), imaIdentitet, godinaUpisa);
+        return new JavnoIzvodjenjeInfo(iz.getPrezentacija().getNaziv(), trazePrijavu(iz), imaIdentitet, godinaUpisa);
     }
 
     /** Učesnik kome pripada token, ako je to učesnik ovog (aktivnog) izvođenja i nije izbačen. */
@@ -107,9 +113,10 @@ public class UcesnikService {
      * 400 za neispravno ime, 409 kad izvođenje već ima 300 učesnika. Sa {@code studentId} (prijavljen student koji
      * postoji) ukucano ime se ignoriše: ime je {@link ImenaUcesnika#imeStudenta} (nikad 400), a učesnik nosi studenta;
      * ako izvođenje već ima neizbačenog učesnika tog studenta, isti red dobija nov token (stari prestaje da važi), bez
-     * novog reda i bez granice od 300. Bez studenta bodovan run je 403, pre provere imena. Student izbačen iz ovog
-     * izvođenja: 403 {@value #IZBACEN}; bodovan run sa predavanja bez čekiranja studenta na njemu u poslednjih 5 h: 403
-     * {@value #PRVO_CEKIRANJE} (i za postojećeg učesnika); obe pre ikakvog upisa. Učesnik koji uđe dok je
+     * novog reda i bez granice od 300. Bez studenta bodovan run ili izvođenje sa predavanja je 403 ({@link #trazePrijavu}),
+     * pre provere imena. Student izbačen iz ovog izvođenja: 403 {@value #IZBACEN}; izvođenje sa predavanja kad student
+     * nije na času (bez čekiranja u poslednjih 5 h i bez aktivnosti na predavanju): 403 {@value #PRVO_CEKIRANJE} (i za
+     * postojećeg učesnika); obe pre ikakvog upisa. Učesnik koji uđe dok je
      * otvorena ZADATAK runda odmah dobija svoj zadatak ({@link ZadatakDodelaService#dodeliNovom}, pod istim zaključanim
      * redom izvođenja; isti student i dalje ima tačno jednu dodelu). Ne menja verziju stanja (verzija raste po komandi),
      * ali objavljuje promenu: broj i imena učesnika.
@@ -140,7 +147,7 @@ public class UcesnikService {
                 .orElseThrow(UcesnikService::nepoznatKod);
         Student student = studentId.flatMap(studentRepository::findById).orElse(null);
         if (student == null) {
-            if (iz.isBoduje()) {
+            if (trazePrijavu(iz)) {
                 throw new SystemException(POTREBNA_PRIJAVA, HttpStatus.FORBIDDEN);
             }
             if (oznake.tokenZabranjen(stariToken, iz)) {
@@ -153,10 +160,8 @@ public class UcesnikService {
                         && oznake.studentIzbacenSaPredavanja(student.getId(), iz.getPredavanje().getId()))) {
             throw new SystemException(IZBACEN, HttpStatus.FORBIDDEN);
         }
-        // učesnik sa drugog telefona prolazi samo uz čekiranje, kao i nov (kod iz WhatsApp grupe ne vodi u bodovano od kuće)
-        if (iz.isBoduje() && iz.getPredavanje() != null && !cekiranjeRepository
-                .existsByPredavanjeIdAndStudentIdAndVremeGreaterThanEqual(iz.getPredavanje().getId(), student.getId(),
-                        LocalDateTime.now(clock).minus(CekiranjeService.NA_CASU))) {
+        // učesnik sa drugog telefona prolazi samo uz čekiranje, kao i nov (kod iz WhatsApp grupe ne vodi na čas od kuće)
+        if (iz.getPredavanje() != null && !naCasu(iz.getPredavanje().getId(), student.getId())) {
             throw new SystemException(PRVO_CEKIRANJE, HttpStatus.FORBIDDEN);
         }
         Optional<Ucesnik> postojeci =
@@ -171,6 +176,24 @@ public class UcesnikService {
             return new Prijavljen(info(u), token, true);
         }
         return novi(iz, ImenaUcesnika.imeStudenta(student), student);
+    }
+
+    /**
+     * Ulazak samo za prijavljenog studenta: bodovan run i svako izvođenje sa predavanja (spec ekrana predavanja: na času su
+     * svi ulogovani, pa se sve vodi po studentu). Izvođenje van predavanja prima i goste.
+     */
+    static boolean trazePrijavu(Izvodjenje iz) {
+        return iz.isBoduje() || iz.getPredavanje() != null;
+    }
+
+    /**
+     * Student je na času predavanja: čekiran u poslednjih {@link CekiranjeService#NA_CASU} ili ima aktivnost na predavanju
+     * (nastavnik ga je ručno upisao; ručni upis ne pravi čekiranje, a uklanjanje prisustva briše i čekiranje i aktivnost).
+     */
+    private boolean naCasu(Long predavanjeId, Long studentId) {
+        return cekiranjeRepository.existsByPredavanjeIdAndStudentIdAndVremeGreaterThanEqual(predavanjeId, studentId,
+                LocalDateTime.now(clock).minus(CekiranjeService.NA_CASU))
+                || aktivnostRepository.existsByPredavanjeIdAndStudentId(predavanjeId, studentId);
     }
 
     /** Nov učesnik pod jedinstvenim imenom od {@code osnova}; pozivalac drži zaključan red izvođenja. */
