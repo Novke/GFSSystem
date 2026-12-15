@@ -46,6 +46,8 @@ class UcesnikServiceTest {
     @Mock StudentRepository studentRepository;
     @Mock ApplicationEventPublisher publisher;
     @Mock ZadatakDodelaService zadatakDodelaService;
+    @Mock tri.novica.gfssystem.repository.cas.CekiranjeRepository cekiranjeRepository;
+    @Mock tri.novica.gfssystem.repository.AktivnostRepository aktivnostRepository;
 
     final MutableClock clock = new MutableClock(T0.atZone(ZONA).toInstant(), ZONA);
     final TokenGenerator tokenGenerator = new TokenGenerator();
@@ -75,8 +77,7 @@ class UcesnikServiceTest {
 
         service = new UcesnikService(izvodjenjeRepository, ucesnikRepository, studentRepository,
                 new ImenaUcesnika(ucesnikRepository), zadatakDodelaService, tokenGenerator, publisher,
-                org.mockito.Mockito.mock(tri.novica.gfssystem.repository.cas.CekiranjeRepository.class), clock,
-                org.mockito.Mockito.mock(OznakePonasanja.class));
+                cekiranjeRepository, clock, org.mockito.Mockito.mock(OznakePonasanja.class), aktivnostRepository);
     }
 
     static Izvodjenje izvodjenje(Long id, String kod, Prezentacija prez) {
@@ -240,7 +241,7 @@ class UcesnikServiceTest {
         tri.novica.gfssystem.entity.Predavanje p = new tri.novica.gfssystem.entity.Predavanje();
         p.setGrupa(g);
         iz.setPredavanje(p);
-        assertEquals(new JavnoIzvodjenjeInfo("Statika 1", false, false, 2025), service.info(KOD, false));
+        assertEquals(new JavnoIzvodjenjeInfo("Statika 1", true, false, 2025), service.info(KOD, false));
         p.setGrupa(null);
         assertNull(service.info(KOD, false).godinaUpisa());
     }
@@ -258,6 +259,73 @@ class UcesnikServiceTest {
         verifyNoInteractions(zadatakDodelaService);
         // pod zaključanim izvođenjem
         verify(izvodjenjeRepository, times(3)).findByIdForUpdate(5L);
+    }
+
+    // ---------------------------------------------------------------- izvođenje sa predavanja (spec ekrana predavanja)
+
+    tri.novica.gfssystem.entity.Predavanje saPredavanjem() {
+        tri.novica.gfssystem.entity.Predavanje p = new tri.novica.gfssystem.entity.Predavanje();
+        p.setId(40L);
+        iz.setPredavanje(p);
+        return p;
+    }
+
+    Student student9() {
+        Student s = new Student();
+        s.setId(9L);
+        s.setIme("Ana");
+        s.setPrezime("Petrović");
+        when(studentRepository.findById(9L)).thenReturn(Optional.of(s));
+        return s;
+    }
+
+    @Test
+    void infoTraziPrijavuZaIzvodjenjeSaPredavanjem() {
+        saPredavanjem();
+        assertTrue(service.info(KOD, false).prijavaObavezna());
+        iz.setPredavanje(null);
+        assertFalse(service.info(KOD, false).prijavaObavezna());
+    }
+
+    @Test
+    void gostNaIzvodjenjuSaPredavanjemJe403() {
+        saPredavanjem();
+        ocekuj(403, UcesnikService.POTREBNA_PRIJAVA, () -> service.prijavi(KOD, "Ana"));
+        ocekuj(403, UcesnikService.POTREBNA_PRIJAVA, () -> service.prijavi(KOD, "", Optional.empty()));
+        verify(ucesnikRepository, never()).save(any());
+    }
+
+    @Test
+    void studentBezCekiranjaIAktivnostiJe403() {
+        saPredavanjem();
+        student9();
+        ocekuj(403, UcesnikService.PRVO_CEKIRANJE, () -> service.prijavi(KOD, "x", Optional.of(9L)));
+        verify(ucesnikRepository, never()).save(any());
+        // granica čekiranja je 5 h unazad od sata servisa
+        verify(cekiranjeRepository).existsByPredavanjeIdAndStudentIdAndVremeGreaterThanEqual(40L, 9L, T0.minusHours(5));
+    }
+
+    @Test
+    void cekiranStudentUlazi() {
+        saPredavanjem();
+        student9();
+        when(cekiranjeRepository.existsByPredavanjeIdAndStudentIdAndVremeGreaterThanEqual(eq(40L), eq(9L), any()))
+                .thenReturn(true);
+        assertTrue(service.prijavi(KOD, "x", Optional.of(9L)).student());
+    }
+
+    @Test
+    void studentSaAktivnoscuUlaziBezCekiranja() {
+        saPredavanjem();
+        student9();
+        when(aktivnostRepository.existsByPredavanjeIdAndStudentId(40L, 9L)).thenReturn(true);
+        assertTrue(service.prijavi(KOD, "x", Optional.of(9L)).student());
+    }
+
+    @Test
+    void gostUlaziUIzvodjenjeBezPredavanja() {
+        assertFalse(service.prijavi(KOD, "Ana").student());
+        verifyNoInteractions(cekiranjeRepository, aktivnostRepository);
     }
 
     @Test
