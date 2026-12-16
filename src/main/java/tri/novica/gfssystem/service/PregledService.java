@@ -219,7 +219,7 @@ public class PregledService {
     }
 
     private static PredmetInfo predmet(Predmet p) {
-        return new PredmetInfo(p.getId(), p.getNaziv());
+        return PredmetInfo.od(p);
     }
 
     /** Bez broja studenata (agenda ga ne prikazuje); null za stare redove bez grupe. */

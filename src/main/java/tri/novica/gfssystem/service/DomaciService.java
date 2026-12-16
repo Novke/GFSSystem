@@ -218,7 +218,7 @@ public class DomaciService {
         Grupa g = d.getGrupa();
         long brojStudenata = g == null ? 0 : studenti.getOrDefault(g.getId(), 0L);
         GrupaInfo grupa = g == null ? null : new GrupaInfo(g.getId(), g.getNaziv(), g.getGodinaUpisa(), brojStudenata);
-        PredmetInfo predmet = new PredmetInfo(d.getPredmet().getId(), d.getPredmet().getNaziv());
+        PredmetInfo predmet = PredmetInfo.od(d.getPredmet());
         Predavanje p = d.getPredavanje();
         DomaciPredavanjeRef predavanje = p == null ? null : new DomaciPredavanjeRef(p.getId(), p.getRb());
         return new DomaciListItem(d.getId(), d.getNaslov(), d.getDatum(), d.getPregledan(), predmet, grupa, predavanje,
