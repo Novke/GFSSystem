@@ -70,9 +70,13 @@ public class McpStudenti {
                                List<OznakaPonasanjaInfo> oznakePonasanja) {
     }
 
-    /** Izmena studenta: {@code null} = bez promene; prazan tekst briše mejl, telefon, datum rođenja ili opštinu. */
+    /**
+     * Izmena studenta: {@code null} = bez promene; prazan tekst briše mejl, telefon, datum rođenja, opštinu ili
+     * vokativ.
+     */
     public record IzmenaStudenta(Long grupaId, String ime, String prezime, String indeks, Integer godina, String email,
-                                 String brojTelefona, String datumRodjenja, String opstina, Boolean stariji) {
+                                 String brojTelefona, String datumRodjenja, String opstina, Boolean stariji,
+                                 String vokativ) {
     }
 
     private final GrupaService grupe;
@@ -178,7 +182,7 @@ public class McpStudenti {
                 datum(iz.datumRodjenja(), s.getDatumRodjenja()),
                 brisiv(iz.opstina(), s.getOpstina()),
                 iz.stariji(),
-                null);
+                iz.vokativ());   // null ostavlja vokativ, prazan tekst ga briše (StudentService.update)
         return bezLicnog(studenti.update(id, cmd));
     }
 

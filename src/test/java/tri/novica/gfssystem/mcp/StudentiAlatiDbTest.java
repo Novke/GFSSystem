@@ -175,6 +175,33 @@ class StudentiAlatiDbTest extends McpDbTestOsnova {
         assertTrue(McpTestKlijent.tekst(los).contains("datumRodjenja"));
     }
 
+    /**
+     * Vokativ za pozdrav: {@code dodaj_studenta} ga prima, {@code student} i {@code studenti} ga vraćaju sirov
+     * ({@code null} kad nije upisan), {@code izmeni_studenta} bez njega ga ostavlja, a prazan tekst ga briše.
+     */
+    @Test
+    void vokativKrozAlate() {
+        Long id = McpTestKlijent.json(ok("dodaj_studenta", arg("serija", SERIJA, "grupaId", grupa, "ime", "Ivan",
+                "prezime", "Vokativić", "indeks", "GD908", "godina", 2031, "vokativ", " Ivane "))).get("id").asLong();
+        assertEquals("Ivane", jdbc.queryForObject("select vokativ from studenti where id = ?", String.class, id));
+        assertEquals("Ivane", McpTestKlijent.json(ok("student", arg("studentId", id))).get("vokativ").asString());
+        assertEquals("Ivane", McpTestKlijent.json(ok("studenti", arg("q", "Vokativić"))).get("stavke").get(0)
+                .get("vokativ").asString());
+        assertTrue(McpTestKlijent.json(ok("student", arg("studentId", ana))).get("vokativ").isNull());
+
+        ok("izmeni_studenta", arg("serija", SERIJA, "studentId", id, "opstina", "Senta"));
+        assertEquals("Ivane", jdbc.queryForObject("select vokativ from studenti where id = ?", String.class, id));
+        ok("izmeni_studenta", arg("serija", SERIJA, "studentId", ana, "vokativ", "Ano"));
+        assertEquals("Ano", jdbc.queryForObject("select vokativ from studenti where id = ?", String.class, ana));
+        ok("izmeni_studenta", arg("serija", SERIJA, "studentId", id, "vokativ", ""));
+        assertNull(jdbc.queryForObject("select vokativ from studenti where id = ?", String.class, id));
+
+        JsonNode dug = mcp.pozovi("izmeni_studenta", arg("serija", SERIJA, "studentId", ana,
+                "vokativ", "a".repeat(41)));
+        String poruka = McpTestKlijent.tekst(dug);
+        assertTrue(McpTestKlijent.greska(dug) && poruka.contains("Vokativ može imati najviše 40 znakova."), poruka);
+    }
+
     @Test
     void beleskaIWaLink() {
         Long b = McpTestKlijent.json(ok("beleska_o_studentu", arg("serija", SERIJA, "studentId", ana, "tekst", "Prva.")))
