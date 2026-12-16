@@ -999,6 +999,19 @@ sends a student (e.g. one who joins the group late) a mail whose button signs th
 - **Tests:** `PozivStudentaRepositoryIT`, `DobrodosliceServisIT` (limits, voiding, one use, parallel clicks), `DobrodoslicaRestIT` (whole chain:
   cookie, 409 teacher, 410, origin), `MejlPorukeTest` (exact text), `CiscenjePrijaveIT`, `McpStudentiNalogTest`, `StudentiAlatiDbTest`, access snapshot.
 
+### Vokativ imena (pozdrav studentu)
+
+Same branch, spec section "Vokativ imena". `studenti.vokativ` (V36, nullable `varchar(40)`): "Ivane", "Savo"; `ime` stays required.
+`Student.vokativIliIme()` (vocative when not blank, else `ime`) is the only greeting source: code mail (`KodServis`), cancelled/held class
+(`MejlObavestavanjeStudenata`), file mail (`MejlFajlova`), welcome (`DobrodosliceServis`), and `StudentJaInfo.vokativ` (last field, resolved, never
+null) for "Zdravo, …!" on the account's Početna. `getVokativ()` stays raw (`null` = not set) in `StudentInfo`, the card `StudentPregledDetails`
+(MapStruct by name), `StudentListItem` and the MCP `student` / `studenti` outputs. Input: optional `vokativ` on `CreateStudentCmd` and
+`UpdateStudentCmd`, cleaned by `StudentService.vokativ` (`Normalizacija.ime`, no visible character = `null`, more than 40 = 400 `Vokativ može
+imati najviše 40 znakova.`, checked in the service too because MCP skips bean validation). In `PUT /studenti/{id}` it behaves like `stariji`,
+not like the other optional fields: a missing field keeps it (an older front), an empty string clears it. The public `/upis` does not ask for
+it. MCP `dodaj_studenta` / `izmeni_studenta` take `vokativ` (empty clears); the tool and the `nastava` guide tell Claude to always estimate it and
+to ask Novica when unsure; existing students get one only through `izmeni_studenta` with his confirmation.
+
 ## Čekiranje (student check-in by QR, studentski deo faza 1)
 
 Spec `docs/superpowers/specs/2026-10-28-studentski-portal-design.md` (deploy repo), section 4; plan next to it. Packages `entity|repository|service|rest|dto/cas`.
@@ -1757,7 +1770,9 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   period). See "Podaci o učenju". `V35` = invitations of the welcome mail (`V35__pozivi_studenata.sql`, branch
   `feature/mejl-dobrodoslice`, provisional until the merge into `staging`; `feature/ucionica-racunari` (`T20`) also wants V35): new table
   `pozivi_studenata` (FK `ON DELETE CASCADE`), additive, an older image ignores it and rollback needs no DB work. See "Mejl dobrodošlice".
-  **Next free version: `V36`.**
+  `V36` = vocative of a student's first name (`V36__vokativ_studenta.sql`, same branch, provisional like V35): nullable `studenti.vokativ`
+  varchar(40), idempotent column guard as in V2; additive, an older image greets by `ime` and rollback needs no DB work. See "Vokativ imena".
+  **Next free version: `V37`.**
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose
