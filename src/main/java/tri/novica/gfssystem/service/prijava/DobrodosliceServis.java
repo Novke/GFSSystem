@@ -123,7 +123,7 @@ public class DobrodosliceServis {
         List<String> predmeti = kontekst.predmeti(kontekst.kontekst(s.getId())).stream()
                 .map(KontekstStudenta.Predmet::naziv).toList();
         String adresa = s.getEmail().trim();
-        dogadjaji.publishEvent(poruke.dobrodoslica(adresa, s.getIme(), poruke.linkDobrodoslice(token),
+        dogadjaji.publishEvent(poruke.dobrodoslica(adresa, s.vokativIliIme(), poruke.linkDobrodoslice(token),
                 p.getIstice().toLocalDate(), IndeksUtil.jeJavniOblik(indeks) ? indeks : null, s.getGodina(), predmeti));
         return new Slanje(new DobrodoslicaInfo(maska.maska(adresa), p.getIstice()), ponisteno);
     }

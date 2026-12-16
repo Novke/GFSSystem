@@ -214,6 +214,22 @@ class DobrodosliceServisIT {
     }
 
     @Test
+    void pozdravJeVokativKadJeUpisanInaceIme() {
+        Student bez = studenti.napravi("ivan.bez@example.test");
+        studenti.imenuj(bez, "Ivan", null);
+        servis.posalji(bez.getId());
+        assertTrue(mejl.cekaj(1).getFirst().telo().startsWith("Zdravo, Ivan!"), mejl.poslate().getFirst().telo());
+
+        mejl.ocisti();
+        Student sa = studenti.napravi("ivan.sa@example.test");
+        studenti.imenuj(sa, "Ivan", "Ivane");
+        servis.posalji(sa.getId());
+        MejlPoruka m = mejl.cekaj(1).getFirst();
+        assertTrue(m.telo().startsWith("Zdravo, Ivane!"), m.telo());
+        assertTrue(m.html().contains("Zdravo, Ivane!"));
+    }
+
+    @Test
     void novPozivPonistavaStari() {
         Student s = studenti.napravi("ana@example.test");
         String prvi = posalji(s);
