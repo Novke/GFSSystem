@@ -974,6 +974,31 @@ Spec: `docs/superpowers/specs/2026-10-19-prijava-design.md` in the wrapper repo 
   `pokusaji` **only by the student-id key**, so tests that create HMAC-keyed rows track and delete their own keys), `PristupBravama` (lock names and wait times).
   `scripts/flyway-provera.sh` hardcodes `fw_<scenario>` databases: on a shared box run a copy that uses `fw_prijava_<scenario>` and `APP_PORT=18092`.
 
+### Mejl dobrodošlice (one-time login link)
+
+Branch `feature/mejl-dobrodoslice` (plan `T32`; spec `docs/superpowers/specs/2026-12-16-mejl-dobrodoslice-design.md` in the deploy repo). The teacher
+sends a student (e.g. one who joins the group late) a mail whose button signs the device in, no password.
+- **Table `pozivi_studenata` (V35):** `student_id` (FK cascade), `token_hes` (SHA-256 of the 32-char `TokenGenerator` token, unique), `kreiran`,
+  `istice` (7 days), `iskoriscen`, `ponisten`. `DobrodosliceServis.posalji` (via `StudentNalogServis.posaljiDobrodoslicu`, `Propagation.NEVER`, 404
+  first): 503 `Slanje mejla trenutno ne radi.`, 429 when the **shared** bucket `KOD_SA_KARTICE` ("Pošalji kod", 20/h in total) is full, then under
+  the locked student row 409 `Student nema mejl.`, voids the student's active invitations, stores only the hash and publishes the mail
+  (`MejlPoruke.dobrodoslica`, after commit). Returns `DobrodoslicaInfo {mejl (mask), istice}`, never the link.
+- **Link** `<first https gfs.front.url, else first entry>/nalog/dobrodoslica#<token>` (`MejlPoruke.linkDobrodoslice`): the token is in the
+  fragment (no server log, no `Referer`); the front page consumes it only on the button, so mail scanners that open links spend nothing.
+- **Mail** (`MejlSablon.Sadrzaj` has an optional `Dugme`; the only link the template ever renders): subjects of the student's groups
+  (`KontekstStudenta.predmeti`, the account's tab Predmeti), validity date, where the materials are, how to sign in later (`smer GD, broj N i
+  godinu Y` from the canonical index, or a general sentence when the index is not `jeJavniOblik`), home-screen tip. Subject `Dobrodošlica u GFS`.
+- **`POST /public/nalog/poziv {token}`** (ANONIMNO, origin check applies, not on the RACUNAR list): 409 `Odjavi se kao nastavnik.` with a teacher
+  session (token untouched), 429 after 20 failures per IP and hour (bucket `KOD_GRESKA_IP`, shared with wrong codes, checked before the token), then
+  one `READ COMMITTED` transaction under the locked invitation row: unknown, malformed, expired, used or voided are all 410
+  `Link je istekao ili je već iskorišćen.` (and counted), else `iskoriscen` is set; the controller logs out this browser's previous device and signs
+  in with `NacinPrijave.KOD` (365 days). No new enum values in `VrstaPokusaja`, `NacinPrijave` or `NacinKoda` (an older image reads every row).
+- `POST /studenti/{id}/nalog/dobrodoslica` (ADMIN) returns 200 `{mejl, istice}`; MCP `nalog_studenta` radnja `POSALJI_DOBRODOSLICU` (card) returns
+  `{poslato, mejl, istice}`; `DobrodosliceServis` is a forbidden class for MCP (`McpOpsegTest`). `CiscenjePrijave` deletes invitations expired or
+  used more than 30 days ago. Logs: ids and IP only, never the token, link, address or name.
+- **Tests:** `PozivStudentaRepositoryIT`, `DobrodosliceServisIT` (limits, voiding, one use, parallel clicks), `DobrodoslicaRestIT` (whole chain:
+  cookie, 409 teacher, 410, origin), `MejlPorukeTest` (exact text), `CiscenjePrijaveIT`, `McpStudentiNalogTest`, `StudentiAlatiDbTest`, access snapshot.
+
 ## Čekiranje (student check-in by QR, studentski deo faza 1)
 
 Spec `docs/superpowers/specs/2026-10-28-studentski-portal-design.md` (deploy repo), section 4; plan next to it. Packages `entity|repository|service|rest|dto/cas`.
@@ -1729,7 +1754,10 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   CASCADE`) and nullable `vezbanja.nivo`, `razlog`, `prva_provera`, `poslednja_provera`, `resenje_vreme`, `prvo_uneto`; idempotent and additive (an
   older image ignores the tables and columns and records nothing; rollback needs no DB work, but during a rollback window the pre-V34 image's hourly
   `CiscenjePrijave` again deletes untouched practice draws older than 30 days, so the skipped-task data this release keeps is lost for that
-  period). See "Podaci o učenju". **Next free version: `V35`.**
+  period). See "Podaci o učenju". `V35` = invitations of the welcome mail (`V35__pozivi_studenata.sql`, branch
+  `feature/mejl-dobrodoslice`, provisional until the merge into `staging`; `feature/ucionica-racunari` (`T20`) also wants V35): new table
+  `pozivi_studenata` (FK `ON DELETE CASCADE`), additive, an older image ignores it and rollback needs no DB work. See "Mejl dobrodošlice".
+  **Next free version: `V36`.**
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose
