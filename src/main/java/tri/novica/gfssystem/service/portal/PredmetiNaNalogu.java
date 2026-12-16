@@ -39,7 +39,7 @@ public class PredmetiNaNalogu {
             int prisutan = (int) predavanja.stream().filter(x -> x.aktivnost() != null).count();
             int tipova = vezbanje.stablo(k, p.id()).stream().mapToInt(t -> t.tipovi().size()).sum();
             rez.add(new PredmetStudenta(p.id(), p.naziv(), prisutan, predavanja.size(), tipova,
-                    objavaOcena.objavljenoZa(k, p.id())));
+                    objavaOcena.objavljenoZa(k, p.id()), p.sifra()));
         }
         return rez;
     }

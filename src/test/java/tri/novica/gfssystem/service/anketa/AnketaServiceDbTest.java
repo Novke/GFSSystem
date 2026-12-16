@@ -381,7 +381,7 @@ class AnketaServiceDbTest {
         assertTrue(anin.prima(zahtev));
         assertTrue(zahtev.hitno());
         assertEquals(60, zahtev.ttlSekundi());
-        assertEquals("{\"naslov\":\"Anketa: Da li vam treba pauza?\",\"tekst\":\"Dodirni i glasaj.\",\"putanja\":\"nalog/cas\","
+        assertEquals("{\"naslov\":\"Anketa: Da li vam treba pauza?\",\"tekst\":\"Dodirni i glasaj.\",\"putanja\":\"student/cas\","
                 + "\"oznaka\":\"anketa-cas\",\"vrsta\":\"ANKETA_CAS\"}", anin.desifruj(zahtev));
         assertEquals(List.of("ANKETA_CAS"), vrste(ana, a.id()));
         assertEquals(List.of("ANKETA_CAS"), vrste(bora, a.id()), "red zvona i bez push-a");

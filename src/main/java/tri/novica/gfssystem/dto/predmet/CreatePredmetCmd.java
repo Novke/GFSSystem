@@ -9,4 +9,6 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class CreatePredmetCmd {
     private String naziv;
+    /** Obavezna šifra (2-6 znakova A-Z i 0-9, bar jedno slovo); čuva se velikim slovima. */
+    private String sifra;
 }

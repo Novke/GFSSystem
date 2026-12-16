@@ -344,7 +344,7 @@ public class PredavanjeService {
         Grupa g = p.getGrupa();
         long brojStudenata = g == null ? 0 : studenti.getOrDefault(g.getId(), 0L);
         GrupaInfo grupa = g == null ? null : new GrupaInfo(g.getId(), g.getNaziv(), g.getGodinaUpisa(), brojStudenata);
-        PredmetInfo predmet = new PredmetInfo(p.getPredmet().getId(), p.getPredmet().getNaziv());
+        PredmetInfo predmet = PredmetInfo.od(p.getPredmet());
         return new PredavanjeListItem(p.getId(), p.getRb(), p.getDatum(), p.getTema(), p.getZavrseno(), predmet, grupa,
                 prisutni.getOrDefault(p.getId(), 0L), stariji.getOrDefault(p.getId(), 0L), brojStudenata);
     }

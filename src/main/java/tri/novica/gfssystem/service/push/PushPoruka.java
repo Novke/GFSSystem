@@ -8,8 +8,8 @@ import java.util.Map;
 
 /**
  * Sadržaj push poruke (ugovor API-ja, "Sadržaj push poruke"): JSON {@code {naslov, tekst, putanja, oznaka[, vrsta]}} koji
- * service worker prikazuje. {@code putanja} je relativna putanja aplikacije ({@code nalog}, {@code nalog/cas},
- * {@code nalog/predmet/<id>}, {@code raspored/termini?od=<datum>}, {@code ?obavestenja=otvori} ili prazna), nikad pun URL;
+ * service worker prikazuje. {@code putanja} je relativna putanja aplikacije ({@code student}, {@code student/cas},
+ * {@code student/predmet/<id>} (stabilan oblik sa brojem; front ga prevodi u adresu sa šifrom), {@code raspored/termini?od=<datum>}, {@code ?obavestenja=otvori} ili prazna), nikad pun URL;
  * {@code oznaka} zamenjuje staro obaveštenje iste oznake na telefonu. {@code vrsta} je ime vrste reda zvona studenta
  * ({@code VrstaStudentskogObavestenja}, npr. {@code OTKAZAN_CAS}) ili {@code PROBA} za probno obaveštenje studentu: po njoj
  * service worker beleži dodir obaveštenja (spec podataka o učenju 4.1); poruke nastavniku je nemaju, i tada je JSON bajt po

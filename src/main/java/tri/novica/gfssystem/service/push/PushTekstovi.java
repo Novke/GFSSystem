@@ -36,7 +36,7 @@ public final class PushTekstovi {
         return t.predmet() + ", " + danIDatum(t.datum()) + " u " + TerminOpis.hhmm(t.pocetak()) + ".";
     }
 
-    /** Otkazan čas ili "ipak se održava" (6.2): putanja {@code nalog} (tab Čas), oznaka po terminu (vraćanje zamenjuje otkazivanje). */
+    /** Otkazan čas ili "ipak se održava" (6.2): putanja {@code student} (Početna), oznaka po terminu (vraćanje zamenjuje otkazivanje). */
     public static PushPoruka promena(PromenaTermina p) {
         TerminOpis t = p.termin();
         String oznaka = "cas-" + t.stavkaId() + "-" + t.datum();
@@ -45,9 +45,9 @@ public final class PushTekstovi {
             if (p.napomena() != null && !p.napomena().isBlank()) {
                 tekst += " " + skrati(p.napomena().strip(), MAX_NAPOMENA);
             }
-            return poruka("Čas je otkazan", tekst, "nalog", oznaka);
+            return poruka("Čas je otkazan", tekst, "student", oznaka);
         }
-        return poruka("Čas se ipak održava", termin(t), "nalog", oznaka);
+        return poruka("Čas se ipak održava", termin(t), "student", oznaka);
     }
 
     /** Jedan sutrašnji termin u podsetniku. */
@@ -62,14 +62,14 @@ public final class PushTekstovi {
             b.append(TerminOpis.hhmm(t.pocetak())).append(' ').append(t.predmet());
         }
         String spisak = skrati(b.toString(), MAX_TEKST - " Vidimo se!".length() - 1);
-        return poruka(termini.size() == 1 ? "Sutra imaš čas" : "Sutra imaš časove", spisak + ". Vidimo se!", "nalog/cas",
+        return poruka(termini.size() == 1 ? "Sutra imaš čas" : "Sutra imaš časove", spisak + ". Vidimo se!", "student/cas",
                 "podsetnik-" + sutra);
     }
 
     /** Ocene objavljene ili ažurirane (6.3), bez broja. */
     public static PushPoruka ocene(Long predmetId, String predmet, boolean ponovo) {
         return poruka(ponovo ? "Ocene su ažurirane" : "Ocene su objavljene", predmet + ": pogledaj predlog ocene.",
-                "nalog/predmet/" + predmetId, "ocene-" + predmetId);
+                "student/predmet/" + predmetId, "ocene-" + predmetId);
     }
 
     /**
@@ -86,7 +86,7 @@ public final class PushTekstovi {
             tekst = tipova == 1 ? "Dostupan je 1 nov tip za vežbanje."
                     : (paukal(tipova) ? "Dostupna su " : "Dostupno je ") + tipova(tipova) + " za vežbanje.";
         }
-        return poruka("Posle današnjeg časa", tekst, predmetId == null ? "nalog" : "nalog/predmet/" + predmetId,
+        return poruka("Posle današnjeg časa", tekst, predmetId == null ? "student" : "student/predmet/" + predmetId,
                 "posle-casa-" + datum);
     }
 
@@ -128,13 +128,13 @@ public final class PushTekstovi {
      * telefonu). Nikad imena ni brojevi glasova.
      */
     public static PushPoruka anketaNaCasu(String pitanje) {
-        return poruka(naslovAnkete(pitanje), "Dodirni i glasaj.", "nalog/cas", "anketa-cas");
+        return poruka(naslovAnkete(pitanje), "Dodirni i glasaj.", "student/cas", "anketa-cas");
     }
 
     /** Anketa za grupu ({@code ANKETA}): rok u tekstu ({@code Glasaj do čet 30.10. u 20:00.}), putanja Početna, oznaka po anketi. */
     public static PushPoruka anketaGrupe(long anketaId, String pitanje, LocalDateTime rok) {
         return poruka(naslovAnkete(pitanje), "Glasaj do " + danIDatum(rok.toLocalDate()) + " u "
-                + TerminOpis.hhmm(rok.toLocalTime()) + ".", "nalog/pocetna", "anketa-" + anketaId);
+                + TerminOpis.hhmm(rok.toLocalTime()) + ".", "student/pocetna", "anketa-" + anketaId);
     }
 
     private static String naslovAnkete(String pitanje) {
@@ -143,12 +143,12 @@ public final class PushTekstovi {
     }
 
     /**
-     * Probno obaveštenje (ugovor API-ja): studentu putanja {@code nalog} i vrsta {@code PROBA} (service worker beleži dodir
+     * Probno obaveštenje (ugovor API-ja): studentu putanja {@code student} i vrsta {@code PROBA} (service worker beleži dodir
      * kao {@code OBAVESTENJE_DODIR} sa detaljem {@code proba}, pa se proba telefona posle izdanja vidi u dnevniku), nastavniku
      * prazna putanja (kontrolna tabla) i bez vrste (dodir van naloga se ne beleži), JSON kao ranije.
      */
     public static PushPoruka proba(boolean student) {
-        return new PushPoruka("GFS radi", "Obaveštenja na ovom uređaju su uključena.", student ? "nalog" : "", "proba",
+        return new PushPoruka("GFS radi", "Obaveštenja na ovom uređaju su uključena.", student ? "student" : "", "proba",
                 student ? VRSTA_PROBA : null);
     }
 

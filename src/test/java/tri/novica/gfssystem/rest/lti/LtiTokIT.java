@@ -282,7 +282,7 @@ class LtiTokIT {
     String parZa(String sub) throws Exception {
         Pocetak p = prijava();
         MockHttpServletResponse r = start(p, token(p, sub, b -> {}));
-        preusmerava(r, "/nalog/moodle");
+        preusmerava(r, "/student/moodle");
         return vrednost(postavljen(r, Kolacici.LTI_PAR));
     }
 
@@ -391,13 +391,13 @@ class LtiTokIT {
         Pocetak drugi = pocetak(r);
         assertEquals(prvi.kolacic(), drugi.kolacic());
         assertNotEquals(prvi.state(), drugi.state());
-        preusmerava(start(prvi, token(prvi, "u-" + UUID.randomUUID(), b -> {})), "/nalog/moodle");
-        preusmerava(start(drugi, token(drugi, "u-" + UUID.randomUUID(), b -> {})), "/nalog/moodle");
+        preusmerava(start(prvi, token(prvi, "u-" + UUID.randomUUID(), b -> {})), "/student/moodle");
+        preusmerava(start(drugi, token(drugi, "u-" + UUID.randomUUID(), b -> {})), "/student/moodle");
     }
 
     @Test
     void nepoznataIliIskljucenaRegistracija() throws Exception {
-        String greska = "/nalog/moodle?greska=nepoznata-registracija";
+        String greska = "/student/moodle?greska=nepoznata-registracija";
         for (MockHttpServletRequestBuilder b : List.of(
                 get("/public/lti/prijava").param("iss", "https://nepoznat.example.test").param("login_hint", "1")
                         .param("client_id", reg.clientId()).param("lti_deployment_id", reg.deploymentId()),
@@ -425,7 +425,7 @@ class LtiTokIT {
                 .param("client_id", reg.clientId()).param("lti_deployment_id", reg.deploymentId()))
                 .andReturn().getResponse();
         assertEquals(302, r.getStatus());
-        assertEquals("/nalog/moodle?greska=nepodrzana-poruka", r.getHeader(HttpHeaders.LOCATION));
+        assertEquals("/student/moodle?greska=nepodrzana-poruka", r.getHeader(HttpHeaders.LOCATION));
     }
 
     // ---------------------------------------------------------------- launch: ishodi
@@ -437,7 +437,7 @@ class LtiTokIT {
         vezi(s, sub);
         Pocetak p = prijava();
         MockHttpServletResponse r = start(p, token(p, sub, b -> {}));
-        preusmerava(r, "/nalog");
+        preusmerava(r, "/student");
         String setCookie = postavljen(r, Kolacici.STUDENT);
         assertTrue(setCookie.contains("SameSite=Lax") && setCookie.contains("Max-Age=43200"), setCookie);
         assertFalse(postavlja(r, Kolacici.LTI_PAR));
@@ -464,7 +464,7 @@ class LtiTokIT {
         String sub = "moodle-sub-" + UUID.randomUUID();
         Pocetak p = prijava();
         MockHttpServletResponse r = start(p, token(p, sub, b -> {}));
-        preusmerava(r, "/nalog/moodle");
+        preusmerava(r, "/student/moodle");
         assertFalse(postavlja(r, Kolacici.STUDENT));
         String setCookie = postavljen(r, Kolacici.LTI_PAR);
         assertTrue(setCookie.contains("SameSite=Lax"), setCookie);
@@ -496,7 +496,7 @@ class LtiTokIT {
 
         Pocetak drugi = prijava();
         MockHttpServletResponse d = start(drugi, token(drugi, sub, b -> {}));
-        preusmerava(d, "/nalog");
+        preusmerava(d, "/student");
         assertTrue(postavlja(d, Kolacici.STUDENT));
         assertFalse(izlaz.getAll().contains(sub), "sub ne sme u log");
         assertFalse(izlaz.getAll().contains("Ana Anić"), "ime ne sme u log");
@@ -507,7 +507,7 @@ class LtiTokIT {
         Pocetak p = prijava();
         String t = potpisi(claims(p, "nastavnik-sub", INSTRUCTOR, LEARNER).build(), kljucPlatforme);
         MockHttpServletResponse r = start(p, t);
-        preusmerava(r, "/nalog/moodle?uloga=nastavnik");
+        preusmerava(r, "/student/moodle?uloga=nastavnik");
         assertFalse(postavlja(r, Kolacici.STUDENT));
         assertFalse(postavlja(r, Kolacici.LTI_PAR));
         assertFalse(postavlja(r, Kolacici.NASTAVNIK));
@@ -520,7 +520,7 @@ class LtiTokIT {
         Pocetak p = prijava();
         String t = potpisi(claims(p, "admin-sub",
                 "http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator").build(), kljucPlatforme);
-        preusmerava(start(p, t), "/nalog/moodle?uloga=nastavnik");
+        preusmerava(start(p, t), "/student/moodle?uloga=nastavnik");
     }
 
     @Test
@@ -528,7 +528,7 @@ class LtiTokIT {
         Pocetak p = prijava();
         String t = potpisi(claims(p, "gost", "http://purl.imsglobal.org/vocab/lis/v2/membership#Mentor").build(),
                 kljucPlatforme);
-        preusmerava(start(p, t), "/nalog/moodle?greska=nepodrzana-poruka");
+        preusmerava(start(p, t), "/student/moodle?greska=nepodrzana-poruka");
     }
 
     @Test
@@ -539,14 +539,14 @@ class LtiTokIT {
                         .param("state", p.state()).param("id_token", token(p, "u-" + UUID.randomUUID(), b -> {}))
                         .cookie(new Cookie(Kolacici.LTI, p.kolacic())))
                 .andReturn().getResponse();
-        preusmerava(r, "/nalog/moodle");
+        preusmerava(r, "/student/moodle");
     }
 
     @Test
     void startSaTudjimOriginomNemaCorsZaglavljaINijeOdbijen() throws Exception {
         Pocetak p = prijava();
         MockHttpServletResponse r = start(p, token(p, "u-" + UUID.randomUUID(), b -> {}));
-        preusmerava(r, "/nalog/moodle");
+        preusmerava(r, "/student/moodle");
         assertNull(r.getHeader("Access-Control-Allow-Origin"));
         assertNull(r.getHeader("Access-Control-Allow-Credentials"));
     }
@@ -554,7 +554,7 @@ class LtiTokIT {
     // ---------------------------------------------------------------- launch: greške
 
     void greska(MockHttpServletResponse r, String kod) {
-        preusmerava(r, "/nalog/moodle?greska=" + kod);
+        preusmerava(r, "/student/moodle?greska=" + kod);
         assertFalse(postavlja(r, Kolacici.STUDENT), "greška ne prijavljuje");
         assertFalse(postavlja(r, Kolacici.LTI_PAR), "greška ne započinje povezivanje");
     }
@@ -589,7 +589,7 @@ class LtiTokIT {
         razlog(izlaz, od, "azp");
         Pocetak c = prijava();
         preusmerava(start(c, token(c, "u-" + UUID.randomUUID(),
-                b -> b.audience(List.of(reg.clientId(), "drugi")).claim("azp", reg.clientId()))), "/nalog/moodle");
+                b -> b.audience(List.of(reg.clientId(), "drugi")).claim("azp", reg.clientId()))), "/student/moodle");
         // azp i uz jedan aud mora biti Client ID
         Pocetak d = prijava();
         od = izlaz.getAll().length();
@@ -601,7 +601,7 @@ class LtiTokIT {
     void istiStateDrugiPut() throws Exception {
         Pocetak p = prijava();
         String t = token(p, "u-" + UUID.randomUUID(), b -> {});
-        preusmerava(start(p, t), "/nalog/moodle");
+        preusmerava(start(p, t), "/student/moodle");
         greska(start(p, t), "istekla-sesija");
     }
 
@@ -623,7 +623,7 @@ class LtiTokIT {
             kreni.countDown();
             int uspesnih = 0;
             for (Future<String> x : f) {
-                if ("/nalog/moodle".equals(x.get(120, TimeUnit.SECONDS))) uspesnih++;
+                if ("/student/moodle".equals(x.get(120, TimeUnit.SECONDS))) uspesnih++;
             }
             assertEquals(1, uspesnih);
         } finally {
@@ -678,7 +678,7 @@ class LtiTokIT {
         // u okviru leeway-a od 60 s: prolazi
         Pocetak e = prijava();
         preusmerava(start(e, token(e, "u-" + UUID.randomUUID(), x -> x.expirationTime(Date.from(sada.minusSeconds(20)))
-                .issueTime(Date.from(sada.minusSeconds(80))))), "/nalog/moodle");
+                .issueTime(Date.from(sada.minusSeconds(80))))), "/student/moodle");
     }
 
     @Test
@@ -728,11 +728,11 @@ class LtiTokIT {
     @Test
     void rotacijaKljucaPlatformeSeHvataNaNepoznatKid() throws Exception {
         Pocetak a = prijava();
-        preusmerava(start(a, token(a, "u-" + UUID.randomUUID(), b -> {})), "/nalog/moodle");
+        preusmerava(start(a, token(a, "u-" + UUID.randomUUID(), b -> {})), "/student/moodle");
         RSAKey novi = new RSAKeyGenerator(2048).keyID("moodle-kljuc-2").generate();
         JWKS.put(jwksPutanja, new JWKSet(List.of(kljucPlatforme.toPublicJWK(), novi.toPublicJWK())).toString());
         Pocetak b = prijava();
-        preusmerava(start(b, potpisi(claims(b, "u-" + UUID.randomUUID()).build(), novi)), "/nalog/moodle");
+        preusmerava(start(b, potpisi(claims(b, "u-" + UUID.randomUUID()).build(), novi)), "/student/moodle");
     }
 
     @Test
@@ -794,7 +794,7 @@ class LtiTokIT {
         Pocetak p = prijava();
         String podmetnut = new TokenGenerator().novi();
         preusmerava(start(p.state(), token(p, "u-" + UUID.randomUUID(), b -> {}),
-                new Cookie(Kolacici.LTI, podmetnut), new Cookie(Kolacici.LTI, p.kolacic())), "/nalog/moodle");
+                new Cookie(Kolacici.LTI, podmetnut), new Cookie(Kolacici.LTI, p.kolacic())), "/student/moodle");
     }
 
     @Test
@@ -840,7 +840,7 @@ class LtiTokIT {
         greska(start(p.state(), token(p, "u1", b -> {}), new Cookie("gfs_lti", p.kolacic())), "bez-kolacica");
         Pocetak q = prijava();
         preusmerava(start(q.state(), token(q, "u-" + UUID.randomUUID(), b -> {}),
-                new Cookie("__Host-gfs_lti", q.kolacic())), "/nalog/moodle");
+                new Cookie("__Host-gfs_lti", q.kolacic())), "/student/moodle");
     }
 
     @Test
@@ -1020,7 +1020,7 @@ class LtiTokIT {
 
         Pocetak p = prijava();
         MockHttpServletResponse r = start(p, token(p, "aB", b -> {}));
-        preusmerava(r, "/nalog");
+        preusmerava(r, "/student");
         String student = vrednost(postavljen(r, Kolacici.STUDENT));
         mvc.perform(get("/public/nalog/ja").cookie(new Cookie(Kolacici.STUDENT, student)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.indeks").value(prvi.getIndeks()));

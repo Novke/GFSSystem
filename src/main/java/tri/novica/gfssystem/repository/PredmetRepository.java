@@ -32,4 +32,7 @@ public interface PredmetRepository extends JpaRepository<Predmet, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Predmet p where p.id = :id")
     Optional<Predmet> findByIdForUpdate(@Param("id") Long id);
+
+    /** Predmet sa ovom (kanonskom) šifrom, za proveru jedinstvenosti. */
+    Optional<Predmet> findBySifra(String sifra);
 }

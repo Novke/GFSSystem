@@ -22,13 +22,13 @@ public class MejlPoruke {
     private static final int MAX_IME = 40;
 
     private final String logoUrl;
-    /** Adresa naloga studenta ({@code <prvi https URL iz gfs.front.url>/nalog}), ili null bez https URL-a. */
+    /** Adresa naloga studenta ({@code <prvi https URL iz gfs.front.url>/student}), ili null bez https URL-a. */
     private final String nalogUrl;
 
     public MejlPoruke(@Value("${gfs.front.url:}") String frontUrl) {
         this.logoUrl = logo(frontUrl);
         String l = this.logoUrl;
-        this.nalogUrl = l == null ? null : l.substring(0, l.length() - LOGO.length()) + "nalog";
+        this.nalogUrl = l == null ? null : l.substring(0, l.length() - LOGO.length()) + "student";
     }
 
     /**

@@ -1,7 +1,7 @@
 package tri.novica.gfssystem.service.lti;
 
 /**
- * Kodovi grešaka ulaska iz Moodle-a (spec 8.3): backend preusmerava na {@code /nalog/moodle?greska=<kod>}, a front ima
+ * Kodovi grešaka ulaska iz Moodle-a (spec 8.3): backend preusmerava na {@code /student/moodle?greska=<kod>}, a front ima
  * poruku za svaki kod. Detalj ide samo u log (bez claim vrednosti).
  */
 public enum LtiGreska {
@@ -28,6 +28,6 @@ public enum LtiGreska {
 
     /** Relativno preusmerenje na stranicu fronta sa porukom za ovaj kod. */
     public String location() {
-        return "/nalog/moodle?greska=" + kod;
+        return "/student/moodle?greska=" + kod;
     }
 }

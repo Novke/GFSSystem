@@ -1634,6 +1634,23 @@ fixed at the merge, see "Database").
   `PushTekstoviTest.jsonNosiVrstuSamoKadJeIma` (student test push `PROBA`, teacher none), `PushDbTest.probaStizeSifrovanaSaVapidZaglavljem` and the
   `PristupMatricaTest` snapshot.
 
+## Šifra predmeta i adrese `/student` (code of a subject)
+
+Spec `docs/superpowers/specs/2026-12-07-sifra-predmeta-student-design.md` (deploy repo), plan next to it. The student account moved from
+`/nalog` to `/student` on the front (`/student/<šifra>/ispiti` instead of `/nalog/predmet/1?deo=ispiti`); the backend API stays by id.
+- **Code (`Predmet.sifra`, V35):** 2-6 characters `A-Z0-9` with at least one letter, stored upper case (`utility/SifraPredmeta.proveri`: strip,
+  `toUpperCase(Locale.ROOT)`; 400 `Šifra je obavezna.` / `Šifra ima 2 do 6 znakova: slova A-Z i cifre, bar jedno slovo.`), never one of the reserved
+  route words (`REZERVISANE`: CAS, JA, MOODLE, NALOG, UPIS, UZIVO, POMOC, ODJAVA, TEST; 400 `Šifra X je rezervisana.`; a new account route word
+  must be added there and in the front list), unique (409 `Šifra X je zauzeta.`, also from the unique index in a race). Required on
+  `POST /predmeti` (`CreatePredmetCmd.sifra`); set or changed by `PATCH /predmeti/{id}/sifra` (`SifraPredmetaCmd`, key required, unknown field 400;
+  the same code is 200 without a change; a code is never removed). Old subjects have `null` until the teacher sets one.
+- **Where it travels:** `PredmetInfo.sifra` (every teacher DTO that nests a subject), `PredmetStudenta.sifra` (`GET /public/nalog/predmeti`, the
+  front resolves `/student/<šifra>` with it), `McpPredmetKontekst.sifra` (`kontekst`).
+- **Server-sent links stay by id:** push and bell `putanja` (`PushTekstovi`) are `student`, `student/cas`, `student/predmet/<id>`, LTI redirects
+  `/student`, `/student/moodle[?...]`, the login mail links `<front>/student`; never a code, so changing a code breaks no sent link. The front
+  keeps `/nalog/**` as a permanent redirect (installed PWAs, old mails and pushes).
+- Tests: `SifraPredmetaTest`, `PredmetSifraIT` (whole chain), the access snapshot (`PATCH /predmeti/{id}/sifra ADMIN`).
+
 ## Build & Run
 
 ```bash
@@ -1729,7 +1746,9 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   CASCADE`) and nullable `vezbanja.nivo`, `razlog`, `prva_provera`, `poslednja_provera`, `resenje_vreme`, `prvo_uneto`; idempotent and additive (an
   older image ignores the tables and columns and records nothing; rollback needs no DB work, but during a rollback window the pre-V34 image's hourly
   `CiscenjePrijave` again deletes untouched practice draws older than 30 days, so the skipped-task data this release keeps is lost for that
-  period). See "Podaci o učenju". **Next free version: `V35`.**
+  period). See "Podaci o učenju". `V35` = šifra predmeta (`V35__sifra_predmeta.sql`, branch `feature/sifra-predmeta-student`: nullable
+  `predmeti.sifra` varchar(6) with the unique index `uk_predmeti_sifra`; additive, an older image ignores it). See "Šifra predmeta".
+  **Next free version: `V36`.**
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose
