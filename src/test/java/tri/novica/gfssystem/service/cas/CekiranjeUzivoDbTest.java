@@ -24,9 +24,10 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Uživo uz čekiranje (spec studentskog dela 4.6, 4.7), nad pravom bazom: izbačen prijavljen student ne ulazi ponovo,
- * bodovano izvođenje sa predavanja traži čekiranje, a konzola broji očekivane (učesnici plus čekirani koji nisu ušli).
- * {@code boduje} se uključuje JDBC-om, kao u {@code UcesnikIdentitetDbTest}.
+ * Uživo uz čekiranje (spec studentskog dela 4.6, 4.7; spec ekrana predavanja), nad pravom bazom: izbačen prijavljen student
+ * ne ulazi ponovo, svako izvođenje sa predavanja (bodovano ili ne) prima samo prijavljenog studenta koji je na času
+ * (čekiran u poslednjih 5 h ili ručno upisan kao prisutan), a konzola broji očekivane (učesnici plus čekirani koji nisu
+ * ušli). {@code boduje} se uključuje JDBC-om, kao u {@code UcesnikIdentitetDbTest}.
  */
 @SpringBootTest
 class CekiranjeUzivoDbTest {
@@ -90,6 +91,7 @@ class CekiranjeUzivoDbTest {
 
     @Test
     void izbacenPrijavljenStudent403() {
+        cekiraj(ana);
         UcesnikService.Prijavljen u = ucesnikService.prijavi(iz.kod(), "x", Optional.of(ana));
         izvodjenjeService.izbaci(iz.id(), u.info().ucesnikId());
         ocekuj403(UcesnikService.IZBACEN, () -> ucesnikService.prijavi(iz.kod(), "x", Optional.of(ana)));
@@ -98,10 +100,12 @@ class CekiranjeUzivoDbTest {
 
     @Test
     void izbacenKucanoImeRadiKaoDanas() {
-        UcesnikService.Prijavljen u = ucesnikService.prijavi(iz.kod(), "Gost", Optional.empty());
-        izvodjenjeService.izbaci(iz.id(), u.info().ucesnikId());
-        assertNotNull(ucesnikService.prijavi(iz.kod(), "Gost", Optional.empty()).token());
-        assertEquals(2, brojUcesnika(iz));
+        // gost postoji samo van predavanja
+        IzvodjenjeInfo bez = pokreni(null);
+        UcesnikService.Prijavljen u = ucesnikService.prijavi(bez.kod(), "Gost", Optional.empty());
+        izvodjenjeService.izbaci(bez.id(), u.info().ucesnikId());
+        assertNotNull(ucesnikService.prijavi(bez.kod(), "Gost", Optional.empty()).token());
+        assertEquals(2, brojUcesnika(bez));
     }
 
     // ---------------------------------------------------------------- bodovano traži čekiranje
@@ -124,13 +128,22 @@ class CekiranjeUzivoDbTest {
     }
 
     @Test
-    void bodovanoCekiranjeStarijeOd5h403() {
+    void bodovanoCekiranjeStarijeOd5hBezAktivnosti403() {
         boduje(iz);
         cekiraj(ana);
         ucesnikService.prijavi(iz.kod(), "x", Optional.of(ana));
         d.vremeCekiranja(predavanje, ana, LocalDateTime.now(clock).minusHours(5).minusMinutes(1));
-        // i postojeći učesnik (drugi telefon) mora biti čekiran
+        jdbc.update("delete from aktivnosti where predavanje_id = ? and student_id = ?", predavanje, ana);
+        // i postojeći učesnik (drugi telefon) mora biti na času
         ocekuj403(UcesnikService.PRVO_CEKIRANJE, () -> ucesnikService.prijavi(iz.kod(), "x", Optional.of(ana)));
+    }
+
+    @Test
+    void cekiranjeStarijeOd5hSaPrisustvomUlazi() {
+        // čekiranje upisuje PRISUSTVO; dok je prisustvo na predavanju, student je na času i posle 5 h
+        cekiraj(ana);
+        d.vremeCekiranja(predavanje, ana, LocalDateTime.now(clock).minusHours(6));
+        assertTrue(ucesnikService.prijavi(iz.kod(), "x", Optional.of(ana)).student());
     }
 
     @Test
@@ -149,8 +162,31 @@ class CekiranjeUzivoDbTest {
     }
 
     @Test
-    void nebodovanoBezCekiranjaUlazi() {
+    void nebodovanoSaPredavanjaBezCekiranja403() {
+        ocekuj403(UcesnikService.PRVO_CEKIRANJE, () -> ucesnikService.prijavi(iz.kod(), "x", Optional.of(ana)));
+        assertEquals(0, brojUcesnika(iz));
+    }
+
+    @Test
+    void nebodovanoSaPredavanjaGost403() {
+        assertTrue(ucesnikService.info(iz.kod(), false).prijavaObavezna());
+        ocekuj403(UcesnikService.POTREBNA_PRIJAVA, () -> ucesnikService.prijavi(iz.kod(), "Gost", Optional.empty()));
+        assertEquals(0, brojUcesnika(iz));
+    }
+
+    @Test
+    void rucnoUpisanPrisutanUlaziBezCekiranja() {
+        // nastavnik ga je upisao u tabeli predavanja (dodajPrisutnog ne pravi čekiranje)
+        d.aktivnost(predavanje, ana, "PRISUSTVO");
         assertTrue(ucesnikService.prijavi(iz.kod(), "x", Optional.of(ana)).student());
+    }
+
+    @Test
+    void nebodovanoBezPredavanjaPrimaGostaIStudentaBezCekiranja() {
+        IzvodjenjeInfo bez = pokreni(null);
+        assertFalse(ucesnikService.info(bez.kod(), false).prijavaObavezna());
+        assertNotNull(ucesnikService.prijavi(bez.kod(), "Gost", Optional.empty()).token());
+        assertTrue(ucesnikService.prijavi(bez.kod(), "x", Optional.of(ana)).student());
     }
 
     @Test
@@ -168,10 +204,10 @@ class CekiranjeUzivoDbTest {
         cekiraj(bora);
         cekiraj(ceca);
         ucesnikService.prijavi(iz.kod(), "x", Optional.of(ana));
-        ucesnikService.prijavi(iz.kod(), "Gost", Optional.empty());
+        ucesnikService.prijavi(iz.kod(), "x", Optional.of(bora));
         NastavnickoStanje s = stanjeService.nastavnicko(iz.id());
         assertEquals(2, s.ucesnici().size());
-        assertEquals(4, s.brojOcekivanih());
+        assertEquals(3, s.brojOcekivanih(), "Ana i Bora ušli, Ceca čekirana");
         assertEquals(3, s.brojCekiranih());
     }
 

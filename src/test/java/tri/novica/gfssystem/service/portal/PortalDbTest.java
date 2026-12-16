@@ -207,14 +207,21 @@ class PortalDbTest {
                 .executeAndReturnKey(red).longValue();
     }
 
-    /** Izvođenje za grupu sa čuvanjem ili bez, s1 i anoniman učesnik; vraća id izvođenja. */
+    /**
+     * Izvođenje za grupu sa čuvanjem ili bez: student (na predavanju čekiran, jer izvođenje sa predavanja prima samo
+     * studenta na času) i, van predavanja, anoniman učesnik ({@code u2}; sa predavanjem null); vraća id izvođenja.
+     */
     record Cas(Long id, String kod, Long u1, Long u2) {
     }
 
     Cas pokreni(Long grupa, Long predavanje, boolean cuvanje, Long student) {
         IzvodjenjeInfo info = izvodjenjeService.pokreni(prezId, new PokreniCmd(cuvanje, grupa, predavanje));
+        if (predavanje != null) {
+            jdbc.update("insert ignore into cekiranja (predavanje_id, student_id, vreme) values (?, ?, ?)",
+                    predavanje, student, LocalDateTime.now());
+        }
         Long u1 = ucesnikService.prijavi(info.kod(), "Student", Optional.of(student)).info().ucesnikId();
-        Long u2 = ucesnikService.prijavi(info.kod(), "Gost").info().ucesnikId();
+        Long u2 = predavanje != null ? null : ucesnikService.prijavi(info.kod(), "Gost").info().ucesnikId();
         return new Cas(info.id(), info.kod(), u1, u2);
     }
 
