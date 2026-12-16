@@ -240,8 +240,10 @@ public class StudentiAlati {
     }
 
     @McpTool(name = "nalog_studenta", description = "Radnja nad nalogom studenta: `POSALJI_KOD` (kod za prijavu na njegov mejl), "
-            + "`OPOZOVI_UREDJAJE` (odjavljuje ga sa svih uređaja) ili `RASKINI_MOODLE` (briše vezu sa Moodle nalogom i odjavljuje "
-            + "Moodle uređaje). Uz Novicinu potvrdu: pre poziva reci koji student i koja radnja. "
+            + "`POSALJI_DOBRODOSLICU` (mejl dobrodošlice sa linkom koji ga odmah prijavi; važi 7 dana i jednom, nov poništava "
+            + "raniji; odgovor nosi masku mejla i rok), `OPOZOVI_UREDJAJE` (odjavljuje ga sa svih uređaja) ili `RASKINI_MOODLE` "
+            + "(briše vezu sa Moodle nalogom i odjavljuje Moodle uređaje). Uz Novicinu potvrdu: pre poziva reci koji student i "
+            + "koja radnja. "
             + McpAlati.NE_PONAVLJAJ,
             annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = true, idempotentHint = false,
                     openWorldHint = false),
@@ -249,7 +251,7 @@ public class StudentiAlati {
     public CallToolResult nalogStudenta(
             @McpToolParam(description = "Serija ovog zahteva.") String serija,
             @McpToolParam(description = "Id studenta.") Long studentId,
-            @McpToolParam(description = "`POSALJI_KOD`, `OPOZOVI_UREDJAJE` ili `RASKINI_MOODLE`.") RadnjaNaloga radnja) {
+            @McpToolParam(description = "`POSALJI_KOD`, `POSALJI_DOBRODOSLICU`, `OPOZOVI_UREDJAJE` ili `RASKINI_MOODLE`.") RadnjaNaloga radnja) {
         return McpGreske.izvrsi("nalog_studenta", serija, poziv -> {
             poziv.id("student", studentId);
             return odgovor.json(studenti.nalog(studentId, radnja, serija));

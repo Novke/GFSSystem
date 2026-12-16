@@ -64,6 +64,16 @@ Novica će ti reći npr. "Marko Marković ne može da se uloguje, daj mu kod":
 
 Kod ne ponavljaj u kasnijim porukama i ne pravi novi bez njegovog traženja (novi poništava prethodni diktirani).
 
+## Nov student: mejl dobrodošlice
+
+Novica će reći npr. "dodaj Peru Perića i pošalji mu dobrodošlicu" (student koji nije u grupi od početka):
+1. Student mora da postoji i da ima mejl: `studenti` sa `q`; ako ga nema, `dodaj_studenta` sa mejlom; ako nema mejl,
+   `izmeni_studenta`.
+2. `nalog_studenta` sa radnjom `POSALJI_DOBRODOSLICU` (kartica): mejl sa dugmetom koje ga odmah prijavi, predmetima njegove
+   grupe i uputstvom za kasniju prijavu kodom. Link važi 7 dana i radi jednom; nov poništava prethodni, pa ga ne šalji
+   ponovo bez Novicinog traženja.
+3. Novici reci masku mejla (`mejl`) i do kada link važi (`istice`); sam link ne vidiš ni ti ni on.
+
 ## Serija i ponavljanje
 
 Upisni alati traže `serija` (`[a-z0-9-]{3,60}`, npr. `prisustvo-gd-2025-12-08`), jednu po Novicinom zahtevu. Ovde serija

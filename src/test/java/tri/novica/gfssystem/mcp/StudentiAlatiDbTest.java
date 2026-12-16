@@ -219,6 +219,24 @@ class StudentiAlatiDbTest extends McpDbTestOsnova {
         assertTrue(McpTestKlijent.greska(mcp.pozovi("kod_za_diktiranje", arg("serija", SERIJA, "studentId", 999_999_999L))));
     }
 
+    /**
+     * {@code POSALJI_DOBRODOSLICU} stiže do {@code DobrodosliceServis} kroz {@code StudentNalogServis}: ovaj kontekst nema
+     * SMTP, pa je to poruka 503 (uspeh sa maskom i rokom pokrivaju {@code McpStudentiNalogTest} i {@code DobrodoslicaRestIT});
+     * nepostojeći student je 404 pre toga. Ništa se ne upisuje.
+     */
+    @Test
+    void dobrodoslicaKrozAlat() {
+        JsonNode r = mcp.pozovi("nalog_studenta", arg("serija", SERIJA, "studentId", ana, "radnja", "POSALJI_DOBRODOSLICU"));
+        assertTrue(McpTestKlijent.greska(r));
+        assertTrue(McpTestKlijent.tekst(r).contains("Slanje mejla trenutno ne radi."), McpTestKlijent.tekst(r));
+        JsonNode nema = mcp.pozovi("nalog_studenta", arg("serija", SERIJA, "studentId", 999_999_999L,
+                "radnja", "POSALJI_DOBRODOSLICU"));
+        assertTrue(McpTestKlijent.tekst(nema).contains("Ne postoji."), McpTestKlijent.tekst(nema));
+        assertTrue(McpTestKlijent.greska(mcp.pozovi("nalog_studenta", arg("serija", SERIJA, "studentId", ana,
+                "radnja", "NEPOSTOJECA"))));
+        assertEquals(0, jdbc.queryForObject("select count(*) from pozivi_studenata where student_id = ?", Integer.class, ana));
+    }
+
     @Test
     void upisBezSerijeNeRadiNista() {
         JsonNode r = mcp.pozovi("kod_za_diktiranje", arg("serija", "X", "studentId", ana));

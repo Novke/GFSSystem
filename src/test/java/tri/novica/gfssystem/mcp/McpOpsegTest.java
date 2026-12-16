@@ -160,6 +160,7 @@ class McpOpsegTest {
             "StudentNalogServis.pregled(Long)",
             "StudentNalogServis.kodZaDiktiranje(Long)",
             "StudentNalogServis.posaljiKod(Long)",
+            "StudentNalogServis.posaljiDobrodoslicu(Long)",
             "StudentNalogServis.opozoviUredjaje(Long)",
             "StudentNalogServis.raskiniMoodle(Long)",
             "BeleskaService.findByStudent(Long)",
@@ -257,10 +258,12 @@ class McpOpsegTest {
             SERVIS + ".uzivo.ZadatakDodelaService",
             SERVIS + ".uzivo.ZadatakRezultatBuilder",
             KOREN + ".security.IdentitetStudenta",
-            // prijava: sesije nastavnika, prijava studenta i kodovi (kod za diktiranje ide samo kroz StudentNalogServis), mejl, LTI
+            // prijava: sesije nastavnika, prijava studenta, kodovi i pozivi (kod za diktiranje i dobrodošlica idu samo kroz
+            // StudentNalogServis), mejl, LTI
             SERVIS + ".prijava.NastavnikSesijaServis",
             SERVIS + ".prijava.StudentskaPrijava",
             SERVIS + ".prijava.KodServis",
+            SERVIS + ".prijava.DobrodosliceServis",
             SERVIS + ".prijava.PokusajiServis",
             SERVIS + ".prijava.KljuceviAplikacije",
             SERVIS + ".prijava.MaskaMejla",
