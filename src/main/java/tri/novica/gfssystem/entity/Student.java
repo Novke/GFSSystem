@@ -22,6 +22,12 @@ public class Student {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private String ime;
+    /**
+     * Vokativ imena za pozdrav ("Ivane", "Savo"), sirov: {@code null} kad nije upisan, da forma, API i Claude vide da ga
+     * nema. Pozdrav uvek ide kroz {@link #vokativIliIme()}.
+     */
+    @Column(length = 40)
+    private String vokativ;
     private String prezime;
     private int godina;
     private String indeks;
@@ -41,6 +47,11 @@ public class Student {
     private Set<Aktivnost> aktivnosti;
     @OneToMany(mappedBy = "student")
     private Set<Polaganje> polaganja;
+
+    /** Ime za pozdrav ("Zdravo, Ivane!"): vokativ kad je upisan, inače ime. */
+    public String vokativIliIme() {
+        return vokativ != null && !vokativ.isBlank() ? vokativ : ime;
+    }
 
     @Override
     public boolean equals(Object o) {

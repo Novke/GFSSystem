@@ -124,7 +124,7 @@ public class StudentiAlati {
         return McpGreske.izvrsi("dodaj_studenta", serija, poziv -> {
             poziv.id("grupaStudenata", grupaId);
             CreateStudentCmd cmd = new CreateStudentCmd(grupaId, ime, prezime, godina == null ? 0 : godina, indeks,
-                    brojTelefona, email, null, opstina);
+                    brojTelefona, email, null, opstina, null);
             return odgovor.json(studenti.dodaj(cmd, datumRodjenja, serija));
         });
     }

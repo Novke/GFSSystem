@@ -177,7 +177,8 @@ public class McpStudenti {
                 brisiv(iz.brojTelefona(), s.getBrojTelefona()),
                 datum(iz.datumRodjenja(), s.getDatumRodjenja()),
                 brisiv(iz.opstina(), s.getOpstina()),
-                iz.stariji());
+                iz.stariji(),
+                null);
         return bezLicnog(studenti.update(id, cmd));
     }
 

@@ -23,6 +23,7 @@ import tri.novica.gfssystem.entity.*;
 import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.repository.*;
 import tri.novica.gfssystem.repository.spec.StudentSpecs;
+import tri.novica.gfssystem.service.uzivo.Normalizacija;
 import tri.novica.gfssystem.utility.Brojaci;
 import tri.novica.gfssystem.utility.IndeksUtil;
 import tri.novica.gfssystem.utility.StudentMapper;
@@ -43,6 +44,8 @@ public class StudentService {
     public static final String NEISPRAVAN_TELEFON =
             "Broj telefona nije ispravan. Unesi ga sa pozivnim brojem (npr. +381 64 1234567) ili kao 064 1234567.";
     public static final String DUPLIKAT = "Student sa ovim indeksom i godinom upisa već postoji u sistemu.";
+    /** Najviše znakova vokativa (kolona {@code studenti.vokativ varchar(40)}). */
+    static final int MAX_VOKATIV = 40;
 
     private final StudentRepository studentRepository;
     private final GrupaRepository grupaRepository;
@@ -84,6 +87,7 @@ public class StudentService {
         newStudent.setIndeks(indeks);
         newStudent.setEmail(email(studentCmd.getEmail()));
         newStudent.setBrojTelefona(telefon(studentCmd.getBrojTelefona(), null));
+        newStudent.setVokativ(vokativ(studentCmd.getVokativ()));
         newStudent.setGrupa(grupa);
 
         return mapper.map(studentRepository.save(newStudent),
@@ -115,6 +119,7 @@ public class StudentService {
         student.setOpstina(cmd.getOpstina());
         student.setGrupa(grupa);
         if (cmd.getStariji() != null) student.setStariji(cmd.getStariji());
+        if (cmd.getVokativ() != null) student.setVokativ(vokativ(cmd.getVokativ()));
 
         return mapper.map(studentRepository.save(student), StudentInfo.class);
     }
@@ -127,6 +132,21 @@ public class StudentService {
         if (postoji) {
             throw new SystemException(DUPLIKAT, HttpStatus.BAD_REQUEST);
         }
+    }
+
+    /**
+     * Vokativ za pozdrav, očišćen kao ime za prikaz ({@link Normalizacija#ime}: nevidljivi i kontrolni znaci, razmaci);
+     * bez vidljivog znaka je {@code null}. Dužina se proverava i ovde, jer MCP ne prolazi bean validaciju.
+     */
+    static String vokativ(String s) {
+        String v = Normalizacija.ime(s);
+        if (!Normalizacija.imaVidljivZnak(v)) {
+            return null;
+        }
+        if (v.codePointCount(0, v.length()) > MAX_VOKATIV) {
+            throw new SystemException("Vokativ može imati najviše " + MAX_VOKATIV + " znakova.", HttpStatus.BAD_REQUEST);
+        }
+        return v;
     }
 
     /**
@@ -276,6 +296,6 @@ public class StudentService {
         GrupaInfo grupa = g == null ? null
                 : new GrupaInfo(g.getId(), g.getNaziv(), g.getGodinaUpisa(), brojStudenata.getOrDefault(g.getId(), 0L));
         return new StudentListItem(s.getId(), s.getIme(), s.getPrezime(), s.getIndeks(), s.getGodina(), s.getEmail(),
-                s.getBrojTelefona(), grupa, s.isStariji());
+                s.getBrojTelefona(), grupa, s.isStariji(), s.getVokativ());
     }
 }

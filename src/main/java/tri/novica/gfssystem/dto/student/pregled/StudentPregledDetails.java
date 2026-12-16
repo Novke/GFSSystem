@@ -21,6 +21,8 @@ public class StudentPregledDetails {
     private LocalDate datumRodjenja;
     private String opstina;
     private boolean stariji;
+    /** Vokativ za pozdrav, sirov ({@code null} kad nije upisan): karton i forma izmene. */
+    private String vokativ;
     /** Naziv grupe; id grupe je u {@code grupaId}. Null za studenta bez grupe. */
     private String grupa;
     private Long grupaId;
