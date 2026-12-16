@@ -10,6 +10,7 @@ import tri.novica.gfssystem.dto.prijava.KodCmd;
 import tri.novica.gfssystem.dto.prijava.KodOdgovor;
 import tri.novica.gfssystem.dto.prijava.NalogStanjeInfo;
 import tri.novica.gfssystem.dto.prijava.PomocCmd;
+import tri.novica.gfssystem.dto.prijava.PozivCmd;
 import tri.novica.gfssystem.dto.prijava.PrijavaKodomCmd;
 import tri.novica.gfssystem.dto.prijava.StudentJaInfo;
 import tri.novica.gfssystem.entity.prijava.NacinPrijave;
@@ -17,6 +18,7 @@ import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.security.Kolacici;
 import tri.novica.gfssystem.security.NastavnikAutentikacija;
 import tri.novica.gfssystem.security.StudentAutentikacija;
+import tri.novica.gfssystem.service.prijava.DobrodosliceServis;
 import tri.novica.gfssystem.service.prijava.KodServis;
 import tri.novica.gfssystem.service.prijava.ObavestenjeServis;
 import tri.novica.gfssystem.service.prijava.StudentskaPrijava;
@@ -25,8 +27,8 @@ import tri.novica.gfssystem.utility.KlijentIp;
 import java.util.Map;
 
 /**
- * Studentski nalog bez lozinke (spec 5.1), javno na internetu ({@code /api/public/nalog/*}): {@code kod}, {@code prijava}
- * i {@code stanje} su ANONIMNO, {@code ja}, {@code odjava} i {@code odjava-svuda} traže studentski kolačić (STUDENT u
+ * Studentski nalog bez lozinke (spec 5.1), javno na internetu ({@code /api/public/nalog/*}): {@code kod}, {@code prijava},
+ * {@code poziv} (link iz mejla dobrodošlice) i {@code stanje} su ANONIMNO, {@code ja}, {@code odjava} i {@code odjava-svuda} traže studentski kolačić (STUDENT u
  * {@code PristupMatrica}, lanac vraća 401 bez njega). Ništa nastavničko ovde. Telo {@code kod}, {@code prijava} i
  * {@code pomoc} nosi indeks ({@code GD5}) i godinu upisa; student se traži tačno po tom paru ({@code KodServis}).
  */
@@ -36,6 +38,7 @@ import java.util.Map;
 public class NalogPublicRest {
 
     private final KodServis kodovi;
+    private final DobrodosliceServis dobrodoslice;
     private final StudentskaPrijava prijava;
     private final ObavestenjeServis obavestenja;
 
@@ -61,6 +64,21 @@ public class NalogPublicRest {
         Long studentId = kodovi.proveri(cmd.indeks(), cmd.godina(), cmd.kod(), KlijentIp.iz(req));
         StudentAutentikacija.trenutna().ifPresent(s -> prijava.odjaviUredjaj(s.uredjajId()));
         prijava.prijavi(studentId, Boolean.TRUE.equals(cmd.racunar()) ? NacinPrijave.RACUNAR : NacinPrijave.KOD, req, res);
+    }
+
+    /**
+     * Link iz mejla dobrodošlice (dugme "Uđi u GFS" na {@code /nalog/dobrodoslica}): troši token i prijavljuje uređaj kao kod
+     * sa mejla ({@code KOD}, 365 dana); uređaj kojim je ovaj pregledač već bio prijavljen se odjavljuje. 410 za nepoznat,
+     * istekao, iskorišćen ili poništen link, 429 posle 20 pogrešnih na sat po IP-u, 409 {@value #ODJAVI_SE_KAO_NASTAVNIK} sa
+     * važećom nastavničkom sesijom (token ostaje netaknut).
+     */
+    @PostMapping("poziv")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void poziv(@Valid @RequestBody PozivCmd cmd, HttpServletRequest req, HttpServletResponse res) {
+        nijeNastavnik();
+        Long studentId = dobrodoslice.iskoristi(cmd.token(), KlijentIp.iz(req));
+        StudentAutentikacija.trenutna().ifPresent(s -> prijava.odjaviUredjaj(s.uredjajId()));
+        prijava.prijavi(studentId, NacinPrijave.KOD, req, res);
     }
 
     /**
