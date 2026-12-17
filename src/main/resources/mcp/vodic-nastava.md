@@ -57,7 +57,7 @@ Sve što ulazi u ocenu, što studenti vide ili im ide mejlom, i sve oko naloga s
 Novica će ti reći npr. "Marko Marković ne može da se uloguje, daj mu kod":
 1. `studenti` sa `q` nađe studenta; ako ima više, pitaj kog.
 2. Po želji `student` `deo` `NALOG` (ima li mejl, uređaje).
-3. `kod_za_diktiranje` (kartica). Kod napiši samo Novici, krupno: šest cifara, važi 10 minuta, jednom. Student na `/nalog`
+3. `kod_za_diktiranje` (kartica). Kod napiši samo Novici, krupno: šest cifara, važi 10 minuta, jednom. Student na `/student`
    bira "Imam kod od nastavnika" i kuca indeks i kod.
 4. Ako odgovor ima `upozorenje`, prenesi ga: indeks u bazi nije u obliku koji forma prima, pa Novica treba da ga ispravi
    (`izmeni_studenta`).
