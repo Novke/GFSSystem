@@ -8,6 +8,7 @@ import tri.novica.gfssystem.dto.ocenjivanje.RezultatiStudentaInfo;
 import tri.novica.gfssystem.dto.predmet.CreatePredmetCmd;
 import tri.novica.gfssystem.dto.predmet.GetPredispitnePoeneCmd;
 import tri.novica.gfssystem.dto.predmet.PredmetInfo;
+import tri.novica.gfssystem.dto.predmet.SifraPredmetaCmd;
 import tri.novica.gfssystem.dto.test.tip.TipTestaInfo;
 import tri.novica.gfssystem.service.PredmetService;
 
@@ -39,6 +40,13 @@ public class PredmetRest {
     @ResponseStatus(HttpStatus.CREATED)
     public PredmetInfo createPredmet(@RequestBody CreatePredmetCmd predmetCmd){
         return predmetService.save(predmetCmd);
+    }
+
+    /** Šifra predmeta: {@code {"sifra": "UUPR"}} (ključ obavezan, višak polja 400); 400 oblik/rezervisana, 409 zauzeta. */
+    @PatchMapping("/{id}/sifra")
+    @ResponseStatus(HttpStatus.OK)
+    public PredmetInfo sifra(@PathVariable Long id, @RequestBody SifraPredmetaCmd cmd) {
+        return predmetService.postaviSifru(id, cmd.getSifra());
     }
 
     @GetMapping("/{id}/tipovi")

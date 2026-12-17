@@ -28,7 +28,7 @@ import java.util.Optional;
 
 /**
  * Mejl dobrodošlice (spec {@code 2026-12-16-mejl-dobrodoslice-design.md} u GFS-deploy): nastavnik sa kartice studenta šalje
- * mejl sa jednokratnim linkom {@code <front>/nalog/dobrodoslica#<token>}; dugme na toj stranici troši token
+ * mejl sa jednokratnim linkom {@code <front>/student/dobrodoslica#<token>}; dugme na toj stranici troši token
  * ({@code POST /public/nalog/poziv}) i prijavljuje uređaj kao kod sa mejla ({@code NacinPrijave.KOD}, 365 dana).
  * <ul>
  *   <li><b>Token:</b> 32 znaka iz {@link TokenGenerator}, u bazi samo {@link TokenHash}; važi {@link #TRAJANJE}, jednom; nov

@@ -323,7 +323,7 @@ public class RasporedService {
     }
 
     static PredmetInfo predmet(Predmet p) {
-        return new PredmetInfo(p.getId(), p.getNaziv());
+        return PredmetInfo.od(p);
     }
 
     static GrupaInfo grupa(Grupa g) {

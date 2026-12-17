@@ -371,7 +371,7 @@ public class TestService {
         }
         Grupa g = t.getGrupa();
         GrupaInfo grupa = new GrupaInfo(g.getId(), g.getNaziv(), g.getGodinaUpisa(), studenti.getOrDefault(g.getId(), 0L));
-        PredmetInfo predmet = new PredmetInfo(t.getPredmet().getId(), t.getPredmet().getNaziv());
+        PredmetInfo predmet = PredmetInfo.od(t.getPredmet());
         TipTesta tip = t.getTipTesta();
         return new TestListItem(t.getId(), t.getDatum(), new TipTestaInfo(tip.getId(), tip.getNaziv(), tip.getAktivan()), t.getMaxPoena(),
                 t.getPragProlaza(), t.getPregledan(), predmet, grupa, brojPolaganja, prosek, procenatProlaznosti);

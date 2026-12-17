@@ -978,12 +978,12 @@ Spec: `docs/superpowers/specs/2026-10-19-prijava-design.md` in the wrapper repo 
 
 Branch `feature/mejl-dobrodoslice` (plan `T32`; spec `docs/superpowers/specs/2026-12-16-mejl-dobrodoslice-design.md` in the deploy repo). The teacher
 sends a student (e.g. one who joins the group late) a mail whose button signs the device in, no password.
-- **Table `pozivi_studenata` (V35):** `student_id` (FK cascade), `token_hes` (SHA-256 of the 32-char `TokenGenerator` token, unique), `kreiran`,
+- **Table `pozivi_studenata` (V36):** `student_id` (FK cascade), `token_hes` (SHA-256 of the 32-char `TokenGenerator` token, unique), `kreiran`,
   `istice` (7 days), `iskoriscen`, `ponisten`. `DobrodosliceServis.posalji` (via `StudentNalogServis.posaljiDobrodoslicu`, `Propagation.NEVER`, 404
   first): 503 `Slanje mejla trenutno ne radi.`, 429 when the **shared** bucket `KOD_SA_KARTICE` ("Pošalji kod", 20/h in total) is full, then under
   the locked student row 409 `Student nema mejl.`, voids the student's active invitations, stores only the hash and publishes the mail
   (`MejlPoruke.dobrodoslica`, after commit). Returns `DobrodoslicaInfo {mejl (mask), istice}`, never the link.
-- **Link** `<first https gfs.front.url, else first entry>/nalog/dobrodoslica#<token>` (`MejlPoruke.linkDobrodoslice`): the token is in the
+- **Link** `<first https gfs.front.url, else first entry>/student/dobrodoslica#<token>` (`MejlPoruke.linkDobrodoslice`): the token is in the
   fragment (no server log, no `Referer`); the front page consumes it only on the button, so mail scanners that open links spend nothing.
 - **Mail** (`MejlSablon.Sadrzaj` has an optional `Dugme`; the only link the template ever renders): subjects of the student's groups
   (`KontekstStudenta.predmeti`, the account's tab Predmeti), validity date, where the materials are, how to sign in later (`smer GD, broj N i
@@ -1001,7 +1001,7 @@ sends a student (e.g. one who joins the group late) a mail whose button signs th
 
 ### Vokativ imena (pozdrav studentu)
 
-Same branch, spec section "Vokativ imena". `studenti.vokativ` (V36, nullable `varchar(40)`): "Ivane", "Savo"; `ime` stays required.
+Same branch, spec section "Vokativ imena". `studenti.vokativ` (V37, nullable `varchar(40)`): "Ivane", "Savo"; `ime` stays required.
 `Student.vokativIliIme()` (vocative when not blank, else `ime`) is the only greeting source: code mail (`KodServis`), cancelled/held class
 (`MejlObavestavanjeStudenata`), file mail (`MejlFajlova`), welcome (`DobrodosliceServis`), and `StudentJaInfo.vokativ` (last field, resolved, never
 null) for "Zdravo, …!" on the account's Početna. `getVokativ()` stays raw (`null` = not set) in `StudentInfo`, the card `StudentPregledDetails`
@@ -1672,6 +1672,23 @@ fixed at the merge, see "Database").
   `PushTekstoviTest.jsonNosiVrstuSamoKadJeIma` (student test push `PROBA`, teacher none), `PushDbTest.probaStizeSifrovanaSaVapidZaglavljem` and the
   `PristupMatricaTest` snapshot.
 
+## Šifra predmeta i adrese `/student` (code of a subject)
+
+Spec `docs/superpowers/specs/2026-12-07-sifra-predmeta-student-design.md` (deploy repo), plan next to it. The student account moved from
+`/nalog` to `/student` on the front (`/student/<šifra>/ispiti` instead of `/nalog/predmet/1?deo=ispiti`); the backend API stays by id.
+- **Code (`Predmet.sifra`, V35):** 2-6 characters `A-Z0-9` with at least one letter, stored upper case (`utility/SifraPredmeta.proveri`: strip,
+  `toUpperCase(Locale.ROOT)`; 400 `Šifra je obavezna.` / `Šifra ima 2 do 6 znakova: slova A-Z i cifre, bar jedno slovo.`), never one of the reserved
+  route words (`REZERVISANE`: CAS, JA, MOODLE, NALOG, UPIS, UZIVO, POMOC, ODJAVA, TEST; 400 `Šifra X je rezervisana.`; a new account route word
+  must be added there and in the front list), unique (409 `Šifra X je zauzeta.`, also from the unique index in a race). Required on
+  `POST /predmeti` (`CreatePredmetCmd.sifra`); set or changed by `PATCH /predmeti/{id}/sifra` (`SifraPredmetaCmd`, key required, unknown field 400;
+  the same code is 200 without a change; a code is never removed). Old subjects have `null` until the teacher sets one.
+- **Where it travels:** `PredmetInfo.sifra` (every teacher DTO that nests a subject), `PredmetStudenta.sifra` (`GET /public/nalog/predmeti`, the
+  front resolves `/student/<šifra>` with it), `McpPredmetKontekst.sifra` (`kontekst`).
+- **Server-sent links stay by id:** push and bell `putanja` (`PushTekstovi`) are `student`, `student/cas`, `student/predmet/<id>`, LTI redirects
+  `/student`, `/student/moodle[?...]`, the login mail links `<front>/student`; never a code, so changing a code breaks no sent link. The front
+  keeps `/nalog/**` as a permanent redirect (installed PWAs, old mails and pushes).
+- Tests: `SifraPredmetaTest`, `PredmetSifraIT` (whole chain), the access snapshot (`PATCH /predmeti/{id}/sifra ADMIN`).
+
 ## Build & Run
 
 ```bash
@@ -1767,12 +1784,13 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   CASCADE`) and nullable `vezbanja.nivo`, `razlog`, `prva_provera`, `poslednja_provera`, `resenje_vreme`, `prvo_uneto`; idempotent and additive (an
   older image ignores the tables and columns and records nothing; rollback needs no DB work, but during a rollback window the pre-V34 image's hourly
   `CiscenjePrijave` again deletes untouched practice draws older than 30 days, so the skipped-task data this release keeps is lost for that
-  period). See "Podaci o učenju". `V35` = invitations of the welcome mail (`V35__pozivi_studenata.sql`, branch
-  `feature/mejl-dobrodoslice`, provisional until the merge into `staging`; `feature/ucionica-racunari` (`T20`) also wants V35): new table
-  `pozivi_studenata` (FK `ON DELETE CASCADE`), additive, an older image ignores it and rollback needs no DB work. See "Mejl dobrodošlice".
-  `V36` = vocative of a student's first name (`V36__vokativ_studenta.sql`, same branch, provisional like V35): nullable `studenti.vokativ`
-  varchar(40), idempotent column guard as in V2; additive, an older image greets by `ime` and rollback needs no DB work. See "Vokativ imena".
-  **Next free version: `V37`.**
+  period). See "Podaci o učenju". `V35` = šifra predmeta (`V35__sifra_predmeta.sql`, branch `feature/sifra-predmeta-student`: nullable
+  `predmeti.sifra` varchar(6) with the unique index `uk_predmeti_sifra`; additive, an older image ignores it). See "Šifra predmeta".
+  `V36` = invitations of the welcome mail (`V36__pozivi_studenata.sql`, branch `feature/mejl-dobrodoslice`): new table `pozivi_studenata`
+  (FK `ON DELETE CASCADE`), additive, an older image ignores it and rollback needs no DB work. See "Mejl dobrodošlice".
+  `V37` = vocative of a student's first name (`V37__vokativ_studenta.sql`, same branch): nullable `studenti.vokativ` varchar(40), idempotent
+  column guard as in V2; additive, an older image greets by `ime` and rollback needs no DB work. See "Vokativ imena".
+  **Next free version: `V38`** (`feature/ucionica-racunari`, `T20`, renumbers its migration to V38 or later at its merge).
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose

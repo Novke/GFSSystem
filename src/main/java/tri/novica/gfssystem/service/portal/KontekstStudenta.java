@@ -41,7 +41,7 @@ public class KontekstStudenta {
         }
     }
 
-    public record Predmet(Long id, String naziv) {
+    public record Predmet(Long id, String naziv, String sifra) {
     }
 
     public Kontekst kontekst(long studentId) {
@@ -54,10 +54,10 @@ public class KontekstStudenta {
         MapSqlParameterSource p = new MapSqlParameterSource("svoja", k.svojaGrupa() == null ? -1L : k.svojaGrupa())
                 .addValue("dodatni", k.dodatne().isEmpty() ? List.of(-1L) : k.dodatne().keySet());
         return jdbc.query("""
-                SELECT pr.id, pr.naziv FROM predmeti pr
+                SELECT pr.id, pr.naziv, pr.sifra FROM predmeti pr
                 WHERE pr.id IN (SELECT p.predmet_id FROM predavanja p WHERE p.grupa_id = :svoja)
                    OR pr.id IN (:dodatni)
-                ORDER BY pr.naziv, pr.id""", p, (rs, i) -> new Predmet(rs.getLong(1), rs.getString(2)));
+                ORDER BY pr.naziv, pr.id""", p, (rs, i) -> new Predmet(rs.getLong(1), rs.getString(2), rs.getString(3)));
     }
 
     /** Kontekst za predmet koji student sluša, inače 404 {@value #NEMA}. */

@@ -67,7 +67,7 @@ public class NalogPublicRest {
     }
 
     /**
-     * Link iz mejla dobrodošlice (dugme "Uđi u GFS" na {@code /nalog/dobrodoslica}): troši token i prijavljuje uređaj kao kod
+     * Link iz mejla dobrodošlice (dugme "Uđi u GFS" na {@code /student/dobrodoslica}): troši token i prijavljuje uređaj kao kod
      * sa mejla ({@code KOD}, 365 dana); uređaj kojim je ovaj pregledač već bio prijavljen se odjavljuje. 410 za nepoznat,
      * istekao, iskorišćen ili poništen link, 429 posle 20 pogrešnih na sat po IP-u, 409 {@value #ODJAVI_SE_KAO_NASTAVNIK} sa
      * važećom nastavničkom sesijom (token ostaje netaknut).

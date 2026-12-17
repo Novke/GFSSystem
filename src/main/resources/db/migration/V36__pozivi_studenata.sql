@@ -1,6 +1,5 @@
--- V35: pozivi studenata, mejl dobrodošlice (spec docs/superpowers/specs/2026-12-16-mejl-dobrodoslice-design.md u GFS-deploy).
--- Broj je privremen do spajanja u staging: grana feature/ucionica-racunari (T20) nosi V34__ucionice.sql koji ide na V35 ako
--- stigne prvi; tada ova dobija sledeći slobodan broj (proveriti origin/staging i scripts/provera-migracija.sh).
+-- V36: pozivi studenata, mejl dobrodošlice (spec docs/superpowers/specs/2026-12-16-mejl-dobrodoslice-design.md u GFS-deploy).
+-- Broj: V35 je šifra predmeta; otvorena grana feature/ucionica-racunari (T20) svoju migraciju pomera na V38 ili dalje.
 --
 -- pozivi_studenata: jednokratan link iz mejla dobrodošlice koji prijavi uređaj studenta (kao kod sa mejla). U bazi je samo
 --   SHA-256 tokena (token_hes, hex, jedinstven), nikad token; rok 7 dana; iskoriscen ili ponisten != null = više ne važi.

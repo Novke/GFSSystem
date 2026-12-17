@@ -18,7 +18,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Tabela {@code pozivi_studenata} (Flyway V35, mejl dobrodošlice) i njen repozitorijum nad pravom MySQL bazom: red se
+ * Tabela {@code pozivi_studenata} (Flyway V36, mejl dobrodošlice) i njen repozitorijum nad pravom MySQL bazom: red se
  * čuva i učitava ({@code ddl-auto=validate} je prošao pri startu konteksta), heš tokena je jedinstven, poništavanje dira
  * samo aktivne pozive tog studenta, brisanje studenta briše i pozive (CASCADE). Sve u transakciji testa (rollback).
  */

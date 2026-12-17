@@ -229,7 +229,7 @@ public class StudentiAlati {
     }
 
     @McpTool(name = "kod_za_diktiranje", description = "Kad student ne može da se prijavi (ne stiže mu mejl): pravi šestocifreni "
-            + "kod koji Novica diktira studentu; student na /nalog bira \"Imam kod od nastavnika\". Važi 10 minuta, jednom, "
+            + "kod koji Novica diktira studentu; student na /student bira \"Imam kod od nastavnika\". Važi 10 minuta, jednom, "
             + "bez mejla; poništava ranije diktirane kodove tog studenta i rešava njegova obaveštenja. Uz Novicinu potvrdu: "
             + "pre poziva reci za kog studenta (ime, indeks). Kod napiši samo Novici, nigde drugde. Vraća `{kod, istice, "
             + "indeks, godina, upozorenje}`; `upozorenje` znači da student indeks ne može da ukuca u formu. "

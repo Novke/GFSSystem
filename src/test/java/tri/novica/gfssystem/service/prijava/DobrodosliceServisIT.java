@@ -49,7 +49,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @ExtendWith(OutputCaptureExtension.class)
 class DobrodosliceServisIT {
 
-    static final Pattern TOKEN = Pattern.compile("/nalog/dobrodoslica#([A-Za-z0-9]{32})");
+    static final Pattern TOKEN = Pattern.compile("/student/dobrodoslica#([A-Za-z0-9]{32})");
     static final String ISTEKAO = "Link je istekao ili je već iskorišćen.";
     static final String PREVISE = "Previše pokušaja. Pokušaj ponovo kasnije.";
 

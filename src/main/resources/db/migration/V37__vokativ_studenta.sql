@@ -1,7 +1,6 @@
--- V36: vokativ imena studenta za pozdrav (spec docs/superpowers/specs/2026-12-16-mejl-dobrodoslice-design.md u GFS-deploy,
--- odeljak "Vokativ imena"). Broj je privremen do spajanja u staging, kao V35: grana feature/ucionica-racunari (T20) nosi
--- V34__ucionice.sql koji ide na sledeći slobodan broj ako stigne prvi; tada ove dve dobijaju sledeće brojeve (proveriti
--- origin/staging i scripts/provera-migracija.sh).
+-- V37: vokativ imena studenta za pozdrav (spec docs/superpowers/specs/2026-12-16-mejl-dobrodoslice-design.md u GFS-deploy,
+-- odeljak "Vokativ imena").
+-- Broj: ide uz V36 (pozivi studenata) iz iste grane.
 --
 -- studenti.vokativ: "Ivane", "Savo"; null = nije upisan, pozdrav tada koristi ime (Student.vokativIliIme). Upisuje ga
 --   nastavnik u formi studenta ili Claude kroz MCP; javni /upis ga ne pita. Postojeći studenti ostaju bez vokativa.

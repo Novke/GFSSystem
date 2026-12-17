@@ -57,7 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(OutputCaptureExtension.class)
 class DobrodoslicaRestIT {
 
-    static final Pattern TOKEN = Pattern.compile("/nalog/dobrodoslica#([A-Za-z0-9]{32})");
+    static final Pattern TOKEN = Pattern.compile("/student/dobrodoslica#([A-Za-z0-9]{32})");
     static final JsonMapper JSON = JsonMapper.builder().build();
     static final String ISTEKAO = "Link je istekao ili je već iskorišćen.";
 
@@ -167,7 +167,7 @@ class DobrodoslicaRestIT {
         assertEquals("Dobrodošlica u GFS", m.naslov());
         Matcher t = TOKEN.matcher(m.telo());
         assertTrue(t.find());
-        assertTrue(m.telo().contains("http://localhost:4200/nalog/dobrodoslica#" + t.group(1)), m.telo());
+        assertTrue(m.telo().contains("http://localhost:4200/student/dobrodoslica#" + t.group(1)), m.telo());
         assertFalse(telo.contains(t.group(1)), "token ne ide nastavniku");
         assertFalse(izlaz.getAll().contains(t.group(1)), "token u logu");
         assertFalse(izlaz.getAll().contains("ana@example.test"), "mejl u logu");

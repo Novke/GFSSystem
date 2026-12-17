@@ -11,7 +11,7 @@ import org.hibernate.type.SqlTypes;
 import java.time.LocalDateTime;
 
 /**
- * Poziv iz mejla dobrodošlice (V35): jednokratan link koji prijavi uređaj studenta kao kod sa mejla. U bazi je samo
+ * Poziv iz mejla dobrodošlice (V36): jednokratan link koji prijavi uređaj studenta kao kod sa mejla. U bazi je samo
  * SHA-256 (hex) tokena; rok 7 dana; {@code iskoriscen} ili {@code ponisten} != null = više ne važi. Student je samo id
  * (brisanje studenta briše pozive u bazi, CASCADE).
  */

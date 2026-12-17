@@ -63,7 +63,7 @@ class MejlPorukeTest {
     // ---------------------------------------------------------------- dobrodošlica
 
     static final String TOKEN = "Ab3dEf7hJk9mNp2qRs4tUv6wXy8zAb3d";
-    static final String LINK = "https://gfs.example.test/nalog/dobrodoslica#" + TOKEN;
+    static final String LINK = "https://gfs.example.test/student/dobrodoslica#" + TOKEN;
 
     MejlPoruka dobrodoslica(String ime, String indeks, Integer godina, List<String> predmeti) {
         return new MejlPoruke(FRONT).dobrodoslica("ana@example.test", ime, LINK, LocalDate.of(2026, 12, 23), indeks,
@@ -73,10 +73,10 @@ class MejlPorukeTest {
     @Test
     void linkDobrodosliceJePrviHttpsSaTokenomUFragmentu() {
         assertEquals(LINK, new MejlPoruke(FRONT).linkDobrodoslice(TOKEN));
-        assertEquals("https://gfs.example.test/nalog/dobrodoslica#" + TOKEN,
+        assertEquals("https://gfs.example.test/student/dobrodoslica#" + TOKEN,
                 new MejlPoruke("http://localhost:4200, https://gfs.example.test/ ").linkDobrodoslice(TOKEN));
         // bez https adrese (lokalni razvoj): prvi unos, bez kose crte na kraju
-        assertEquals("http://localhost:4200/nalog/dobrodoslica#" + TOKEN,
+        assertEquals("http://localhost:4200/student/dobrodoslica#" + TOKEN,
                 new MejlPoruke("http://localhost:4200/, http://127.0.0.1:4200").linkDobrodoslice(TOKEN));
     }
 
@@ -98,7 +98,7 @@ class MejlPorukeTest {
                 + "ostaje prijavljen godinu dana."), t);
         assertTrue(t.contains("U GFS-u, pod Predmeti, su prezentacije sa časova, materijal za pripremu ispita i zadaci za "
                 + "vežbanje."), t);
-        assertTrue(t.contains("Kasnije, ili sa drugog uređaja: otvori https://gfs.example.test/nalog, upiši smer GD, broj 30 "
+        assertTrue(t.contains("Kasnije, ili sa drugog uređaja: otvori https://gfs.example.test/student, upiši smer GD, broj 30 "
                 + "i godinu 2026, pa upiši kod koji ti stigne na ovaj mejl."), t);
         assertTrue(t.contains("Na telefonu GFS možeš da dodaš na početni ekran, pa se otvara kao aplikacija."), t);
         assertTrue(t.contains("Ovaj mejl ti je poslao nastavnik iz aplikacije GFS."), t);
@@ -133,7 +133,7 @@ class MejlPorukeTest {
 
         // indeks koji nije javni oblik (null): opšta rečenica bez broja i godine
         String opste = dobrodoslica("Ana", null, 2025, List.of("A")).telo();
-        assertTrue(opste.contains("Kasnije, ili sa drugog uređaja: otvori https://gfs.example.test/nalog, upiši svoj broj "
+        assertTrue(opste.contains("Kasnije, ili sa drugog uređaja: otvori https://gfs.example.test/student, upiši svoj broj "
                 + "indeksa i godinu upisa, pa upiši kod koji ti stigne na ovaj mejl."), opste);
         assertFalse(opste.contains("upiši smer"), opste);
     }

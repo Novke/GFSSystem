@@ -173,7 +173,7 @@ public class OcenjivanjeService {
             long zvezdice = akt.stream().filter(a -> a.getTip() == TipAktivnosti.SA_ZVEZDICOM).count();
             Double domaciProsek = ulaz.domaci().isEmpty() ? null
                     : ulaz.domaci().stream().mapToInt(UradjenDomaci::getBodovi).average().orElseThrow();
-            kartice.add(new StudentPredmetKarticaInfo(new PredmetInfo(predmet.getId(), predmet.getNaziv()), prisutan,
+            kartice.add(new StudentPredmetKarticaInfo(PredmetInfo.od(predmet), prisutan,
                     predavanjaPoPredmetu.getOrDefault(predmet.getId(), 0L), zadaci, zvezdice, ulaz.domaci().size(),
                     ulaz.brojDomacih(), domaciProsek, rez.getRezultati(), rez.getUkupno(), rez.getPredlogOcene(),
                     OcenaPragovi.doSledece(rez.getUkupno())));

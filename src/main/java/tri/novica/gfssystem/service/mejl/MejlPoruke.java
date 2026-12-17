@@ -32,7 +32,7 @@ public class MejlPoruke {
     private static final Pattern SMER_I_BROJ = Pattern.compile("^([A-Z]{1,4})([0-9]{1,3})$");
 
     private final String logoUrl;
-    /** Adresa naloga studenta ({@code <prvi https URL iz gfs.front.url>/nalog}), ili null bez https URL-a. */
+    /** Adresa naloga studenta ({@code <prvi https URL iz gfs.front.url>/student}), ili null bez https URL-a. */
     private final String nalogUrl;
     /** Adresa fronta za linkove u mejlu: prvi https URL iz {@code gfs.front.url}, inače prvi unos; bez završne kose crte. */
     private final String baza;
@@ -40,16 +40,16 @@ public class MejlPoruke {
     public MejlPoruke(@Value("${gfs.front.url:}") String frontUrl) {
         this.logoUrl = logo(frontUrl);
         String l = this.logoUrl;
-        this.nalogUrl = l == null ? null : l.substring(0, l.length() - LOGO.length()) + "nalog";
+        this.nalogUrl = l == null ? null : l.substring(0, l.length() - LOGO.length()) + "student";
         this.baza = baza(frontUrl);
     }
 
     /**
-     * Link iz mejla dobrodošlice: {@code <baza>/nalog/dobrodoslica#<token>}. Token je u fragmentu, pa ne ide serveru pri
+     * Link iz mejla dobrodošlice: {@code <baza>/student/dobrodoslica#<token>}. Token je u fragmentu, pa ne ide serveru pri
      * otvaranju stranice, ne ostaje u access logu i ne odlazi u {@code Referer}.
      */
     public String linkDobrodoslice(String token) {
-        return baza + "/nalog/dobrodoslica#" + token;
+        return baza + "/student/dobrodoslica#" + token;
     }
 
     /**
@@ -68,7 +68,7 @@ public class MejlPoruke {
                 "Link važi do " + DATUM.format(vaziDo) + " i radi samo jednom. Telefon ili računar na kom ga otvoriš ostaje "
                         + "prijavljen godinu dana.",
                 "U GFS-u, pod Predmeti, su prezentacije sa časova, materijal za pripremu ispita i zadaci za vežbanje.",
-                "Kasnije, ili sa drugog uređaja: otvori " + baza + "/nalog, " + kakoSeUpisuje(indeks, godina)
+                "Kasnije, ili sa drugog uređaja: otvori " + baza + "/student, " + kakoSeUpisuje(indeks, godina)
                         + ", pa upiši kod koji ti stigne na ovaj mejl.",
                 "Na telefonu GFS možeš da dodaš na početni ekran, pa se otvara kao aplikacija.",
                 "Ovaj mejl ti je poslao nastavnik iz aplikacije GFS.");

@@ -162,6 +162,7 @@ POST /predmeti/{id}/iskljucene-teme ADMIN
 GET /predmeti/{id}/latex-preambula ADMIN
 PUT /predmeti/{id}/latex-preambula ADMIN
 GET /predmeti/{id}/poeni ADMIN
+PATCH /predmeti/{id}/sifra ADMIN
 GET /predmeti/{id}/tipovi ADMIN
 GET /predmeti/{id}/vezbanje/statistika ADMIN
 GET /pregled/kontrolna-tabla ADMIN
