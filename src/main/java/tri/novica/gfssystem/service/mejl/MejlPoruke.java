@@ -5,11 +5,16 @@ import org.springframework.stereotype.Component;
 import tri.novica.gfssystem.service.raspored.PromenaTermina;
 import tri.novica.gfssystem.service.raspored.TerminOpis;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * Sastavlja mejlove aplikacije u zajedničkom izgledu ({@link MejlSablon}): kod za prijavu studentu i obaveštenja nastavniku.
+ * Sastavlja mejlove aplikacije u zajedničkom izgledu ({@link MejlSablon}): kod za prijavu i dobrodošlica studentu,
+ * obaveštenja nastavniku.
  * Logo je {@code <prvi https URL iz gfs.front.url>/assets/images/mejl-logo.png} (javna putanja fronta; bez https URL-a,
  * npr. lokalno, mejl je bez slike).
  */
@@ -18,17 +23,80 @@ public class MejlPoruke {
 
     /** Naslov mejla sa kodom: kratak i uvek isti, bez koda (kod u naslovu se vidi na zaključanom ekranu). */
     public static final String NASLOV_KODA = "Kod za prijavu u GFS";
+    /** Naslov mejla dobrodošlice: konstantan, bez linka i imena. */
+    public static final String NASLOV_DOBRODOSLICE = "Dobrodošlica u GFS";
     static final String LOGO = "assets/images/mejl-logo.png";
     private static final int MAX_IME = 40;
+    private static final DateTimeFormatter DATUM = DateTimeFormatter.ofPattern("d. M. yyyy.");
+    /** Kanonski indeks iz javne forme: šifra smera i broj ({@code GD30}). */
+    private static final Pattern SMER_I_BROJ = Pattern.compile("^([A-Z]{1,4})([0-9]{1,3})$");
 
     private final String logoUrl;
     /** Adresa naloga studenta ({@code <prvi https URL iz gfs.front.url>/student}), ili null bez https URL-a. */
     private final String nalogUrl;
+    /** Adresa fronta za linkove u mejlu: prvi https URL iz {@code gfs.front.url}, inače prvi unos; bez završne kose crte. */
+    private final String baza;
 
     public MejlPoruke(@Value("${gfs.front.url:}") String frontUrl) {
         this.logoUrl = logo(frontUrl);
         String l = this.logoUrl;
         this.nalogUrl = l == null ? null : l.substring(0, l.length() - LOGO.length()) + "student";
+        this.baza = baza(frontUrl);
+    }
+
+    /**
+     * Link iz mejla dobrodošlice: {@code <baza>/student/dobrodoslica#<token>}. Token je u fragmentu, pa ne ide serveru pri
+     * otvaranju stranice, ne ostaje u access logu i ne odlazi u {@code Referer}.
+     */
+    public String linkDobrodoslice(String token) {
+        return baza + "/student/dobrodoslica#" + token;
+    }
+
+    /**
+     * Mejl dobrodošlice (nastavnik ga šalje sa kartice studenta): pozdrav, predmeti grupe, dugme "Uđi u GFS" sa
+     * jednokratnim linkom, rok, šta je u nalogu i kako se kasnije prijavljuje. {@code indeks} je kanonski indeks u obliku
+     * javne forme ({@code GD30}) ili null, kad ga student ne može da upiše u formu (tada opšta rečenica); {@code predmeti}
+     * su nazivi iz baze (bez rečenice o predmetu kad ih nema). Ništa što je student ukucao.
+     */
+    public MejlPoruka dobrodoslica(String za, String ime, String link, LocalDate vaziDo, String indeks, Integer godina,
+                                   List<String> predmeti) {
+        String i = ime(ime);
+        List<String> uvod = List.of(
+                "Nastavnik te je dodao u GFS, aplikaciju za nastavu na Građevinskom fakultetu Subotica" + zaPredmete(predmeti),
+                "Pritisni dugme i odmah si prijavljen/a:");
+        List<String> posle = List.of(
+                "Link važi do " + DATUM.format(vaziDo) + " i radi samo jednom. Telefon ili računar na kom ga otvoriš ostaje "
+                        + "prijavljen godinu dana.",
+                "U GFS-u, pod Predmeti, su prezentacije sa časova, materijal za pripremu ispita i zadaci za vežbanje.",
+                "Kasnije, ili sa drugog uređaja: otvori " + baza + "/student, " + kakoSeUpisuje(indeks, godina)
+                        + ", pa upiši kod koji ti stigne na ovaj mejl.",
+                "Na telefonu GFS možeš da dodaš na početni ekran, pa se otvara kao aplikacija.",
+                "Ovaj mejl ti je poslao nastavnik iz aplikacije GFS.");
+        MejlSablon.Sadrzaj s = new MejlSablon.Sadrzaj(i == null ? "Zdravo!" : "Zdravo, " + i + "!", uvod, null, posle,
+                logoUrl, new MejlSablon.Dugme("Uđi u GFS", link));
+        return new MejlPoruka(za, NASLOV_DOBRODOSLICE, MejlSablon.tekst(s), MejlSablon.html(s));
+    }
+
+    /** {@code , za predmet „X“.} / {@code , za predmete „X“, „Y“ i „Z“.} / {@code .} bez predmeta. */
+    static String zaPredmete(List<String> predmeti) {
+        List<String> p = predmeti == null ? List.of()
+                : predmeti.stream().filter(n -> n != null && !n.isBlank()).map(n -> "„" + n.strip() + "“").toList();
+        if (p.isEmpty()) {
+            return ".";
+        }
+        if (p.size() == 1) {
+            return ", za predmet " + p.getFirst() + ".";
+        }
+        return ", za predmete " + String.join(", ", p.subList(0, p.size() - 1)) + " i " + p.getLast() + ".";
+    }
+
+    /** Smer, broj i godina iz kanonskog indeksa ({@code GD30}, 2026); opšta rečenica kad indeksa ili godine nema. */
+    static String kakoSeUpisuje(String indeks, Integer godina) {
+        Matcher m = indeks == null ? null : SMER_I_BROJ.matcher(indeks);
+        if (m == null || !m.matches() || godina == null) {
+            return "upiši svoj broj indeksa i godinu upisa";
+        }
+        return "upiši smer " + m.group(1) + ", broj " + m.group(2) + " i godinu " + godina;
     }
 
     /**
@@ -123,6 +191,34 @@ public class MejlPoruke {
             return null;
         }
         return s.length() > MAX_IME ? s.substring(0, MAX_IME).strip() : s;
+    }
+
+    /** Prvi https URL iz {@code gfs.front.url}, inače prvi neprazan unos (lokalni razvoj), bez završne kose crte. */
+    static String baza(String frontUrl) {
+        if (frontUrl == null) {
+            return "";
+        }
+        String prvi = null;
+        for (String u : frontUrl.split(",")) {
+            String s = bezKoseCrte(u.strip());
+            if (s.isEmpty()) {
+                continue;
+            }
+            if (s.startsWith("https://")) {
+                return s;
+            }
+            if (prvi == null) {
+                prvi = s;
+            }
+        }
+        return prvi == null ? "" : prvi;
+    }
+
+    private static String bezKoseCrte(String s) {
+        while (s.endsWith("/")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        return s;
     }
 
     static String logo(String frontUrl) {

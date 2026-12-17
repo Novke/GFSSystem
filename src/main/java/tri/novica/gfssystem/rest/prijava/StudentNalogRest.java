@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import tri.novica.gfssystem.dto.prijava.DobrodoslicaInfo;
 import tri.novica.gfssystem.dto.prijava.KodZaDiktiranjeInfo;
 import tri.novica.gfssystem.dto.prijava.OpozvanoInfo;
 import tri.novica.gfssystem.dto.prijava.StudentNalogInfo;
@@ -32,6 +33,16 @@ public class StudentNalogRest {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void posaljiKod(@PathVariable Long id) {
         servis.posaljiKod(id);
+    }
+
+    /**
+     * Mejl dobrodošlice sa jednokratnim linkom (7 dana) koji prijavi uređaj studenta; nov poništava raniji. Vraća masku mejla i
+     * rok linka, nikad link ni token.
+     */
+    @PostMapping("dobrodoslica")
+    @ResponseStatus(HttpStatus.OK)
+    public DobrodoslicaInfo dobrodoslica(@PathVariable Long id) {
+        return servis.posaljiDobrodoslicu(id);
     }
 
     /**

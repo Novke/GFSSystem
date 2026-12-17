@@ -131,6 +131,22 @@ class KodServisIT {
     }
 
     @Test
+    void pozdravUMejluKodaJeVokativKadJeUpisanInaceIme() {
+        Student bez = studenti.napravi("ivan.bez@example.test");
+        studenti.imenuj(bez, "Ivan", null);
+        servis.posalji(bez.getIndeks(), noviIp());
+        assertTrue(mejl.cekaj(1).getFirst().telo().startsWith("Zdravo, Ivan!"), mejl.poslate().getFirst().telo());
+
+        mejl.ocisti();
+        Student sa = studenti.napravi("ivan.sa@example.test");
+        studenti.imenuj(sa, "Ivan", "Ivane");
+        servis.posalji(sa.getIndeks(), noviIp());
+        MejlPoruka p = mejl.cekaj(1).getFirst();
+        assertTrue(p.telo().startsWith("Zdravo, Ivane!"), p.telo());
+        assertTrue(p.html().contains("Zdravo, Ivane!"));
+    }
+
+    @Test
     void indeksSeNormalizuje() {
         Student s = studenti.napravi("ana@example.test");
         servis.posalji("  " + s.getIndeks().toLowerCase() + " ", noviIp());

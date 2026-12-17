@@ -122,6 +122,27 @@ class MejlObavestavanjeStudenataTest {
     }
 
     @Test
+    void pozdravJeVokativKadJeUpisanInaceIme() {
+        when(mejl.dostupan()).thenReturn(true);
+        Red red = new Red(10);
+        List<MejlPoruka> poslate = new ArrayList<>();
+        MejlPosleCommita hvata = new MejlPosleCommita(mejl, new long[0]) {
+            @Override
+            public void posaljiSaPokusajima(MejlPoruka poruka) {
+                poslate.add(poruka);
+            }
+        };
+        Student bez = student(1, "Ivan", "bez@example.test");
+        Student sa = student(2, "Ivan", "sa@example.test");
+        sa.setVokativ("Ivane");
+        new MejlObavestavanjeStudenata(mejl, poruke, hvata, red, podesavanja).obavesti(List.of(bez, sa), PROMENA);
+        red.primljeno.forEach(Runnable::run);
+        assertEquals(2, poslate.size());
+        assertTrue(poslate.get(0).telo().startsWith("Zdravo, Ivan!"), poslate.get(0).telo());
+        assertTrue(poslate.get(1).telo().startsWith("Zdravo, Ivane!"), poslate.get(1).telo());
+    }
+
+    @Test
     void iskljucenMejlSeIzbacujePreSpajanjaAdresaINeBrojiSe() {
         when(mejl.dostupan()).thenReturn(true);
         when(podesavanja.bezMejlaOtkazanogCasa(any())).thenReturn(Set.of(1L, 3L));

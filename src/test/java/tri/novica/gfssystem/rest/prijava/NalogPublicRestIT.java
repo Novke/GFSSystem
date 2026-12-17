@@ -180,6 +180,7 @@ class NalogPublicRestIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.indeks").value(s.getIndeks()))
                 .andExpect(jsonPath("$.ime").value("Test"))
+                .andExpect(jsonPath("$.vokativ").value("Test"))   // bez upisanog vokativa: ime
                 .andExpect(jsonPath("$.prezime").value("Studentić"))
                 .andExpect(jsonPath("$.maskaMejla").value("p***@example.test"))
                 .andExpect(jsonPath("$.moodlePovezan").value(false))
@@ -371,6 +372,16 @@ class NalogPublicRestIT {
                     .andExpect(status().isServiceUnavailable())
                     .andExpect(jsonPath("$.reason").value("Slanje koda trenutno nije moguće. Javi se nastavniku."));
         }
+    }
+
+    @Test
+    void jaVracaVokativZaPozdravNaPocetnoj() throws Exception {
+        Student s = studenti.napravi("ivan@example.test");
+        studenti.imenuj(s, "Ivan", "Ivane");
+        mvc.perform(get("/public/nalog/ja").cookie(student(prijaviSe(s))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ime").value("Ivan"))
+                .andExpect(jsonPath("$.vokativ").value("Ivane"));
     }
 
     @Test

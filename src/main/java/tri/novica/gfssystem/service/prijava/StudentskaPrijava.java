@@ -190,7 +190,7 @@ public class StudentskaPrijava {
                 uredjaji(studentId, trenutniUredjajId), !identiteti.findAllByStudentId(studentId).isEmpty(), s.getGodina(),
                 s.getGrupa() == null ? null : s.getGrupa().getNaziv(),
                 s.getGrupa() == null ? null : s.getGrupa().getGodinaUpisa(),
-                s.getGrupa() == null ? null : s.getGrupa().getWaLink(), nacin);
+                s.getGrupa() == null ? null : s.getGrupa().getWaLink(), nacin, s.vokativIliIme());
     }
 
     private void opozovi(StudentskiUredjaj u) {

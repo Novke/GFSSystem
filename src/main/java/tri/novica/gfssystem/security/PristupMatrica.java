@@ -87,6 +87,8 @@ public final class PristupMatrica {
             new Pravilo(POST, "/public/nalog/prijava"),
             new Pravilo(POST, "/public/nalog/pomoc"),
             new Pravilo(GET, "/public/nalog/stanje"),
+            // prijava linkom iz mejla dobrodošlice (jednokratan token u telu; računar u učionici ga nema na listi RACUNAR)
+            new Pravilo(POST, "/public/nalog/poziv"),
             // čekiranje QR-om: prijavljen se čekira odmah, neprijavljen dobija ključ (student iz sesije, ako postoji)
             new Pravilo(POST, "/public/nalog/cas/skeniraj"),
             // prijava računara QR-om (online testovi, faza 2): računar pravi zahtev i čita njegovo stanje po kolačiću

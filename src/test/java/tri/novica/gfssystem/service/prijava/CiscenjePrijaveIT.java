@@ -150,6 +150,14 @@ class CiscenjePrijaveIT {
                 opozvan == null ? null : ts(sada.minus(opozvan)));
     }
 
+    /** Poziv iz mejla dobrodošlice koji ističe {@code istekaoPre} u prošlosti (negativno = u budućnosti). */
+    long poziv(Student s, Duration istekaoPre, Duration iskoriscen, Duration ponisten) {
+        LocalDateTime istice = sada.minus(istekaoPre);
+        return ubaci("insert into pozivi_studenata (student_id, token_hes, kreiran, istice, iskoriscen, ponisten) values (?, ?, ?, ?, ?, ?)",
+                s.getId(), TokenHash.od(slucajan()), ts(istice.minusDays(7)), ts(istice),
+                iskoriscen == null ? null : ts(sada.minus(iskoriscen)), ponisten == null ? null : ts(sada.minus(ponisten)));
+    }
+
     long obavestenje(Student s, String vrsta, Duration kreirano, Duration reseno) {
         return ubaci("insert into obavestenja (vrsta, student_id, podaci, kreirano, procitano, reseno) values (?, ?, '{}', ?, ?, ?)",
                 vrsta, s == null ? null : s.getId(), ts(sada.minus(kreirano)),
@@ -269,6 +277,29 @@ class CiscenjePrijaveIT {
         assertFalse(postoji("studentski_uredjaji", istekao31));
         assertTrue(postoji("studentski_uredjaji", opozvanJuce));
         assertFalse(postoji("studentski_uredjaji", opozvan31));
+    }
+
+    @Test
+    void poziviIstekliIliIskorisceniVisePutOdTridesetDanaSeBrisu() {
+        Student s = studenti.napravi("ana@example.test");
+        long vazeci = poziv(s, Duration.ofDays(-5), null, null);
+        long istekao29 = poziv(s, Duration.ofDays(29), null, null);
+        long istekao31 = poziv(s, Duration.ofDays(31), null, null);
+        long iskoriscenJuce = poziv(s, Duration.ofDays(-5), Duration.ofDays(1), null);
+        long iskoriscen31 = poziv(s, Duration.ofDays(25), Duration.ofDays(31), null);
+        long ponistenJuce = poziv(s, Duration.ofDays(-5), null, Duration.ofDays(1));
+        long ponisten31Istekao29 = poziv(s, Duration.ofDays(29), null, Duration.ofDays(31));
+
+        ciscenje.ocisti();
+
+        assertTrue(postoji("pozivi_studenata", vazeci));
+        assertTrue(postoji("pozivi_studenata", istekao29));
+        assertFalse(postoji("pozivi_studenata", istekao31));
+        assertTrue(postoji("pozivi_studenata", iskoriscenJuce));
+        assertFalse(postoji("pozivi_studenata", iskoriscen31));
+        assertTrue(postoji("pozivi_studenata", ponistenJuce));
+        // poništen ostaje do 30 dana posle isteka (rok mu je najviše 7 dana)
+        assertTrue(postoji("pozivi_studenata", ponisten31Istekao29));
     }
 
     @Test

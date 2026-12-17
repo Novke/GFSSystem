@@ -327,6 +327,25 @@ class NalogFajloviIT {
     }
 
     @Test
+    void pozdravUMejluFajlaJeVokativKadJeUpisanInaceIme() throws Exception {
+        odrzi(prez);
+        Long bez = d.student(g1, "Ivan");
+        Long sa = d.student(g1, "Ivan");
+        postaviMejl(bez, "ivan.bez@example.test");
+        postaviMejl(sa, "ivan.sa@example.test");
+        jdbc.update("update studenti set vokativ = 'Ivane' where id = ?", sa);
+
+        mejlPost(kolacic(bez), fBez).andExpect(status().isAccepted());
+        MejlPoruka m = mejl.cekaj(1).get(0);
+        assertTrue(m.telo().startsWith("Zdravo, Ivan!"), m.telo());
+        mejl.ocisti();
+        mejlPost(kolacic(sa), fBez).andExpect(status().isAccepted());
+        m = mejl.cekaj(1).get(0);
+        assertTrue(m.telo().startsWith("Zdravo, Ivane!"), m.telo());
+        assertTrue(m.html().contains("Zdravo, Ivane!"));
+    }
+
+    @Test
     void mejlUzivoNaVazecemKoduDozvoljenIakoIzvodjenjeNijeZavrseno() throws Exception {
         Long iz = pokreni(prez, l1);
         kodovi.obezbedi(izvodjenjeRepository.findSaVezama(iz).orElseThrow()).orElseThrow();

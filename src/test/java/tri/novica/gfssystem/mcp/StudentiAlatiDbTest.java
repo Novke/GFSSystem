@@ -175,6 +175,33 @@ class StudentiAlatiDbTest extends McpDbTestOsnova {
         assertTrue(McpTestKlijent.tekst(los).contains("datumRodjenja"));
     }
 
+    /**
+     * Vokativ za pozdrav: {@code dodaj_studenta} ga prima, {@code student} i {@code studenti} ga vraćaju sirov
+     * ({@code null} kad nije upisan), {@code izmeni_studenta} bez njega ga ostavlja, a prazan tekst ga briše.
+     */
+    @Test
+    void vokativKrozAlate() {
+        Long id = McpTestKlijent.json(ok("dodaj_studenta", arg("serija", SERIJA, "grupaId", grupa, "ime", "Ivan",
+                "prezime", "Vokativić", "indeks", "GD908", "godina", 2031, "vokativ", " Ivane "))).get("id").asLong();
+        assertEquals("Ivane", jdbc.queryForObject("select vokativ from studenti where id = ?", String.class, id));
+        assertEquals("Ivane", McpTestKlijent.json(ok("student", arg("studentId", id))).get("vokativ").asString());
+        assertEquals("Ivane", McpTestKlijent.json(ok("studenti", arg("q", "Vokativić"))).get("stavke").get(0)
+                .get("vokativ").asString());
+        assertTrue(McpTestKlijent.json(ok("student", arg("studentId", ana))).get("vokativ").isNull());
+
+        ok("izmeni_studenta", arg("serija", SERIJA, "studentId", id, "opstina", "Senta"));
+        assertEquals("Ivane", jdbc.queryForObject("select vokativ from studenti where id = ?", String.class, id));
+        ok("izmeni_studenta", arg("serija", SERIJA, "studentId", ana, "vokativ", "Ano"));
+        assertEquals("Ano", jdbc.queryForObject("select vokativ from studenti where id = ?", String.class, ana));
+        ok("izmeni_studenta", arg("serija", SERIJA, "studentId", id, "vokativ", ""));
+        assertNull(jdbc.queryForObject("select vokativ from studenti where id = ?", String.class, id));
+
+        JsonNode dug = mcp.pozovi("izmeni_studenta", arg("serija", SERIJA, "studentId", ana,
+                "vokativ", "a".repeat(41)));
+        String poruka = McpTestKlijent.tekst(dug);
+        assertTrue(McpTestKlijent.greska(dug) && poruka.contains("Vokativ može imati najviše 40 znakova."), poruka);
+    }
+
     @Test
     void beleskaIWaLink() {
         Long b = McpTestKlijent.json(ok("beleska_o_studentu", arg("serija", SERIJA, "studentId", ana, "tekst", "Prva.")))
@@ -217,6 +244,24 @@ class StudentiAlatiDbTest extends McpDbTestOsnova {
                 "radnja", "OPOZOVI_UREDJAJE")));
         assertEquals(0, o.get("opozvano").asInt());
         assertTrue(McpTestKlijent.greska(mcp.pozovi("kod_za_diktiranje", arg("serija", SERIJA, "studentId", 999_999_999L))));
+    }
+
+    /**
+     * {@code POSALJI_DOBRODOSLICU} stiže do {@code DobrodosliceServis} kroz {@code StudentNalogServis}: ovaj kontekst nema
+     * SMTP, pa je to poruka 503 (uspeh sa maskom i rokom pokrivaju {@code McpStudentiNalogTest} i {@code DobrodoslicaRestIT});
+     * nepostojeći student je 404 pre toga. Ništa se ne upisuje.
+     */
+    @Test
+    void dobrodoslicaKrozAlat() {
+        JsonNode r = mcp.pozovi("nalog_studenta", arg("serija", SERIJA, "studentId", ana, "radnja", "POSALJI_DOBRODOSLICU"));
+        assertTrue(McpTestKlijent.greska(r));
+        assertTrue(McpTestKlijent.tekst(r).contains("Slanje mejla trenutno ne radi."), McpTestKlijent.tekst(r));
+        JsonNode nema = mcp.pozovi("nalog_studenta", arg("serija", SERIJA, "studentId", 999_999_999L,
+                "radnja", "POSALJI_DOBRODOSLICU"));
+        assertTrue(McpTestKlijent.tekst(nema).contains("Ne postoji."), McpTestKlijent.tekst(nema));
+        assertTrue(McpTestKlijent.greska(mcp.pozovi("nalog_studenta", arg("serija", SERIJA, "studentId", ana,
+                "radnja", "NEPOSTOJECA"))));
+        assertEquals(0, jdbc.queryForObject("select count(*) from pozivi_studenata where student_id = ?", Integer.class, ana));
     }
 
     @Test
