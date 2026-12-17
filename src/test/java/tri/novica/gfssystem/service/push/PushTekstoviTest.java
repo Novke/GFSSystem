@@ -31,7 +31,7 @@ class PushTekstoviTest {
         PushPoruka p = PushTekstovi.promena(new PromenaTermina(PromenaTermina.Vrsta.OTKAZAN, TERMIN, "x".repeat(200)));
         assertEquals("Čas je otkazan", p.naslov());
         assertEquals("Osnove računarstva, pet 30.10. u 10:15. " + "x".repeat(119) + "…", p.tekst());
-        assertEquals("nalog", p.putanja());
+        assertEquals("student", p.putanja());
         assertEquals("cas-7-2026-10-30", p.oznaka());
         PushPoruka v = PushTekstovi.promena(new PromenaTermina(PromenaTermina.Vrsta.VRACEN, TERMIN, null));
         assertEquals("Čas se ipak održava", v.naslov());
@@ -45,13 +45,13 @@ class PushTekstoviTest {
         PushPoruka c = PushTekstovi.anketaNaCasu("  Da li vam\n treba   pauza?  ");
         assertEquals("Anketa: Da li vam treba pauza?", c.naslov());
         assertEquals("Dodirni i glasaj.", c.tekst());
-        assertEquals("nalog/cas", c.putanja());
+        assertEquals("student/cas", c.putanja());
         assertEquals("anketa-cas", c.oznaka(), "nova anketa na času zamenjuje staru na telefonu");
 
         PushPoruka g = PushTekstovi.anketaGrupe(42L, "Kolokvijum: koji datum?", LocalDateTime.of(2026, 10, 30, 20, 0));
         assertEquals("Anketa: Kolokvijum: koji datum?", g.naslov());
         assertEquals("Glasaj do pet 30.10. u 20:00.", g.tekst());
-        assertEquals("nalog/pocetna", g.putanja());
+        assertEquals("student/pocetna", g.putanja());
         assertEquals("anketa-42", g.oznaka());
 
         String dugo = "p".repeat(200);
@@ -79,8 +79,8 @@ class PushTekstoviTest {
         assertEquals("Dostupno je 5 novih tipova za vežbanje.", PushTekstovi.posleCasa(CET, 0, 5, null).tekst());
         assertEquals("Dostupno je 12 novih tipova za vežbanje.", PushTekstovi.posleCasa(CET, 0, 12, null).tekst());
         assertEquals("21 nov tip", PushTekstovi.tipova(21));
-        assertEquals("nalog", PushTekstovi.posleCasa(CET, 1, 0, null).putanja());
-        assertEquals("nalog/predmet/4", PushTekstovi.posleCasa(CET, 1, 0, 4L).putanja());
+        assertEquals("student", PushTekstovi.posleCasa(CET, 1, 0, null).putanja());
+        assertEquals("student/predmet/4", PushTekstovi.posleCasa(CET, 1, 0, 4L).putanja());
     }
 
     @Test

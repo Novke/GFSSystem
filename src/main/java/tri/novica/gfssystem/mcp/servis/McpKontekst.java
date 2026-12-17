@@ -113,7 +113,7 @@ public class McpKontekst {
             }
         }
         return new McpPredmetKontekst(p.getId(), p.getNaziv(), koreni, prezentacijaService.lista(p.getId()).size(),
-                temeService.lista(p.getId()), !preambulaService.preambula(p.getId()).podrazumevana());
+                temeService.lista(p.getId()), !preambulaService.preambula(p.getId()).podrazumevana(), p.getSifra());
     }
 
     private static Long obavezan(Long predmetId) {

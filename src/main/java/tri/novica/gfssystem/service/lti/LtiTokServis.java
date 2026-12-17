@@ -48,9 +48,9 @@ public class LtiTokServis {
 
     /** Trajanje stanja i Max-Age kolačića {@code __Host-gfs_lti}. */
     public static final Duration TRAJANJE_STANJA = Duration.ofMinutes(10);
-    public static final String NALOG = "/nalog";
-    public static final String POVEZIVANJE = "/nalog/moodle";
-    public static final String NASTAVNIK = "/nalog/moodle?uloga=nastavnik";
+    public static final String NALOG = "/student";
+    public static final String POVEZIVANJE = "/student/moodle";
+    public static final String NASTAVNIK = "/student/moodle?uloga=nastavnik";
 
     static final int NAJDUZI_ID = 255;
     static final int NAJDUZI_LOGIN_HINT = 2_048;
@@ -149,7 +149,7 @@ public class LtiTokServis {
 
     /**
      * Launch ({@code form_post} sa platforme): relativno preusmerenje na front. Svaka greška je kod u
-     * {@code /nalog/moodle?greska=...} (nikad 500 zbog lošeg zahteva i nikad prijava bez veze).
+     * {@code /student/moodle?greska=...} (nikad 500 zbog lošeg zahteva i nikad prijava bez veze).
      */
     public String start(String idToken, String state, HttpServletRequest req, HttpServletResponse res) {
         String ip = KlijentIp.iz(req);

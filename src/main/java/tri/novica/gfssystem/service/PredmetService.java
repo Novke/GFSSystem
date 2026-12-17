@@ -2,7 +2,10 @@ package tri.novica.gfssystem.service;
 
 import lombok.RequiredArgsConstructor;
 import org.modelmapper.ModelMapper;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import tri.novica.gfssystem.dto.ocenjivanje.RezultatiStudentaInfo;
 import tri.novica.gfssystem.dto.predmet.CreatePredmetCmd;
 import tri.novica.gfssystem.dto.predmet.GetPredispitnePoeneCmd;
@@ -13,6 +16,7 @@ import tri.novica.gfssystem.dto.test.tip.TipTestaInfo;
 import tri.novica.gfssystem.entity.*;
 import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.repository.*;
+import tri.novica.gfssystem.utility.SifraPredmeta;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,10 +41,51 @@ public class PredmetService {
                 ).toList();
     }
 
+    /**
+     * Novi predmet; šifra je obavezna i kanonska ({@link SifraPredmeta#proveri}), zauzeta je 409. Jedinstveni indeks
+     * {@code uk_predmeti_sifra} hvata i trku dva istovremena zahteva (409 kroz {@link DataIntegrityViolationException}).
+     */
+    @Transactional
     public PredmetInfo save(CreatePredmetCmd predmetCmd) {
-        return mapper.map(predmetRepository.save(
-                mapper.map(predmetCmd, Predmet.class)
-        ), PredmetInfo.class);
+        String sifra = SifraPredmeta.proveri(predmetCmd.getSifra());
+        proveriSlobodnu(sifra, null);
+        Predmet p = new Predmet();
+        p.setNaziv(predmetCmd.getNaziv());
+        p.setSifra(sifra);
+        try {
+            return PredmetInfo.od(predmetRepository.saveAndFlush(p));
+        } catch (DataIntegrityViolationException e) {
+            throw new SystemException(SifraPredmeta.zauzeta(sifra), HttpStatus.CONFLICT);
+        }
+    }
+
+    /**
+     * Postavlja ili menja šifru predmeta ({@code PATCH /predmeti/{id}/sifra}). Ista šifra je 200 bez izmene; šifra se ne
+     * briše ({@code null} je 400). Stari linkovi sa starom šifrom posle izmene ne rade, linkovi sa brojem rade uvek.
+     */
+    @Transactional
+    public PredmetInfo postaviSifru(Long id, String novaSifra) {
+        String sifra = SifraPredmeta.proveri(novaSifra);
+        Predmet p = predmetRepository.findById(id)
+                .orElseThrow(() -> new SystemException("Predmet ne postoji! ID = " + id, 404));
+        if (sifra.equals(p.getSifra())) {
+            return PredmetInfo.od(p);
+        }
+        proveriSlobodnu(sifra, id);
+        p.setSifra(sifra);
+        try {
+            return PredmetInfo.od(predmetRepository.saveAndFlush(p));
+        } catch (DataIntegrityViolationException e) {
+            throw new SystemException(SifraPredmeta.zauzeta(sifra), HttpStatus.CONFLICT);
+        }
+    }
+
+    private void proveriSlobodnu(String sifra, Long osimId) {
+        predmetRepository.findBySifra(sifra)
+                .filter(drugi -> !drugi.getId().equals(osimId))
+                .ifPresent(drugi -> {
+                    throw new SystemException(SifraPredmeta.zauzeta(sifra), HttpStatus.CONFLICT);
+                });
     }
 
     public PredmetInfo findById(Long id) {
