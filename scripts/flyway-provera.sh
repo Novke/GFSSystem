@@ -14,11 +14,16 @@
 # Za svaki scenario pravi bazu ${DB_PREFIX}<scenario> u test MySQL-u, učita dump šeme (bez podataka), pokrene jar
 # (ddl-auto=validate) i ispiše flyway_schema_history. Izlaz != 0 ako bilo koji scenario ne prođe.
 #
-# Pre pokretanja: ./mvnw -B -DskipTests package
+# Pre pokretanja: ./mvnw -B -DskipTests package. Test MySQL ne treba pripremati: skripta ga sama podiže (zaustavljen
+# kontejner `docker start`, nepostojeći `docker run` sa mysql:8.0, --tmpfs /var/lib/mysql, bez volumena) i na kraju gasi,
+# ali samo ako nijedna druga instanca skripte ne radi (flock, pa radi i kad se provere iz više worktree-ova pokrenu
+# istovremeno) i ako ga je skripta sama podigla: kontejner koji je već radio (npr. ručno pokrenut za ./mvnw testove)
+# ostaje da radi.
 # Promenljive: MYSQL_CONTAINER (gfs-redizajn-mysql), MYSQL_PORT (3307), APP_PORT (18082), DB_PREFIX (fw_; svaki worktree
 #              svoj, npr. fw_mcp_, da paralelne provere ne brišu tuđe baze), OLD_IMAGE (gfs-backend:latest),
 #              SCHEMA_DIR (/data/tmp/redizajn-schema, fajlovi gf.sql i gf_staging.sql), START_TIMEOUT (120 s; start
-#              traje 20-45 s kad paralelno rade i drugi build-ovi).
+#              traje 20-45 s kad paralelno rade i drugi build-ovi), MYSQL_IMAGE (mysql:8.0), MYSQL_START_TIMEOUT (90 s),
+#              LOCK_DIR (${TMPDIR:-/tmp}; lock fajlovi i oznaka "podigla skripta", po imenu kontejnera).
 # Nikad ne pokretati nad shared-mysql (3306): skripta briše i ponovo pravi baze ${DB_PREFIX}*.
 set -euo pipefail
 
@@ -29,6 +34,9 @@ DB_PREFIX="${DB_PREFIX:-fw_}"
 OLD_IMAGE="${OLD_IMAGE:-gfs-backend:latest}"
 SCHEMA_DIR="${SCHEMA_DIR:-/data/tmp/redizajn-schema}"
 START_TIMEOUT="${START_TIMEOUT:-120}"
+MYSQL_IMAGE="${MYSQL_IMAGE:-mysql:8.0}"
+MYSQL_START_TIMEOUT="${MYSQL_START_TIMEOUT:-90}"
+LOCK_DIR="${LOCK_DIR:-${TMPDIR:-/tmp}}"
 MIGRATIONS="src/main/resources/db/migration"
 SCENARIJI=(prazna gf gf_staging vec_migrirana rollback)
 
@@ -36,6 +44,11 @@ cd "$(dirname "$0")/.."
 
 if [[ "$MYSQL_PORT" == "3306" ]]; then
   echo "MYSQL_PORT=3306 je shared-mysql, odbijam." >&2
+  exit 2
+fi
+# skripta kontejner i zaustavlja, pa ni shared-mysql ne sme da bude zadat
+if [[ ! "$MYSQL_CONTAINER" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ || "$MYSQL_CONTAINER" == shared-mysql ]]; then
+  echo "MYSQL_CONTAINER mora biti ime test kontejnera (ne shared-mysql)." >&2
   exit 2
 fi
 # prefiks ide u ime baze (SQL) i u ime kontejnera stare slike
@@ -75,8 +88,80 @@ zaustavi_app() {
   app_pid=""
 }
 zaustavi_staru() { docker rm -f "$stara_app" >/dev/null 2>&1 || true; }
-pocisti() { zaustavi_app; zaustavi_staru; }
+
+# --- test MySQL: podizanje i gašenje bez preduslova ---------------------------------------------------------------------
+# fd 9: kratak ekskluzivni lock za podizanje i gašenje; fd 8: deljeni lock koji drži svaka instanca dok radi (poslednja
+# koja ga pusti gasi kontejner). Oba su po imenu kontejnera, pa DB_PREFIX ostaje po worktree-u, a kontejner je jedan.
+lock_osnova="$LOCK_DIR/flyway-provera-${MYSQL_CONTAINER}"
+oznaka_podigla_skripta="$lock_osnova.podigla-skripta"
+exec 9>"$lock_osnova.postavka.lock" 8>"$lock_osnova.instance.lock"
+mysql_obezbeden=""
+
+mysql_spreman() {  # preko TCP-a: privremeni server iz entrypoint-a (samo socket) se ne računa
+  docker exec "$MYSQL_CONTAINER" mysqladmin -h127.0.0.1 -uroot --silent ping >/dev/null 2>&1
+}
+
+obezbedi_mysql() {
+  local stanje i
+  mysql_obezbeden=1
+  flock -x 9
+  if docker inspect "$MYSQL_CONTAINER" >/dev/null 2>&1; then
+    stanje="$(docker inspect -f '{{.State.Running}}' "$MYSQL_CONTAINER")"
+  else
+    stanje="nema"
+  fi
+  case "$stanje" in
+    true) ;;
+    false)
+      echo "MySQL: kontejner $MYSQL_CONTAINER je zaustavljen, pokrećem"
+      : >"$oznaka_podigla_skripta"
+      docker start "$MYSQL_CONTAINER" >/dev/null
+      ;;
+    nema)
+      echo "MySQL: kontejner $MYSQL_CONTAINER ne postoji, pravim ($MYSQL_IMAGE, tmpfs, port $MYSQL_PORT)"
+      : >"$oznaka_podigla_skripta"
+      if ! docker run -d --name "$MYSQL_CONTAINER" --tmpfs /var/lib/mysql \
+        -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -p "127.0.0.1:${MYSQL_PORT}:3306" "$MYSQL_IMAGE" >/dev/null; then
+        rm -f "$oznaka_podigla_skripta"
+        echo "MySQL: docker run nije uspeo (port $MYSQL_PORT zauzet?)" >&2
+        exit 2
+      fi
+      ;;
+    *)
+      echo "MySQL: neočekivano stanje kontejnera: $stanje" >&2
+      exit 2
+      ;;
+  esac
+  for ((i = 0; i < MYSQL_START_TIMEOUT; i++)); do
+    mysql_spreman && break
+    sleep 1
+  done
+  if ! mysql_spreman; then
+    echo "MySQL: $MYSQL_CONTAINER nije postao spreman za ${MYSQL_START_TIMEOUT} s" >&2
+    exit 2
+  fi
+  flock -s 8   # od sada se računam kao aktivna instanca
+  flock -u 9
+}
+
+pusti_mysql() {
+  [[ -n "$mysql_obezbeden" ]] || return 0
+  flock -x 9                  # dok držim ovo, nova instanca ne može da krene (čeka u obezbedi_mysql)
+  flock -u 8                  # pustim svoj deljeni lock
+  if flock -xn 8; then        # dobijen ekskluzivno = nijedna druga instanca ne drži deljeni
+    if [[ -e "$oznaka_podigla_skripta" ]]; then
+      echo "MySQL: nijedna druga provera ne radi, gasim $MYSQL_CONTAINER"
+      docker stop -t 10 "$MYSQL_CONTAINER" >/dev/null 2>&1 || true
+      rm -f "$oznaka_podigla_skripta"
+    fi
+    flock -u 8
+  fi
+  flock -u 9
+}
+
+pocisti() { zaustavi_app; zaustavi_staru; pusti_mysql; }
 trap pocisti EXIT
+obezbedi_mysql
 
 # curl iz kontejnera stare slike: od prijave API traži sesiju nastavnika i proveru porekla, pa svi zahtevi dele kolačić.
 curl_stara() {
@@ -193,7 +278,7 @@ for s in "${SCENARIJI[@]}"; do
   SPRING_DATASOURCE_USERNAME=root \
   SPRING_DATASOURCE_PASSWORD='' \
   SERVER_PORT="$APP_PORT" \
-    java -jar "$jar" >"$log" 2>&1 &
+    java -jar "$jar" >"$log" 2>&1 8>&- 9>&- &   # dete ne nasleđuje lock fd-ove
   app_pid=$!
 
   rezultat="timeout"
