@@ -972,7 +972,7 @@ Spec: `docs/superpowers/specs/2026-10-19-prijava-design.md` in the wrapper repo 
   `Origin` header); **business-logic ITs that are not about access use `@AutoConfigureMockMvc(addFilters = false)`** (the existing service ITs). Helpers in
   `service/prijava` tests: `LazniMejlServis` (fake mail), `PrijavaSatConfig`/`PomerljivSat` (movable `Clock`), `TestStudenti` (invented students; `obrisi()` deletes
   `pokusaji` **only by the student-id key**, so tests that create HMAC-keyed rows track and delete their own keys), `PristupBravama` (lock names and wait times).
-  `scripts/flyway-provera.sh` hardcodes `fw_<scenario>` databases: on a shared box run a copy that uses `fw_prijava_<scenario>` and `APP_PORT=18092`.
+  `scripts/flyway-provera.sh` uses `${DB_PREFIX}<scenario>` databases: on a shared box run it with `DB_PREFIX=fw_prijava_` and `APP_PORT=18092`.
 
 ### Mejl dobrodošlice (one-time login link)
 
@@ -1805,7 +1805,10 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   (`/data/tmp/redizajn-schema`), `vec_migrirana` (staging schema with the objects of every migration from V3 on already applied, no history)
   and `rollback` (the new jar migrates a `gf` schema, then the previous image `OLD_IMAGE`, default `gfs-backend:latest`, must start over it
   and pass one `PUT` of a slide; skipped with a message when the image is missing). Run `./mvnw -B -DskipTests package` first; it uses the
-  test MySQL on 3307. Parallel worktrees pass their own `DB_PREFIX` and `APP_PORT` (e.g. `DB_PREFIX=fw_mcp_ APP_PORT=18092`): the
+  test MySQL on 3307 and needs no preparation: it starts the container `gfs-redizajn-mysql` when stopped, creates it when missing
+  (`mysql:8.0`, `--tmpfs /var/lib/mysql`, no volume) and stops it at the end, but only when it started it itself and no other run of the script
+  is active (`flock`, so parallel runs share one container). A container that was already running (e.g. started by hand for `./mvnw` tests)
+  is left running. Parallel worktrees pass their own `DB_PREFIX` and `APP_PORT` (e.g. `DB_PREFIX=fw_mcp_ APP_PORT=18092`): the
   script drops and recreates `${DB_PREFIX}*`.
 
 ## List and overview API conventions
