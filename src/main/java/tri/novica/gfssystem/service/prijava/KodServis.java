@@ -489,7 +489,7 @@ public class KodServis {
     /** Nov kod na mejl studenta (mejl se šalje posle commit-a). */
     private void novKodNaMejl(Student s, boolean odNastavnika) {
         String kod = novKod(s, NacinKoda.MEJL);
-        dogadjaji.publishEvent(poruke.kod(s.getEmail().trim(), s.getIme(), kod, TRAJANJE_KODA.toMinutes(), odNastavnika));
+        dogadjaji.publishEvent(poruke.kod(s.getEmail().trim(), s.vokativIliIme(), kod, TRAJANJE_KODA.toMinutes(), odNastavnika));
     }
 
     /**

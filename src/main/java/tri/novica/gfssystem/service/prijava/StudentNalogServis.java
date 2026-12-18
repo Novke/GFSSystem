@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tri.novica.gfssystem.dto.prijava.DobrodoslicaInfo;
 import tri.novica.gfssystem.dto.prijava.KodZaDiktiranjeInfo;
 import tri.novica.gfssystem.dto.prijava.MoodleVezaInfo;
 import tri.novica.gfssystem.dto.prijava.StudentNalogInfo;
@@ -25,8 +26,8 @@ import java.util.Objects;
 import java.util.stream.Stream;
 
 /**
- * Sekcija "Nalog" na kartici studenta (nastavnik, spec 5.3): pregled uređaja i Moodle veze, kod na mejl studenta,
- * opoziv uređaja i raskid Moodle veze. Sve ide po id-ju studenta (nastavnik bira karticu), pa nema pretrage po indeksu
+ * Sekcija "Nalog" na kartici studenta (nastavnik, spec 5.3): pregled uređaja i Moodle veze, kod na mejl studenta, mejl
+ * dobrodošlice, opoziv uređaja i raskid Moodle veze. Sve ide po id-ju studenta (nastavnik bira karticu), pa nema pretrage po indeksu
  * i ne važi javna bela lista indeksa; nepostojeći student je 404 {@code Ne postoji.}. Log: samo id-jevi, nikad token,
  * mejl, Moodle identifikatori ni indeks.
  */
@@ -41,6 +42,7 @@ public class StudentNalogServis {
     private final PushPretplataRepository pretplate;
     private final SpoljniIdentitetRepository identiteti;
     private final KodServis kodovi;
+    private final DobrodosliceServis dobrodoslice;
     private final ObavestenjeServis obavestenja;
     private final Clock clock;
 
@@ -79,6 +81,21 @@ public class StudentNalogServis {
         } catch (RuntimeException e) {
             log.error("Obaveštenja studenta nisu rešena posle koda sa kartice, student={}: {}", studentId, e.getClass().getSimpleName());
         }
+    }
+
+    /**
+     * Mejl dobrodošlice sa jednokratnim linkom koji prijavi uređaj ({@link DobrodosliceServis#posalji}: 20/h ukupno, deli kantu
+     * sa {@link #posaljiKod}; 409 bez mejla, 503 bez SMTP-a). 404 dolazi pre svega ostalog. Bez spoljne transakcije
+     * ({@code NEVER}): slanje ima svoju i mejl ide posle njenog commit-a. Ne rešava obaveštenja studenta. Indeks mimo forme u
+     * tri dela: mejl je bez rečenice o broju indeksa, ovde samo upozorenje u logu.
+     */
+    @Transactional(propagation = Propagation.NEVER)
+    public DobrodoslicaInfo posaljiDobrodoslicu(Long studentId) {
+        Student s = nadji(studentId);
+        if (!IndeksUtil.jeJavniOblik(IndeksUtil.kanonski(s.getIndeks(), s.getGodina()))) {
+            log.warn("Dobrodošlica studentu čiji je indeks mimo forme, kasnija prijava kodom mu nije moguća, student={}", studentId);
+        }
+        return dobrodoslice.posalji(studentId);
     }
 
     /** Upozorenje uz kod za diktiranje kad indeks studenta nije u obliku forme u tri dela. */

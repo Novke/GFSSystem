@@ -97,7 +97,7 @@ class IzmeneTest {
     }
 
     static UpdateStudentCmd studentCmd(long grupaId, String indeks, int godina) {
-        return new UpdateStudentCmd(grupaId, "Ana", "Anić", indeks, godina, null, null, null, null, null);
+        return new UpdateStudentCmd(grupaId, "Ana", "Anić", indeks, godina, null, null, null, null, null, null);
     }
 
     // ---- student

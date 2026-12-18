@@ -45,4 +45,10 @@ public class UpdateStudentCmd {
     private String opstina;
     /** Bez polja (stariji front) oznaka ostaje kakva je bila. */
     private Boolean stariji;
+    /**
+     * Vokativ imena za pozdrav ("Ivane"). Kao {@code stariji}, a ne kao ostala opciona polja: bez polja (stariji front)
+     * ostaje kakav je bio, a prazan tekst ga briše.
+     */
+    @Size(max = 40, message = "Vokativ može imati najviše 40 znakova.")
+    private String vokativ;
 }

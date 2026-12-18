@@ -4,8 +4,9 @@ import java.util.List;
 
 /**
  * Izgled mejlova aplikacije: isti sadržaj kao čist tekst i kao jednostavan HTML ({@code multipart/alternative}). HTML je
- * namerno skroman (tabela širine do 480 px, samo inline stilovi, bez spoljnog CSS-a, skripti, praćenja i linkova), jer
- * Gmail za mejl sa {@code @gmail.com} naloga presuđuje po sadržaju i reputaciji naloga, ne po izgledu. Logo je mala slika
+ * namerno skroman (tabela širine do 480 px, samo inline stilovi, bez spoljnog CSS-a, skripti i praćenja; jedini link je
+ * opciono dugme, {@link Dugme}, npr. "Uđi u GFS" u mejlu dobrodošlice), jer Gmail za mejl sa {@code @gmail.com} naloga
+ * presuđuje po sadržaju i reputaciji naloga, ne po izgledu. Logo je mala slika
  * sa javne putanje fronta ({@code assets/images/mejl-logo.png}; Gmail je preuzima kroz svoj proxy), sa {@code alt} tekstom,
  * pa mejl bez slika ostaje čitljiv. Svaki tekst koji dolazi spolja (ime studenta) se escape-uje.
  */
@@ -26,8 +27,26 @@ public final class MejlSablon {
      * @param kod      kod koji se ističe (krupno, lako za kopiranje) ili null
      * @param posle    pasusi posle koda
      * @param logoUrl  apsolutni https URL loga ili null (bez slike)
+     * @param dugme    dugme sa linkom posle koda (ili umesto njega) ili null
      */
-    public record Sadrzaj(String pozdrav, List<String> uvod, String kod, List<String> posle, String logoUrl) {}
+    public record Sadrzaj(String pozdrav, List<String> uvod, String kod, List<String> posle, String logoUrl, Dugme dugme) {
+
+        /** Bez dugmeta (kod, obaveštenja). */
+        public Sadrzaj(String pozdrav, List<String> uvod, String kod, List<String> posle, String logoUrl) {
+            this(pozdrav, uvod, kod, posle, logoUrl, null);
+        }
+    }
+
+    /**
+     * Dugme sa linkom: u HTML-u istaknut link (inline stil), u čistom tekstu red {@code <tekst>: <url>}. {@code toString}
+     * ne ispisuje URL (može da nosi token).
+     */
+    public record Dugme(String tekst, String url) {
+        @Override
+        public String toString() {
+            return "Dugme[" + tekst + "]";
+        }
+    }
 
     /** Čist tekst: isti pasusi kao HTML, kod u svom redu. */
     public static String tekst(Sadrzaj s) {
@@ -40,6 +59,9 @@ public final class MejlSablon {
         }
         if (s.kod() != null) {
             b.append("    ").append(s.kod()).append("\n\n");
+        }
+        if (s.dugme() != null) {
+            b.append(s.dugme().tekst()).append(": ").append(s.dugme().url()).append("\n\n");
         }
         for (String p : s.posle()) {
             b.append(p).append("\n\n");
@@ -84,6 +106,15 @@ public final class MejlSablon {
                     .append("border:1px solid #d5dce6;border-radius:6px;font-family:'Courier New',Courier,monospace;")
                     .append("font-size:32px;line-height:40px;font-weight:bold;letter-spacing:6px;color:#0f1d33;\">")
                     .append(esc(s.kod())).append("</div>");
+        }
+        if (s.dugme() != null) {
+            // "neprobojno" dugme: ćelija tabele sa pozadinom (Outlook ne crta padding na <a>), link sa istim stilom
+            b.append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:20px 0;\">")
+                    .append("<tr><td align=\"center\" bgcolor=\"#1d4ed8\" style=\"border-radius:6px;background-color:#1d4ed8;\">")
+                    .append("<a href=\"").append(esc(s.dugme().url())).append("\" target=\"_blank\" ")
+                    .append("style=\"display:inline-block;padding:12px 28px;font-family:Arial,Helvetica,sans-serif;font-size:16px;")
+                    .append("line-height:20px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px;\">")
+                    .append(esc(s.dugme().tekst())).append("</a></td></tr></table>");
         }
         for (String p : s.posle()) {
             b.append(pasus(p));

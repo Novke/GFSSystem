@@ -215,6 +215,7 @@ GET /public/nalog/podesavanja STUDENT
 PUT /public/nalog/podesavanja STUDENT
 POST /public/nalog/pomoc ANONIMNO
 POST /public/nalog/poseta STUDENT
+POST /public/nalog/poziv ANONIMNO
 GET /public/nalog/predmeti STUDENT
 GET /public/nalog/predmeti/{id}/fajlovi STUDENT
 GET /public/nalog/predmeti/{id}/moji-zadaci STUDENT
@@ -283,6 +284,7 @@ GET /studenti/pretraga ADMIN
 GET /studenti/{id} ADMIN
 PUT /studenti/{id} ADMIN
 GET /studenti/{id}/nalog ADMIN
+POST /studenti/{id}/nalog/dobrodoslica ADMIN
 POST /studenti/{id}/nalog/kod-za-diktiranje ADMIN
 DELETE /studenti/{id}/nalog/moodle ADMIN
 POST /studenti/{id}/nalog/opozovi-uredjaje ADMIN

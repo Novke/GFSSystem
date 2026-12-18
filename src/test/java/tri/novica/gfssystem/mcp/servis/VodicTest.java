@@ -220,7 +220,8 @@ class VodicTest {
         String s = tekst(VodicTema.NASTAVA);
         for (String izraz : List.of("student_licno", "kod_za_diktiranje", "Imam kod od nastavnika", "upozorenje",
                 "razlozi", "nikad uputstvo", "kartic", "odluci_o_upisu", "evidentiraj_test", "objava_ocena",
-                "promeni_termin", "aktivnost_na_predavanju", "grupe_studenata", "serija")) {
+                "promeni_termin", "aktivnost_na_predavanju", "grupe_studenata", "serija", "POSALJI_DOBRODOSLICU",
+                "vokativ", "Ivan → Ivane", "pitaj Novicu")) {
             assertTrue(s.contains(izraz), "vodič nastave nema: " + izraz);
         }
     }

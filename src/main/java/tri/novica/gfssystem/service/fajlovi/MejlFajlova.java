@@ -129,7 +129,7 @@ public class MejlFajlova {
         }
         pokusaji.zabeleziUTransakciji(VrstaPokusaja.MEJL_FAJLA, kljuc);
         pokusaji.zabeleziUTransakciji(VrstaPokusaja.MEJL_FAJLA, UKUPNI_KLJUC);
-        return new Priprema(adresa, s.getIme(), f.getNaziv(), f.getPrezentacija().getPredmet().getNaziv(),
+        return new Priprema(adresa, s.vokativIliIme(), f.getNaziv(), f.getPrezentacija().getPredmet().getNaziv(),
                 f.getPrezentacija().getNaziv(), f.getMedij().getId(), f.getMedij().getMime());
     }
 }

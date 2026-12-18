@@ -74,7 +74,7 @@ public class MejlObavestavanjeStudenata implements ObavestavanjeStudenata {
         int poslato = 0;
         int neposlato = 0;
         for (Student s : poAdresi.values()) {
-            MejlPoruka poruka = poruke.terminStudentu(s.getEmail().strip(), s.getIme(), promena);
+            MejlPoruka poruka = poruke.terminStudentu(s.getEmail().strip(), s.vokativIliIme(), promena);
             try {
                 izvrsilac.execute(() -> slanje.posaljiSaPokusajima(poruka));
                 poslato++;

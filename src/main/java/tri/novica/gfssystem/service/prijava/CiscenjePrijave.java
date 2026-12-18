@@ -27,6 +27,7 @@ import java.time.Period;
  *   <li>push (spec aplikacije 6.7): {@code push_pretplate} čiji uređaj ili sesija ne važi (istekao ili opozvan) duže od 30
  *       dana (brišu se pre uređaja i sesija; FK CASCADE bi ih i onako odneo), {@code studentska_obavestenja} starija od 90
  *       dana (zvono pokazuje 30 poslednjih) i {@code posle_casa_poslato} stariji od 60 dana.</li>
+ *   <li>{@code pozivi_studenata} (mejl dobrodošlice, link važi 7 dana): istekli ili iskorišćeni pre više od 30 dana.</li>
  * </ul>
  * Pokušaji vežbanja ({@code vezbanja}) se ne brišu, ni netaknuti: izvučen, a neurađen zadatak je podatak o učenju (preskočen
  * zadatak, spec podataka o učenju 4.3).
@@ -45,6 +46,8 @@ public class CiscenjePrijave {
     static final Duration ZABRANE_GOSTIJU = Duration.ofDays(2);
     static final Duration KODOVI = Duration.ofDays(1);
     static final Duration PRIJAVE_RACUNARA = Duration.ofDays(1);
+    /** Pozivi iz mejla dobrodošlice: koliko posle isteka ili korišćenja se čuvaju. */
+    static final Duration POZIVI = Duration.ofDays(30);
     /** Koliko posle isteka (ili korišćenja) se čuvaju LTI stanja i povezivanja. */
     static final Duration LTI_NAKON_ISTEKA = Duration.ofHours(1);
     static final Duration SESIJE_I_UREDJAJI = Duration.ofDays(30);
@@ -106,7 +109,11 @@ public class CiscenjePrijave {
         int zabrane = brisi("zabrane_gostiju", "delete from zabrane_gostiju where kreirano < ?", sada.minus(ZABRANE_GOSTIJU));
         // zahtevi za prijavu računara (online testovi, važe 2 minuta)
         int racunari = brisi("prijave_racunara", "delete from prijave_racunara where kreirano < ?", sada.minus(PRIJAVE_RACUNARA));
-        log.info("Čišćenje prijave: {}, zabrane_gostiju={}, prijave_racunara={}", o, zabrane, racunari);
+        // pozivi iz mejla dobrodošlice (važe 7 dana)
+        LocalDateTime pozivi = sada.minus(POZIVI);
+        int poziva = brisi("pozivi_studenata",
+                "delete from pozivi_studenata where istice < ? or (iskoriscen is not null and iskoriscen < ?)", pozivi, pozivi);
+        log.info("Čišćenje prijave: {}, zabrane_gostiju={}, prijave_racunara={}, pozivi_studenata={}", o, zabrane, racunari, poziva);
         return o;
     }
 

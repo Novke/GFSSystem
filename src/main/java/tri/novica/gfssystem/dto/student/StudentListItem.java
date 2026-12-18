@@ -19,4 +19,6 @@ public class StudentListItem {
     private String brojTelefona;
     private GrupaInfo grupa;
     private boolean stariji;
+    /** Vokativ za pozdrav, sirov ({@code null} kad nije upisan). */
+    private String vokativ;
 }

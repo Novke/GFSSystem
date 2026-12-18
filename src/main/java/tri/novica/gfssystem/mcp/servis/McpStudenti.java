@@ -8,6 +8,7 @@ import tri.novica.gfssystem.dto.beleska.SaveBeleskaCmd;
 import tri.novica.gfssystem.dto.grupa.WaLinkCmd;
 import tri.novica.gfssystem.dto.grupa.WaLinkInfo;
 import tri.novica.gfssystem.dto.onboarding.OdbijPrijavuCmd;
+import tri.novica.gfssystem.dto.prijava.DobrodoslicaInfo;
 import tri.novica.gfssystem.dto.prijava.KodZaDiktiranjeInfo;
 import tri.novica.gfssystem.dto.student.CreateStudentCmd;
 import tri.novica.gfssystem.dto.student.StudentFilter;
@@ -39,8 +40,8 @@ import java.util.Map;
  * Fasada: studenti, grupe, upis preko QR-a i nalog studenta za Kloda (spec "MCP: sve što i nastavnik", 4.1). Zove iste
  * metode servisa kao nastavnički REST. <b>Lični podaci</b> (spec 2): svaki odgovor osim {@link #licno} prolazi kroz
  * {@link #bezLicnog}, koji iz JSON stabla na svakoj dubini briše {@code email}, {@code brojTelefona}, {@code datumRodjenja},
- * {@code opstina} i {@code token} (QR upisa). Kod za diktiranje, slanje koda, opoziv uređaja i raskid Moodle veze idu samo kroz
- * {@link StudentNalogServis} (nikad kroz {@code KodServis}).
+ * {@code opstina} i {@code token} (QR upisa). Kod za diktiranje, slanje koda, mejl dobrodošlice, opoziv uređaja i raskid Moodle
+ * veze idu samo kroz {@link StudentNalogServis} (nikad kroz {@code KodServis} ni {@code DobrodosliceServis}).
  */
 @Service
 public class McpStudenti {
@@ -61,7 +62,7 @@ public class McpStudenti {
     public enum OdlukaUpisa { PRIHVATI, ODBIJ, PRIHVATI_SVE }
 
     /** Radnja nad nalogom studenta. */
-    public enum RadnjaNaloga { POSALJI_KOD, OPOZOVI_UREDJAJE, RASKINI_MOODLE }
+    public enum RadnjaNaloga { POSALJI_KOD, POSALJI_DOBRODOSLICU, OPOZOVI_UREDJAJE, RASKINI_MOODLE }
 
     /** Kontakt podaci, beleške i oznake ponašanja jednog studenta: samo kad Novica traži baš to. */
     public record StudentLicno(Long id, String ime, String prezime, String indeks, int godina, String email,
@@ -69,9 +70,13 @@ public class McpStudenti {
                                List<OznakaPonasanjaInfo> oznakePonasanja) {
     }
 
-    /** Izmena studenta: {@code null} = bez promene; prazan tekst briše mejl, telefon, datum rođenja ili opštinu. */
+    /**
+     * Izmena studenta: {@code null} = bez promene; prazan tekst briše mejl, telefon, datum rođenja, opštinu ili
+     * vokativ.
+     */
     public record IzmenaStudenta(Long grupaId, String ime, String prezime, String indeks, Integer godina, String email,
-                                 String brojTelefona, String datumRodjenja, String opstina, Boolean stariji) {
+                                 String brojTelefona, String datumRodjenja, String opstina, Boolean stariji,
+                                 String vokativ) {
     }
 
     private final GrupaService grupe;
@@ -176,7 +181,8 @@ public class McpStudenti {
                 brisiv(iz.brojTelefona(), s.getBrojTelefona()),
                 datum(iz.datumRodjenja(), s.getDatumRodjenja()),
                 brisiv(iz.opstina(), s.getOpstina()),
-                iz.stariji());
+                iz.stariji(),
+                iz.vokativ());   // null ostavlja vokativ, prazan tekst ga briše (StudentService.update)
         return bezLicnog(studenti.update(id, cmd));
     }
 
@@ -222,7 +228,10 @@ public class McpStudenti {
         return nalozi.kodZaDiktiranje(obavezan(studentId, "studentId"));
     }
 
-    /** Slanje koda mejlom, opoziv svih uređaja ili raskid Moodle veze. */
+    /**
+     * Slanje koda mejlom, mejl dobrodošlice (jednokratan link koji prijavi uređaj; odgovor nosi masku mejla i rok linka, nikad
+     * link), opoziv svih uređaja ili raskid Moodle veze.
+     */
     public Map<String, Object> nalog(Long studentId, RadnjaNaloga radnja, String serija) {
         Serija.proveri(serija);
         Long id = obavezan(studentId, "studentId");
@@ -233,6 +242,10 @@ public class McpStudenti {
             case POSALJI_KOD -> {
                 nalozi.posaljiKod(id);
                 yield Map.of("poslato", true);
+            }
+            case POSALJI_DOBRODOSLICU -> {
+                DobrodoslicaInfo d = nalozi.posaljiDobrodoslicu(id);
+                yield Map.of("poslato", true, "mejl", d.mejl(), "istice", d.istice());
             }
             case OPOZOVI_UREDJAJE -> Map.of("opozvano", nalozi.opozoviUredjaje(id));
             case RASKINI_MOODLE -> {

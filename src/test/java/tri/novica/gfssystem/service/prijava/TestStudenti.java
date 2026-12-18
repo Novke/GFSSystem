@@ -46,6 +46,11 @@ public final class TestStudenti {
         return sacuvan;
     }
 
+    /** Menja ime i vokativ studenta u bazi ({@code null} vokativ = nije upisan), za proveru pozdrava u mejlu. */
+    public void imenuj(Student s, String ime, String vokativ) {
+        jdbc.update("update studenti set ime = ?, vokativ = ? where id = ?", ime, vokativ, s.getId());
+    }
+
     public void obrisi() {
         for (Long id : napravljeni) {
             jdbc.update("delete from pokusaji where kljuc = ?", String.valueOf(id));

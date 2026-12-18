@@ -19,6 +19,8 @@ import tri.novica.gfssystem.service.StudentService;
 import tri.novica.gfssystem.service.TestService;
 import tri.novica.gfssystem.service.uzivo.RangTacnostiService;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -112,6 +114,21 @@ class IzmeneRestTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.reason").value("Opština može imati najviše 100 znakova."));
         verify(studenti, never()).update(any(), any());
+    }
+
+    @Test
+    void vokativBezPoljaJeNullPrazanStizeServisuAPredugJe400() throws Exception {
+        when(studenti.update(eq(11L), any(UpdateStudentCmd.class))).thenReturn(new StudentInfo());
+        org.mockito.ArgumentCaptor<UpdateStudentCmd> c = org.mockito.ArgumentCaptor.forClass(UpdateStudentCmd.class);
+        putJson("/studenti/11", STUDENT_OK).andExpect(status().isOk());   // stariji front: vokativ ostaje (servis)
+        putJson("/studenti/11", STUDENT_OK.replace("}", ",\"vokativ\":\"\"}")).andExpect(status().isOk());   // briše
+        verify(studenti, times(2)).update(eq(11L), c.capture());
+        assertNull(c.getAllValues().get(0).getVokativ());
+        assertEquals("", c.getAllValues().get(1).getVokativ());
+
+        putJson("/studenti/11", STUDENT_OK.replace("}", ",\"vokativ\":\"" + "a".repeat(41) + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.reason").value("Vokativ može imati najviše 40 znakova."));
     }
 
     @Test

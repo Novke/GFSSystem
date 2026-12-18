@@ -12,6 +12,7 @@ import org.modelmapper.ModelMapper;
 import org.modelmapper.convention.MatchingStrategies;
 import tri.novica.gfssystem.dto.student.CreateStudentCmd;
 import tri.novica.gfssystem.dto.student.StudentInfo;
+import tri.novica.gfssystem.dto.student.UpdateStudentCmd;
 import tri.novica.gfssystem.entity.Grupa;
 import tri.novica.gfssystem.entity.Polaganje;
 import tri.novica.gfssystem.entity.Student;
@@ -56,7 +57,27 @@ class StudentServiceTest {
     }
 
     static CreateStudentCmd cmd(String indeks, int godina, String email) {
-        return new CreateStudentCmd(5L, "Ana", "Anić", godina, indeks, "064123456", email, null, null);
+        return new CreateStudentCmd(5L, "Ana", "Anić", godina, indeks, "064123456", email, null, null, null);
+    }
+
+    static CreateStudentCmd saVokativom(String indeks, String vokativ) {
+        CreateStudentCmd c = cmd(indeks, 2026, null);
+        c.setVokativ(vokativ);
+        return c;
+    }
+
+    static UpdateStudentCmd izmena(String vokativ) {
+        return new UpdateStudentCmd(5L, "Ivan", "Ivić", "GD12", 2026, null, null, null, null, null, vokativ);
+    }
+
+    Student postojeci(String vokativ) {
+        Student s = student("GD12");
+        s.setId(9L);
+        s.setIme("Ivan");
+        s.setGodina(2026);
+        s.setVokativ(vokativ);
+        when(studentRepository.findById(9L)).thenReturn(Optional.of(s));
+        return s;
     }
 
     static Student student(String indeks) {
@@ -118,8 +139,10 @@ class StudentServiceTest {
                 polaganje(2, 20, 10.0, false, true),    // pao, iako je stari polozio = true
                 polaganje(3, 20, 40.0, true, null),     // prepisivao: pao
                 polaganje(4, null, 30.0, false, true))));   // test bez praga: nema prolaza
+        s.setVokativ("Ivane");
         when(studentRepository.findByIdFetchDetails(9L)).thenReturn(Optional.of(s));
 
+        assertEquals("Ivane", service.findById(9L).getVokativ());   // karton i forma izmene čitaju sirov vokativ
         var po = service.findById(9L).getPolaganja().stream()
                 .collect(java.util.stream.Collectors.toMap(i -> i.getId(), i -> i));
         assertEquals(Boolean.TRUE, po.get(1L).getPolozeno());
@@ -129,5 +152,50 @@ class StudentServiceTest {
         assertTrue(po.get(3L).isPrepisivao());
         assertNull(po.get(4L).getPolozeno());
         assertNull(po.get(4L).getPragProlaza());
+    }
+
+    // ---------------------------------------------------------------- vokativ (pozdrav u mejlu i na nalogu)
+
+    @Test
+    void vokativSeCistiKaoImeIVracaSirov() {
+        StudentInfo info = service.create(saVokativom("GD20", "  Iva\u200Bne \t"));
+        ArgumentCaptor<Student> c = ArgumentCaptor.forClass(Student.class);
+        verify(studentRepository).save(c.capture());
+        assertEquals("Ivane", c.getValue().getVokativ());
+        assertEquals("Ivane", info.getVokativ());
+        assertNull(service.create(saVokativom("GD21", "  ")).getVokativ());
+        assertNull(service.create(saVokativom("GD22", null)).getVokativ());
+    }
+
+    @Test
+    void predugVokativJe400() {
+        SystemException ex = assertThrows(SystemException.class,
+                () -> service.create(saVokativom("GD23", "a".repeat(41))));
+        assertEquals(400, ex.getCode());
+        assertEquals("Vokativ može imati najviše 40 znakova.", ex.getMessage());
+        assertEquals("a".repeat(40), service.create(saVokativom("GD24", "a".repeat(40))).getVokativ());
+    }
+
+    @Test
+    void izmenaBezPoljaVokativOstavljaStari() {
+        Student s = postojeci("Ivane");
+        assertEquals("Ivane", service.update(9L, izmena(null)).getVokativ());
+        assertEquals("Ivane", s.getVokativ());
+    }
+
+    @Test
+    void izmenaPraznimTekstomBriseVokativ() {
+        Student s = postojeci("Ivane");
+        assertNull(service.update(9L, izmena("")).getVokativ());
+        assertNull(s.getVokativ());
+        postojeci("Ivane");
+        assertNull(service.update(9L, izmena("   ")).getVokativ());
+    }
+
+    @Test
+    void izmenaPostavljaVokativ() {
+        Student s = postojeci(null);
+        assertEquals("Ivane", service.update(9L, izmena(" Ivane ")).getVokativ());
+        assertEquals("Ivane", s.getVokativ());
     }
 }

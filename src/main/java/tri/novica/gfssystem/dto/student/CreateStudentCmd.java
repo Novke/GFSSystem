@@ -38,4 +38,7 @@ public class CreateStudentCmd {
     private LocalDate datumRodjenja;
     @Size(max = 100, message = "Opština može imati najviše 100 znakova.")
     private String opstina;
+    /** Vokativ imena za pozdrav ("Ivane"); opciono, prazno = bez vokativa (pozdrav tada koristi ime). */
+    @Size(max = 40, message = "Vokativ može imati najviše 40 znakova.")
+    private String vokativ;
 }
