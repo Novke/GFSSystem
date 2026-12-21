@@ -23,7 +23,7 @@ import java.util.TreeMap;
 @Slf4j
 public final class Pregledac {
     /** Povećaj kad izmena provere menja ocenu istog fajla: piše uz svaki rezultat. */
-    public static final int VERZIJA = 1;
+    public static final int VERZIJA = 2;
 
     private static final Map<VrstaProvere, Provera> PROVERE = new EnumMap<>(Map.of(
             VrstaProvere.STRANA_I_TEKST, new ProveraStraneITeksta(), VrstaProvere.CISCENJE, new ProveraCiscenja(),

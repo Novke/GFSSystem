@@ -107,7 +107,7 @@ class FajlTestDbTest {
     void uvozProbaIIzmenaZadatka() {
         UvozFajlZadatka u = zadaci.uvezi(predmet, ProbniTest.definicijaJson(), dokument(ProbniTest.pocetni()), dokument(ProbniTest.resenje()));
         assertEquals(100, u.probaResenja().poeni());
-        assertTrue(u.probaPocetnog().poeni() <= 15);
+        assertTrue(u.probaPocetnog().poeni() <= 5);
         assertEquals(100, u.zadatak().maxPoena());
         assertTrue(u.zadatak().zahtevi().stream().allMatch(z -> z.vazeciParametri().size() >= z.parametri().size()));
         IzvestajProvere proba = zadaci.proba(zadatak, dokument(ProbniTest.resenje()));

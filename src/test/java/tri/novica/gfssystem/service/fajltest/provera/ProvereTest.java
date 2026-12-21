@@ -154,8 +154,25 @@ class ProvereTest {
         Map<String, StavkaNalaza> s = stavke(VrstaProvere.NASLOVI, new GraditeljDocx().p(stil("Naslov1"), "1. Uvod").dodaj(naslov(1, "DRON I KAMERA")).p("Zaključak"));
         assertThat(s.get("stil").udeo()).isEqualTo((1 + 0.5 + 0 + 0) / 4);
         assertThat(s.get("stil").nadjeno()).contains("„Dron i kamera” je Heading 1, traži se Heading 2").contains("Naslov „Literatura” nije pronađen u dokumentu.");
-        assertThat(s.get("crni").udeo()).isEqualTo(0.5);
-        assertThat(s.get("bezBrojaIVelikih").udeo()).isEqualTo(0.25);
+        assertThat(s.get("crni").udeo()).isEqualTo(0.25);
+        assertThat(s.get("crni").nadjeno()).isEqualTo("Nisu crni: „Uvod”. „Zaključak” nije naslov (bez stila Heading), pa se boja ne gleda."
+                + " Naslov „Literatura” nije pronađen u dokumentu.");
+        assertThat(s.get("bezBrojaIVelikih").udeo()).isZero();
+    }
+
+    @Test
+    void bojaITekstSeGledajuSamoNaNaslovu() {
+        Map<String, StavkaNalaza> obican = stavke(VrstaProvere.NASLOVI, new GraditeljDocx().p("Uvod").p("Dron i kamera").p("Zaključak").p("Literatura"));
+        assertThat(obican.values()).extracting(StavkaNalaza::udeo).containsOnly(0.0);
+        assertThat(obican.get("crni").nadjeno())
+                .isEqualTo("„Uvod”, „Dron i kamera”, „Zaključak”, „Literatura” nisu naslovi (bez stila Heading), pa se boja ne gleda.");
+        // Pogrešan nivo i nivo bez stila jesu naslovi, pa se boja i tekst broje.
+        Map<String, StavkaNalaza> s = stavke(VrstaProvere.NASLOVI, new GraditeljDocx().dodaj(naslov(2, "Uvod")).p("<w:outlineLvl w:val=\"1\"/>", "Dron i kamera")
+                .p("Zaključak").dodaj(naslov(1, "Literatura")));
+        assertThat(s.get("stil").udeo()).isEqualTo(0.5);
+        assertThat(s.get("crni").udeo()).isEqualTo(0.75);
+        assertThat(s.get("bezBrojaIVelikih").udeo()).isEqualTo(0.75);
+        assertThat(s.get("bezBrojaIVelikih").nadjeno()).isEqualTo("Ostali naslovi su u redu. „Zaključak” nije naslov (bez stila Heading), pa se tekst ne gleda.");
     }
 
     // ---------------------------------------------------------------- SADRZAJ
@@ -267,9 +284,18 @@ class ProvereTest {
     }
 
     @Test
+    void slikaBezIkakvogNatpisaNemaPoenZaObrisanRucni() {
+        Map<String, StavkaNalaza> s = stavke(VrstaProvere.SLIKE, saSlikom(200_000, true, CENTAR).p(REC));
+        assertThat(s.get("natpis").udeo()).isZero();
+        assertThat(s.get("bezRucnog").udeo()).isZero();
+        assertThat(s.get("bezRucnog").nadjeno()).isEqualTo("Slika po redu 1 nema automatski natpis, pa se ručni ne gleda.");
+    }
+
+    @Test
     void natpisIznadSlikeIDuplRucniNatpis() {
         GraditeljDocx g = new GraditeljDocx().png("rIdA", 200, 100).p("Uvod").dodaj(natpis("Slika", 1, "Dron")).dodaj(pasusSa(CENTAR, slika("rIdA", 200, 100, true))).p(REC);
         assertThat(udeo(VrstaProvere.SLIKE, g, "natpis")).isEqualTo(0.5);
+        assertThat(udeo(VrstaProvere.SLIKE, g, "bezRucnog")).isEqualTo(1);
         Map<String, StavkaNalaza> dupli = stavke(VrstaProvere.SLIKE, saSlikom(200_000, true, CENTAR).dodaj(natpis("Slika", 1, "Dron")).p("Slika 1 - dron"));
         assertThat(dupli.get("natpis").udeo()).isEqualTo(1);
         assertThat(dupli.get("bezRucnog").udeo()).isZero();

@@ -31,5 +31,5 @@ preda; program ocenjuje zahtev po zahtev sa delimičnim poenima, student se žal
 - Fajl preko 10 MB je 413 (`UploadExceptionHandler`, po putanji); ostali uploadi zadržavaju 400.
 
 ## Testovi
-`FajlTestDbTest` (MySQL na 3307, ceo tok), `ProbniTestTest` (rešenje 100, početni najviše 15), `ProvereTest`, `DocxCitacTest`, `DocxPecatTest`,
+`FajlTestDbTest` (MySQL na 3307, ceo tok), `ProbniTestTest` (rešenje 100, početni najviše 5), `ProvereTest`, `DocxCitacTest`, `DocxPecatTest`,
 `DefinicijaJsonTest`. Dokumente gradi `GraditeljDocx`. Ako rešenje probnog testa padne ispod 100, popravi proveru, ne test.

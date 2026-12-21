@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import tri.novica.gfssystem.dto.fajltest.DefinicijaZadatka;
 import tri.novica.gfssystem.dto.fajltest.StavkaNalaza;
 import tri.novica.gfssystem.dto.fajltest.ZahtevNalaza;
+import tri.novica.gfssystem.entity.fajltest.VrstaProvere;
 import tri.novica.gfssystem.service.fajltest.ProbniTest;
 import tri.novica.gfssystem.service.fajltest.docx.DocxCitac;
 import tri.novica.gfssystem.service.fajltest.docx.DocxDokument;
@@ -14,7 +15,7 @@ import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Spec 6.6: rešenje probnog testa nosi 100 od 100, sirov fajl najviše 15, a pečat ocenu ne menja. */
+/** Spec 6.6: rešenje probnog testa nosi 100 od 100, sirov fajl najviše 5, a pečat ocenu ne menja. */
 class ProbniTestTest {
     private final DefinicijaZadatka definicija = ProbniTest.definicija();
     private final DocxDokument pocetni = DocxCitac.procitaj(ProbniTest.pocetni());
@@ -41,9 +42,11 @@ class ProbniTestTest {
     }
 
     @Test
-    void sirovFajlNosiNajvisePetnaest() {
+    void sirovFajlNosiNajvisePet() {
         List<ZahtevNalaza> nalaz = pregledaj(ProbniTest.pocetni());
-        assertThat(zbir(nalaz)).as(ispis(nalaz)).isLessThanOrEqualTo(15);
+        assertThat(zbir(nalaz)).as(ispis(nalaz)).isLessThanOrEqualTo(5);
+        int naslovi = definicija.zahtevi().stream().filter(z -> z.provera() == VrstaProvere.NASLOVI).findFirst().orElseThrow().rb();
+        assertThat(nalaz.stream().filter(z -> z.rb() == naslovi)).singleElement().satisfies(z -> assertThat(z.poeni()).as(ispis(nalaz)).isZero());
     }
 
     @Test

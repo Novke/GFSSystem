@@ -51,9 +51,11 @@ final class ProveraSlika implements Provera {
             double odstupanje = s.prirodniOdnos() == null || s.odnos() == 0 ? 0 : s.odnos() / s.prirodniOdnos() - 1;
             odnos.dodaj(Math.abs(odstupanje) <= u.broj("tolerancijaOdnosa") + 1e-9 ? 1 : 0,
                     ime + " je iskrivljena: " + (odstupanje > 0 ? "razvučena u širinu" : "razvučena u visinu") + " za " + Opis.procenat(Math.abs(odstupanje)) + ".");
-            natpis(rad, p, ime, natpis);
+            boolean automatski = natpis(rad, p, ime, natpis);
             List<Pasus> otkucani = rucniNatpisi(rad, p);
-            rucni.dodaj(otkucani.isEmpty() ? 1 : 0, ime + " ima ručno otkucan natpis.");
+            // „Obrisan ručni” važi tek kad ga je zamenio automatski: slika bez ikakvog natpisa nije ispunila ništa.
+            rucni.dodaj(automatski && otkucani.isEmpty() ? 1 : 0, ime + (otkucani.isEmpty() ? " nema automatski natpis, pa se ručni ne gleda."
+                    : " ima ručno otkucan natpis."));
             rucni.primeri.addAll(otkucani);
         }
         for (int i = slike.size(); i < ocekivano; i++)
@@ -65,7 +67,8 @@ final class ProveraSlika implements Provera {
                 rucni.stavka("bezRucnog", "Ručni natpis je obrisan", 10, ukupno, "Nema ručno otkucanih natpisa."));
     }
 
-    private static void natpis(Rad rad, Pasus p, String ime, Zbir z) {
+    /** Vraća da li slika ima automatski natpis, ispod ili iznad. */
+    private static boolean natpis(Rad rad, Pasus p, String ime, Zbir z) {
         Pasus ispod = p.natpisOznaka() != null ? p : rad.susedniPasus(p.rb(), 1), iznad = rad.susedniPasus(p.rb(), -1);
         // „Tabela 1” odmah pred tabelom pripada tabeli, ne slici iznad nje.
         if (ispod != null && rad.oznakaTabele(ispod.natpisOznaka()) && rad.sused(ispod.rb(), 1) instanceof Tabela) ispod = null;
@@ -73,10 +76,16 @@ final class ProveraSlika implements Provera {
             z.dodaj(1, null);
             String oznaka = ProveraTabele.drugaOznaka(ispod, rad.sidra.oznakaSlike());
             if (!oznaka.isEmpty()) z.mane.add(ime + " ima natpis." + oznaka);
-        } else if (iznad != null && iznad.natpisOznaka() != null && !natpisDrugeSlike(rad, iznad)) z.dodaj(0.5, ime + " ima natpis iznad, a ne ispod.");
-        else if (ispod != null && Rad.rucniNatpis(ispod) || iznad != null && Rad.rucniNatpis(iznad))
+            return true;
+        }
+        if (iznad != null && iznad.natpisOznaka() != null && !natpisDrugeSlike(rad, iznad)) {
+            z.dodaj(0.5, ime + " ima natpis iznad, a ne ispod.");
+            return true;
+        }
+        if (ispod != null && Rad.rucniNatpis(ispod) || iznad != null && Rad.rucniNatpis(iznad))
             z.dodaj(0.25, ime + " ima natpis otkucan ručno, ne iz Insert Caption.");
         else z.dodaj(0, ime + " nema natpis.");
+        return false;
     }
 
     private static boolean natpisDrugeSlike(Rad rad, Pasus natpis) {
