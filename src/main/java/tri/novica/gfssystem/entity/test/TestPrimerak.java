@@ -52,6 +52,14 @@ public class TestPrimerak {
     /** Napomena uz potvrdu (obavezna kad se potvrđuje posle zatvaranja smene). */
     @Column(length = 200)
     private String identitetNapomena;
+    /** Test sa fajlom: oznaka upisana u fajl pri preuzimanju (128 bita hex), dodeljena pri prvom preuzimanju. */
+    @JdbcTypeCode(SqlTypes.CHAR) @Column(length = 32)
+    private String pecat;
+    /** Test sa fajlom: prvo preuzimanje početnog fajla. */
+    private LocalDateTime fajlPreuzet;
+    /** Test sa fajlom: nastavnik dozvolio da ovaj student preda fajl bez pečata. */
+    @Column(nullable = false)
+    private boolean bezPecataDozvoljeno;
 
     @Override
     public boolean equals(Object o) {

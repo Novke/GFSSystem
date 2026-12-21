@@ -45,4 +45,8 @@ public interface TestPrimerakRepository extends JpaRepository<TestPrimerak, Long
 
     @Query("select p from TestPrimerak p where p.student.id = :studentId")
     List<TestPrimerak> zaStudenta(@Param("studentId") Long studentId);
+
+    /** Čiji su pečati nađeni u predatom fajlu (bilo koji test). */
+    @Query("select p from TestPrimerak p join fetch p.student where p.pecat in :pecati")
+    List<TestPrimerak> saPecatima(@Param("pecati") Collection<String> pecati);
 }
