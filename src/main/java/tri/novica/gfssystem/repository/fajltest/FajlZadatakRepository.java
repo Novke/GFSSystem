@@ -17,6 +17,8 @@ public interface FajlZadatakRepository extends JpaRepository<FajlZadatak, Long> 
     @Query("select z from FajlZadatak z where z.id = :id")
     Optional<FajlZadatak> findByIdForUpdate(@Param("id") Long id);
 
+    boolean existsByPocetniPutanja(String pocetniPutanja);
+
     @Query("select count(t) from Test t where t.fajlZadatakId = :id")
     long brojTestova(@Param("id") Long id);
 

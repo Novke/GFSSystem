@@ -9,6 +9,8 @@ public interface TestFajlDefinicijaRepository extends JpaRepository<TestFajlDefi
     /** Početni fajl na disku briše se tek kad ga ne koristi nijedan prepis. */
     boolean existsByPocetniPutanja(String pocetniPutanja);
 
+    long countByPocetniPutanja(String pocetniPutanja);
+
     /** Makar jedan student ovog testa je preuzeo početni fajl. */
     @Query("select count(p) > 0 from TestPrimerak p where p.testId = :testId and p.fajlPreuzet is not null")
     boolean izdat(@Param("testId") Long testId);

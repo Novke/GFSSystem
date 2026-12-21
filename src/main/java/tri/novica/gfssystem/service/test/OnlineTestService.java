@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tri.novica.gfssystem.dto.fajltest.FajlStudentaKonzole;
 import tri.novica.gfssystem.dto.test.online.*;
 import tri.novica.gfssystem.entity.*;
 import tri.novica.gfssystem.entity.banka.Varijanta;
@@ -21,6 +22,8 @@ import tri.novica.gfssystem.repository.TipTestaRepository;
 import tri.novica.gfssystem.repository.banka.VarijantaRepository;
 import tri.novica.gfssystem.repository.prijava.StudentskiUredjajRepository;
 import tri.novica.gfssystem.repository.test.*;
+import tri.novica.gfssystem.service.fajltest.BrisanjeFajlova;
+import tri.novica.gfssystem.service.fajltest.FajlTestPrikaz;
 import tri.novica.gfssystem.service.prijava.PrijavaRacunaraService;
 import tri.novica.gfssystem.service.banka.KandidatiZadatka.StabloPredavanja;
 import tri.novica.gfssystem.service.test.IzvlacenjeTesta.Kandidat;
@@ -60,6 +63,7 @@ public class OnlineTestService {
     public static final String NEMA_KANDIDATA = "nema kandidata u banci.";
     public static final String BANKA_SE_MENJA = "Banka se upravo menja; pokušaj ponovo.";
     public static final String TEST_ZAVRSEN = "Test je završen.";
+    public static final String BEZ_BANKE = "Test sa fajlom nema zadatke iz banke.";
     public static final String NEMA_PRIMERKA = "Primerak ne postoji.";
 
     private static final SecureRandom KOD = new SecureRandom();
@@ -83,6 +87,8 @@ public class OnlineTestService {
     private final PrijavaRacunaraService prijavaRacunara;
     private final NamedParameterJdbcTemplate jdbc;
     private final NadoknadaZastoja nadoknada;
+    private final FajlTestPrikaz fajlPrikaz;
+    private final BrisanjeFajlova brisanjeFajlova;
     private final Clock clock;
     private final Random random;
 
@@ -137,17 +143,7 @@ public class OnlineTestService {
         RezimTesta rezim = cmd.rezim() == null ? sablon.getRezim() : cmd.rezim();
         int brojGrupa = rezim == RezimTesta.GRUPE ? (cmd.brojGrupa() == null ? sablon.getBrojGrupa() : cmd.brojGrupa()) : 1;
         if (brojGrupa < 1 || brojGrupa > 4) throw bad("Broj grupa testa mora biti od 1 do 4.");
-        LinkedHashSet<Long> studentIds = new LinkedHashSet<>(cmd.studentIds() == null ? List.of() : cmd.studentIds());
-        if (studentIds.contains(null) || studentIds.isEmpty() || studentIds.size() > 300) {
-            throw bad("Test polaže od 1 do 300 studenata.");
-        }
-        List<Student> studenti = studentRepository.findAllById(studentIds);
-        if (studenti.size() != studentIds.size()) throw new SystemException("Student ne postoji.", HttpStatus.NOT_FOUND);
-        for (Student s : studenti) {
-            if (!Utility.smeNaNastavuGrupe(s, grupa)) {
-                throw bad("Student " + s.getIndeks() + " ne pripada grupi " + grupa.getNaziv());
-            }
-        }
+        List<Student> studenti = studenti(grupa, cmd.studentIds());
         int max = SablonTestaService.maxPoena(sablon);
         if (sablon.getPragProlaza() != null && sablon.getPragProlaza() > max) {
             throw bad("Prag prolaza mora biti između 0 i maksimalnog broja poena.");
@@ -201,6 +197,22 @@ public class OnlineTestService {
         generisi(test, smena, redom, new Random(test.getSeme()));
         log.info("Online test napravljen: id={}, sablon={}, studenata={}", test.getId(), sablon.getId(), redom.size());
         return online(test);
+    }
+
+    /** Ko polaže nov test: od 1 do 300 studenata koji smeju na nastavu grupe. */
+    List<Student> studenti(Grupa grupa, List<Long> ids) {
+        Set<Long> studentIds = new LinkedHashSet<>(ids == null ? List.of() : ids);
+        if (studentIds.contains(null) || studentIds.isEmpty() || studentIds.size() > 300) {
+            throw bad("Test polaže od 1 do 300 studenata.");
+        }
+        List<Student> studenti = studentRepository.findAllById(studentIds);
+        if (studenti.size() != studentIds.size()) throw new SystemException("Student ne postoji.", HttpStatus.NOT_FOUND);
+        for (Student s : studenti) {
+            if (!Utility.smeNaNastavuGrupe(s, grupa)) {
+                throw bad("Student " + s.getIndeks() + " ne pripada grupi " + grupa.getNaziv());
+            }
+        }
+        return studenti;
     }
 
     /**
@@ -268,6 +280,7 @@ public class OnlineTestService {
     /** „Izvuci ponovo“, „Izaberi tip“, „Izaberi nivo“, „Izaberi varijantu“ (plan 4.2), samo u pripremi. */
     public OnlineTest izvuci(Long testId, IzvuciCmd cmd) {
         Test test = zakljucaj(testId);
+        if (test.isFajl()) throw conflict(BEZ_BANKE);
         TestSmena smena = smena(test);
         if (StanjeTesta.stanje(smena) != StanjeOnline.PRIPREMA) throw conflict(SAMO_PRIPREMA);
         if (cmd == null || cmd.stavkaId() == null) throw bad("Stavka je obavezna.");
@@ -416,6 +429,15 @@ public class OnlineTestService {
         if (primerakRepository.findByTestIdAndStudentId(test.getId(), s.getId()).isPresent()) {
             throw conflict("Student je već na testu.");
         }
+        if (test.isFajl()) {
+            TestPrimerak p = new TestPrimerak();
+            p.setTestId(test.getId());
+            p.setStudent(s);
+            p.setSmenaId(smena.getId());
+            primerakRepository.save(p);
+            log.info("Student dodat na test sa fajlom: test={}, student={}", test.getId(), s.getId());
+            return online(test);
+        }
         List<TestPrimerak> primerci = primerakRepository.zaTestForUpdate(test.getId());
         List<TestStavka> stavke = stavkaRepository.findByTestIdOrderByRb(test.getId());
         List<TestIzbor> izbor = izborRepository.findByTestIdOrderByStavkaIdAscGrupaTestaAscMestoAsc(test.getId());
@@ -516,6 +538,7 @@ public class OnlineTestService {
         TestPrimerak p = primerakRepository.findByTestIdAndStudentId(test.getId(), studentId)
                 .orElseThrow(() -> new SystemException("Student nije na testu.", HttpStatus.NOT_FOUND));
         zadatakRepository.obrisiZaPrimerak(p.getId());
+        brisanjeFajlova.obrisiZaPrimerak(test, p);
         primerakRepository.delete(p);
         primerakRepository.flush();
         return online(test);
@@ -972,7 +995,7 @@ public class OnlineTestService {
                 test.getObjavljeno(), test.isObjavaTacni(), test.getSablonId(), smenaDto(smena),
                 clock.millis(), List.copyOf(stavkeDto), List.copyOf(izborDto),
                 aktivni.size(), List.copyOf(upozorenja), test.isSamoRacunar(), test.isPotvrdaIdentiteta(), test.getPrikazPoena(),
-                test.isPrikazNetacnih());
+                test.isPrikazNetacnih(), fajlPrikaz.test(test));
     }
 
     KonzolaTesta konzola(Test test, TestSmena smena) {
@@ -987,6 +1010,7 @@ public class OnlineTestService {
                 .filter(u -> u.getNacin() == NacinPrijave.RACUNAR).map(StudentskiUredjaj::getId).collect(Collectors.toSet());
         Set<Long> drugaMreza = drugaMreza(primerci);
         Map<Long, LocalDateTime> potvrdjeni = potvrda.vremena(primerci);
+        Map<Long, FajlStudentaKonzole> fajl = fajlPrikaz.konzola(test, primerci);
         int cekajuPotvrdu = 0;
         List<StudentKonzole> studenti = new ArrayList<>();
         int usli = 0;
@@ -1005,8 +1029,9 @@ public class OnlineTestService {
                 }
             }
             List<TestDogadjaj> d = dogadjaji.getOrDefault(p.getId(), List.of());
-            int napustanja = (int) d.stream().filter(x -> "NAPUSTIO".equals(x.getVrsta())).count();
-            long ms = d.stream().filter(x -> "VRATIO".equals(x.getVrsta())).mapToLong(x -> parseMs(x.getDetalj())).sum();
+            // test sa fajlom: student mora da napusti prozor (radi u Wordu), pa to nije znak ni kad ga stari front pošalje
+            int napustanja = test.isFajl() ? 0 : (int) d.stream().filter(x -> "NAPUSTIO".equals(x.getVrsta())).count();
+            long ms = test.isFajl() ? 0 : d.stream().filter(x -> "VRATIO".equals(x.getVrsta())).mapToLong(x -> parseMs(x.getDetalj())).sum();
             int promena = (int) d.stream().filter(x -> "PREUZEO".equals(x.getVrsta())).count();
             if (p.getUsao() != null) usli++;
             if (p.getStanje() == StanjePrimerka.PREDAT) predalo++;
@@ -1022,12 +1047,13 @@ public class OnlineTestService {
                     StanjeTesta.konzola(smena, p), popunjeno, ukupno, StanjeTesta.ms(rok, clock),
                     p.getProduzenjeMin(), p.getPredato(), p.getAktivniUredjajId() != null && racunari.contains(p.getAktivniUredjajId()),
                     promena, napustanja, (int) (ms / 1000), drugaMreza.contains(p.getId()), p.isPrepisivao(), p.getPoeni(),
-                    potvrdjeni.get(p.getId()), napoljuOdMs(p.getStanje(), d, clock)));
+                    potvrdjeni.get(p.getId()), test.isFajl() ? null : napoljuOdMs(p.getStanje(), d, clock),
+                    fajl.get(p.getId())));
         }
         return new KonzolaTesta(test.getId(), StanjeTesta.stanje(smena), smenaDto(smena), clock.millis(),
                 test.getMaxPoena() == null ? 0 : test.getMaxPoena(), usli, predalo, primerci.size(), List.copyOf(studenti),
                 test.isPotvrdaIdentiteta(), cekajuPotvrdu, test.getTrajanjeMin() == null ? 0 : test.getTrajanjeMin(),
-                StanjeTesta.ms(najkasniji, clock));
+                StanjeTesta.ms(najkasniji, clock), fajlPrikaz.test(test));
     }
 
     /**

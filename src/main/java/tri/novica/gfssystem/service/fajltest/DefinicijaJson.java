@@ -102,7 +102,7 @@ public final class DefinicijaJson {
     }
 
     /** Poeni idu u koracima od 0,25. */
-    static boolean naCetvrt(double x) {
+    public static boolean naCetvrt(double x) {
         return Double.isFinite(x) && x * 4 == Math.rint(x * 4);
     }
 

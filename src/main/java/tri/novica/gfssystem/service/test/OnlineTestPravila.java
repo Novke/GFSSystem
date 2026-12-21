@@ -3,6 +3,10 @@ package tri.novica.gfssystem.service.test;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import tri.novica.gfssystem.entity.fajltest.PrimerakZahtev;
+import tri.novica.gfssystem.entity.fajltest.StanjeZalbe;
+import tri.novica.gfssystem.repository.fajltest.PrimerakZahtevRepository;
+import tri.novica.gfssystem.repository.fajltest.TestZalbaRepository;
 import tri.novica.gfssystem.dto.test.online.StanjeOnline;
 import tri.novica.gfssystem.entity.Test;
 import tri.novica.gfssystem.entity.test.StanjePrimerka;
@@ -15,6 +19,7 @@ import tri.novica.gfssystem.repository.test.TestPrimerakZadatakRepository;
 import tri.novica.gfssystem.repository.test.TestSmenaRepository;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * Pravila online testa koja važe u postojećem {@code TestService}-u (plan 4.1): stanje za listu i detalje, zabrana
@@ -28,11 +33,14 @@ public class OnlineTestPravila {
     public static final String U_TOKU = "Test je u toku; prvo ga završi.";
     public static final String NIJE_ZAVRSEN = "Test još nije završen.";
     public static final String RUCNI_BEZ_POENA = "Upiši poene za ručne zadatke.";
+    public static final String GRESKA_BEZ_POENA = "Upiši poene za zahteve koje program nije uspeo da pregleda.";
 
     private final TestSmenaRepository smenaRepository;
     private final TestPrimerakRepository primerakRepository;
     private final TestPrimerakZadatakRepository zadatakRepository;
     private final PotvrdaIdentiteta potvrda;
+    private final PrimerakZahtevRepository zahtevRepository;
+    private final TestZalbaRepository zalbaRepository;
 
     /** Stanje online testova po id-ju (testovi na papiru se preskaču). */
     public Map<Long, StanjeOnline> stanja(Collection<Long> testIds) {
@@ -79,12 +87,28 @@ public class OnlineTestPravila {
             long bez = predatiPrimerci.stream().filter(p -> !potvrdjeni.containsKey(p.getId())).count();
             if (bez > 0) throw new SystemException(bezPotvrde(bez), HttpStatus.CONFLICT);
         }
+        if (t.isFajl()) proveriFajlTest(t, predatiPrimerci);
         List<Long> predati = predatiPrimerci.stream().map(TestPrimerak::getId).toList();
         for (TestPrimerakZadatak z : zadatakRepository.zaPrimerke(predati)) {
             if (z.getRucniPoeni() == null && TestJson.snimak(z.getSnimak()).rucno()) {
                 throw new SystemException(RUCNI_BEZ_POENA, HttpStatus.CONFLICT);
             }
         }
+    }
+
+    /** Test sa fajlom: nema zahteva koji čeka nastavnika ni nerešene žalbe. */
+    private void proveriFajlTest(Test t, List<TestPrimerak> predati) {
+        Set<Long> ids = predati.stream().map(TestPrimerak::getId).collect(Collectors.toSet());
+        List<PrimerakZahtev> zahtevi = zahtevRepository.zaTest(t.getId()).stream().filter(z -> ids.contains(z.getPrimerakId())).toList();
+        if (zahtevi.stream().anyMatch(PrimerakZahtev::cekaNastavnika)) throw new SystemException(GRESKA_BEZ_POENA, HttpStatus.CONFLICT);
+        Set<Long> zahtevIds = zahtevi.stream().map(PrimerakZahtev::getId).collect(Collectors.toSet());
+        long zalbi = zalbaRepository.zaTest(t.getId()).stream()
+                .filter(a -> a.getStanje() == StanjeZalbe.PODNETA && zahtevIds.contains(a.getPrimerakZahtevId())).count();
+        if (zalbi > 0) throw new SystemException(neresene(zalbi), HttpStatus.CONFLICT);
+    }
+
+    static String neresene(long n) {
+        return "Ima " + n + " " + KandidatiTesta.oblik((int) n, "nerešena žalba", "nerešene žalbe", "nerešenih žalbi") + ".";
     }
 
     /** „N predatih primeraka nema potvrđen identitet: potvrdi ih ili poništi.“ (spec 24.3), sa padežom po broju. */

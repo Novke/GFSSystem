@@ -109,8 +109,15 @@ public class RezultatiOnlineTesta {
         return primerakDto(test, smena, p);
     }
 
-    public PrimerakNastavnika rucniPoeni(Long testId, Long zadatakId, RucniPoeniCmd cmd) {
+    /** Test čiji su zadaci iz banke; test sa fajlom ima svoj pregled ({@link PregledFajlTestaService}). */
+    private Test saBankom(Long testId) {
         Test test = online.zakljucaj(testId);
+        if (test.isFajl()) throw OnlineTestService.conflict(OnlineTestService.BEZ_BANKE);
+        return test;
+    }
+
+    public PrimerakNastavnika rucniPoeni(Long testId, Long zadatakId, RucniPoeniCmd cmd) {
+        Test test = saBankom(testId);
         TestSmena smena = online.smena(test);
         online.obradiIstek(test, smena);
         // primerak pod ključem pre čitanja zadatka: zadatak učitan ranije ne bi se osvežio posle zaključavanja
@@ -143,14 +150,14 @@ public class RezultatiOnlineTesta {
     }
 
     public OdgovoriTesta odgovori(Long testId) {
-        Test test = online.zakljucaj(testId);
+        Test test = saBankom(testId);
         online.obradiIstek(test, online.smena(test));
         return odgovoriDto(test);
     }
 
     /** Nova ispravka ključa: odmah preračuna sve predate primerke testa sa tom varijantom. */
     public OdgovoriTesta ispravi(Long testId, IspravkaCmd cmd) {
-        Test test = online.zakljucaj(testId);
+        Test test = saBankom(testId);
         if (cmd == null || cmd.varijantaId() == null || cmd.polje() == null || cmd.vrsta() == null) {
             throw OnlineTestService.bad("Varijanta, polje i vrsta su obavezni.");
         }
@@ -193,7 +200,7 @@ public class RezultatiOnlineTesta {
 
     /** Vraćanje ispravke: red ostaje sa {@code vracena}, primerci se preračunavaju. */
     public OdgovoriTesta vratiIspravku(Long testId, Long ispravkaId) {
-        Test test = online.zakljucaj(testId);
+        Test test = saBankom(testId);
         TestIspravka i = ispravkaRepository.findByIdAndTestId(ispravkaId, test.getId())
                 .orElseThrow(() -> new SystemException("Ispravka ne postoji.", HttpStatus.NOT_FOUND));
         if (i.getVracena() != null) throw OnlineTestService.conflict("Ispravka je već vraćena.");
