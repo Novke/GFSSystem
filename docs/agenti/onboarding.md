@@ -32,7 +32,7 @@ the public form, the teacher accepts or rejects (`OnboardingRest`, `/onboarding/
   -> `+381...`; spaces, dashes, dots, slashes and parentheses ignored; anything else is 400 `Broj telefona nije ispravan. ...`. Applied by
   `PrijavaPP` (public form and the teacher's edit of a submission) and `StudentService` (manual add/edit; an unchanged legacy value is kept
   so an old record can still be edited). The vCard export still goes through `Telefon.uMedjunarodni`, which passes E.164 through. V16
-  normalizes only the unambiguous stored forms (see "Database").
+  normalizes only the unambiguous stored forms (see `docs/agenti/baza-i-migracije.md`).
 - **Concurrency:** every change to a session (submit, accept, reject, accept-all, edit, `PATCH`) first locks the session
   row (`findByTokenForUpdate` / `findByIdForUpdate`, `PESSIMISTIC_WRITE`) inside the same `@Transactional` method.
 - **Time** comes from the `Clock` bean in `GfsSystemApplication`; use `LocalDateTime.now(clock)`, tests use `Clock.fixed`.

@@ -5,7 +5,7 @@ Pročitaj kad: menjaš grupe zadataka (`grupe_zadataka`), varijante, priloge, JS
 
 Per-subject bank of tasks for lectures and tests: a tree of groups, variants of a task (LaTeX text and solution rendered to SVG
 for the phone) and the schema of the answers the student types. Phase 1 is the bank itself (REST); phase 2 is the Zadatak slide
-(see "Zadatak slide" under Uživo). `koriscenoNaCasu` (variant and group) is true when a variant has a row in `zadatak_dodele` or is in
+(see `docs/agenti/uzivo-zadatak-i-bodovanje.md`). `koriscenoNaCasu` (variant and group) is true when a variant has a row in `zadatak_dodele` or is in
 a round snapshot (drawn, not yet assigned): such a variant or group is not deleted (409 `Korišćeno na času; arhiviraj.`). The SVGs of a
 variant with `ikadOdobrena` are never deleted, neither on a new render nor on deletion: round snapshots keep them by UUID (orphan
 `RENDER_SVG` rows are accepted). Candidates of a node: `KandidatiZadatka`. Spec and plan:

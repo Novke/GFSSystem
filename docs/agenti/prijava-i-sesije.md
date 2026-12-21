@@ -29,7 +29,7 @@ Spec: `docs/superpowers/specs/2026-10-19-prijava-design.md` in the wrapper repo 
   login not configured, 503-style message; a non-bcrypt value fails the start), `GFS_NASTAVNIK_MEJL` = address for notification mail.
   10 failed attempts per 15 minutes per IP lock that IP for 15 minutes (`pokusaji`). A login from a browser that already holds a valid teacher session revokes that old session after the new one is created (no orphan sessions; a failed login revokes nothing). IP comes from Tomcat's `RemoteIpValve`, not from headers.
 - **`IdentitetStudenta` seam is live** (`security/`; interface, `NemaIdentiteta` and `IdentitetAutoKonfig` come from the Zadatak slide,
-  see "Zadatak slide"): `NalogIdentitet` (`@Component`, `@Primary`) replaces `NemaIdentiteta`, which the auto-configuration
+  see `docs/agenti/uzivo-zadatak-i-bodovanje.md`): `NalogIdentitet` (`@Component`, `@Primary`) replaces `NemaIdentiteta`, which the auto-configuration
   (`@ConditionalOnMissingBean`) then never creates, so the context has exactly one `IdentitetStudenta` (`NalogIdentitetIT`). It gives
   the student of a valid `gfs_student` device and `dostupno()` is true, so "Boduje se" works: the teacher starts a scored run, the join
   `POST /public/uzivo/{kod}/prijava` takes the student from the cookie (typed name ignored), the same student on a second phone is the
@@ -89,5 +89,5 @@ Spec: `docs/superpowers/specs/2026-10-19-prijava-design.md` in the wrapper repo 
 - **Cleanup** (`CiscenjePrijave`, `@Scheduled(cron = "${gfs.prijava.ciscenje.cron:0 7 * * * *}")` (hourly at :07; `-` disables it, the test properties do, and `CiscenjePrijaveIT` calls `ocisti()` directly), batches of 5000): `pokusaji` > 2 days, `kodovi_za_prijavu` > 1 day, `lti_stanja`
   and `lti_povezivanja` expired (or the pairing used) > 1 hour ago (each `GET /public/lti/prijava` writes a state row and has no app
   rate limit), expired or revoked `nastavnicke_sesije` / `studentski_uredjaji` > 30 days, resolved `obavestenja` > 180 days (open ones never).
-  The cleanup no longer deletes practice attempts (`vezbanja`), untouched ones included ("Podaci o učenju"). The 1/h
+  The cleanup no longer deletes practice attempts (`vezbanja`), untouched ones included (`docs/agenti/podaci-o-ucenju-posete-i-vezbanje.md`). The 1/h
   teacher-mail rule reads `MEJL_NASTAVNIKU*` rows and the 1/24 h `PREVISE_KODOVA` rule reads resolved notifications, both survive far longer than their windows.

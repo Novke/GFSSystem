@@ -54,7 +54,7 @@ Spec `docs/superpowers/specs/2026-10-29-najava-odsustva-design.md` (deploy repo;
 - **Dashboard:** `KontrolnaTablaInfo.raspored` (last field) = `{pokrivaDanas, naredni}` (termini today .. today + 6 with counts, cancellation and
   lecture id); `SledecePredavanjeInfo` ends with `termin` and `izvor` (`POSLEDNJE` | `RASPORED_DANAS` | `RASPORED_SLEDECI`): when a period covers
   today, the first of today's termini that is not cancelled, has no lecture and has not ended, else the first non-cancelled termin within 60 days,
-  else the old heuristic; `rb` is the largest `rb` of that group + 1 (as `POST /predavanja/start`, see "Lecture number"). **Known limitation:** `Predavanje` has only a
+  else the old heuristic; `rb` is the largest `rb` of that group + 1 (as `POST /predavanja/start`, see Lecture number in `docs/agenti/domen-i-api.md`). **Known limitation:** `Predavanje` has only a
   date (no start time), so with two blocks of the same predmet and grupa on one day, a lecture started for the first block also counts as the lecture
   of the second and the suggestion skips it.
 - **REST:** `RasporedRest` `/rasporedi` (ADMIN): `GET`, `POST` (201), `GET|PUT|DELETE {id}`, `GET termini?od=&dana=`, `POST termini/otkazi`,

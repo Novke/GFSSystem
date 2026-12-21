@@ -65,7 +65,7 @@ Pročitaj kad: radiš na LaTeX renderu (`LatexDokument`, preambula, `LatexPravil
   before and `RENDER_SVG` with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:` (`data:` images, i.e. raster
   attachments embedded in the SVG, render when the SVG is opened top-level; they cannot run scripts) plus `nosniff`, long cache; any other value
   (`PRILOG_SLIKA`, `PRILOG_PDF`, future kinds) is 404 `Slika nije pronađena.`, the same answer as for an unknown id: attachments are never public
-  (an attachment of the solution can show the answer). Slide and question images accept only `SLIKA` (see "Media" above).
+  (an attachment of the solution can show the answer). Slide and question images accept only `SLIKA` (see Media in `docs/agenti/uzivo.md`).
 - **Lock order (invariant, extends the Uživo one):** **subject row -> group row(s) -> variant row**. `GrupaZadatakaService` takes the subject
   (`PredmetRepository.findByIdForUpdate`) first for every tree change (siblings, `rb`, depth, move are serialised per subject; only the holder of the
   subject row ever holds several group rows) and a group row when the group gets a child, changes or is deleted. `VarijantaService` locks the

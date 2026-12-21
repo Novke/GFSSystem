@@ -49,11 +49,11 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   and a DB that already has the objects but no Flyway history must still migrate (no "Duplicate key name"/"already exists").
 - **Versions:** `V5` is a deliberate permanent gap (never reuse it), `V6` = `prag_prolaza` (nullable `testovi.prag_prolaza`),
   `V7` = uživo (presentations, runs, participants, answers, media), idempotent. `V8` = platno (`slajdovi.platno` JSON, `prezentacije.tema`), idempotent. `V9` = `grupe.wa_link` (nullable), idempotent. `V10` = `prelaz_slajda` (nullable `slajdovi.prelaz_efekat`, `prelaz_smer`, `prelaz_ms`), idempotent. `V11` = `banka_zadataka` (tables `grupe_zadataka`, `varijante`, `varijanta_prilozi`, column `mediji.vrsta` `varchar(20) NOT NULL DEFAULT 'SLIKA'`, nullable `predmeti.latex_preambula`), idempotent. `V12` = `mcp_banka` (`izvor`/`serija` on groups, `ikad_odobrena`,
-  `zamenjuje_id` and `serija` on variants, `serija` on presentations and slides, table `iskljucene_teme`; see "MCP za Claude-a"),
+  `zamenjuje_id` and `serija` on variants, `serija` on presentations and slides, table `iskljucene_teme`; see `docs/agenti/mcp-alati-i-sadrzaj.md`),
   idempotent. `V13` = slide Zadatak (`slajdovi` group/timer/count, `izvodjenja.boduje`/`resenje_prikazano`/`zadatak_broj_varijanti`,
-  `ucesnici.student_id`, `odgovori.polja`/`varijanta_id`, table `zadatak_dodele`; see "Zadatak slide"), idempotent. `V14` = prijava
+  `ucesnici.student_id`, `odgovori.polja`/`varijanta_id`, table `zadatak_dodele`; see `docs/agenti/uzivo-zadatak-i-bodovanje.md`), idempotent. `V14` = prijava
   (`V14__prijava.sql`). `V15` = nivo varijante (`V15__nivo_varijante.sql`: `varijante.nivo` `tinyint NOT NULL DEFAULT 2`, nullable
-  `slajdovi.zadatak_nivo` and `izvodjenja.zadatak_nivo`; see "Variant level"), idempotent. `V16` = index, phone and code kind
+  `slajdovi.zadatak_nivo` and `izvodjenja.zadatak_nivo`; see Variant level in `docs/agenti/uzivo-zadatak-i-bodovanje.md`), idempotent. `V16` = index, phone and code kind
   (`V16__indeks_telefon_kod.sql`, branch `feature/prijava-indeks-mejl`; re-check the number against `origin/staging` right before the merge):
   `kodovi_za_prijavu.nacin` (`NOT NULL DEFAULT 'MEJL'`); strips a `/YYYY` suffix from `studenti.indeks` when it equals `godina` and the short form
   collides with no other row of that year; phones of `studenti` and `prijave` to E.164 only for unambiguous forms (`+...` without separators, `00...`,
@@ -73,35 +73,35 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   plus a conservative one-time first fill in SQL (drawn leaves of finished runs; shown slides only where provable); additive.
   `V21` = vežba number of a presentation (`V21__vezba_prezentacije.sql`, branch `feature/redosled-prezentacija`): nullable `prezentacije.vezba`
   int, filled from names that start with `Vežbe N` / `Vezbe N`; idempotent and additive (an older image does not map it).
-  `V22` = app and push (see "Aplikacija i obaveštenja"). `V23` = manual "older student" flag (`V23__stariji_student.sql`, branch `feature/stariji-student`):
+  `V22` = app and push (see `docs/agenti/aplikacija-i-obavestenja.md`). `V23` = manual "older student" flag (`V23__stariji_student.sql`, branch `feature/stariji-student`):
   `studenti.stariji` tinyint(1) NOT NULL DEFAULT 0, idempotent and additive (the DDL default covers an older image's inserts, so a rollback needs no DB work).
-  `V24` = MCP changes (`V24__mcp_izmene.sql`, see "MCP za Claude-a"). `V25` = Uživo moderation (`V25__moderacija_uzivo.sql`: nullable
-  `ucesnici.utisan`, tables `oznake_ponasanja` and `zabrane_gostiju`; additive, see "Moderacija uživo"). `V26` = files for students
-  (`V26__fajlovi_prezentacije.sql`, see "Fajlovi uz prezentaciju"). `V27` = quick class poll (`V27__brza_anketa.sql`, branch `feature/brza-anketa`,
-  see "Brza anketa"): tables `ankete_folderi`, `ankete_sabloni`, `ankete`, `ankete_glasovi`, `podesavanja_studenta.push_ankete`;
-  idempotent and additive (rollback: delete the `ANKETA`/`ANKETA_CAS` bell rows first, see that section). `V28` = drawing during a run
+  `V24` = MCP changes (`V24__mcp_izmene.sql`, see `docs/agenti/mcp-server-i-bezbednost.md`). `V25` = Uživo moderation (`V25__moderacija_uzivo.sql`: nullable
+  `ucesnici.utisan`, tables `oznake_ponasanja` and `zabrane_gostiju`; additive, see `docs/agenti/uzivo-rang-moderacija-crtanje.md`). `V26` = files for students
+  (`V26__fajlovi_prezentacije.sql`, see `docs/agenti/fajlovi-uz-prezentaciju.md`). `V27` = quick class poll (`V27__brza_anketa.sql`, branch `feature/brza-anketa`,
+  see `docs/agenti/brza-anketa.md`): tables `ankete_folderi`, `ankete_sabloni`, `ankete`, `ankete_glasovi`, `podesavanja_studenta.push_ankete`;
+  idempotent and additive (rollback: delete the `ANKETA`/`ANKETA_CAS` bell rows first, see `docs/agenti/brza-anketa.md`). `V28` = drawing during a run
   (`V28__crtanje.sql`, branch `feature/crtanje-uzivo`: tables `crtezi_izvodjenja` and `table_predavanja`, nullable `izvodjenja.bela_slajd_id`;
-  additive, see "Crtanje u izvođenju"). `V29` = round that does not count (`V29__runda_ne_racuna_se.sql`, branch `feat/runda-ne-racuna`:
-  `pitanje_runde.ne_racuna_se bit(1) NOT NULL DEFAULT b'0'`; additive, an older image counts every round again; see "Rang tačnosti").
+  additive, see `docs/agenti/uzivo-rang-moderacija-crtanje.md`). `V29` = round that does not count (`V29__runda_ne_racuna_se.sql`, branch `feat/runda-ne-racuna`:
+  `pitanje_runde.ne_racuna_se bit(1) NOT NULL DEFAULT b'0'`; additive, an older image counts every round again; see `docs/agenti/uzivo-rang-moderacija-crtanje.md`).
   `V30` = partial credit (`V30__delimicno_tacno.sql`, branch `feature/delimicno-tacno`, PR #55: nullable `odgovori.udeo` and
-  `preocene_odgovora.staro_udeo`, both DOUBLE; backfill, see "Partial credit (udeo)"; additive, an older image ignores the columns).
+  `preocene_odgovora.staro_udeo`, both DOUBLE; backfill, see `docs/agenti/uzivo-zadatak-i-bodovanje.md`; additive, an older image ignores the columns).
   `V31` = exam preparation (`V31__ispit_prezentacije.sql`, branch `feature/materijali-ispiti`): nullable `prezentacije.ispit`
   varchar(80) and `prezentacije.ispit_datum` date; idempotent and additive (an older image ignores the columns, the unheld preparation's
-  files then simply disappear from the account; rollback needs no DB work). See "Priprema za ispit".
-  `V32` = online testovi (`V32__online_testovi.sql`, see "Online testovi (faze 1 i 2)"; claimed V31 on its branch, renumbered at the
+  files then simply disappear from the account; rollback needs no DB work). See Priprema za ispit in `docs/agenti/fajlovi-uz-prezentaciju.md`.
+  `V32` = online testovi (`V32__online_testovi.sql`, see `docs/agenti/online-testovi.md`; claimed V31 on its branch, renumbered at the
   merge of `origin/staging`). `V33` = heartbeat of an online test shift (`V33__otkucaj_smene.sql`, same branch: nullable
-  `test_smene.otkucaj` datetime(6); additive, an older image ignores it and simply has no outage compensation; see "Online testovi", "Nadoknada
+  `test_smene.otkucaj` datetime(6); additive, an older image ignores it and simply has no outage compensation; see `docs/agenti/online-testovi.md`, "Nadoknada
   zastoja"). `V34` = podaci o učenju (`V34__podaci_o_ucenju.sql`, branch `feature/podaci-o-ucenju`; planned as V33, provisional until the merge
   into `staging`, and `V34MigracijaDbTest.PRE_UCENJA` moves with it): tables `dogadjaji_ucenja`, `posete_ucenja`, `stanje_materijala` (FKs `ON DELETE
   CASCADE`) and nullable `vezbanja.nivo`, `razlog`, `prva_provera`, `poslednja_provera`, `resenje_vreme`, `prvo_uneto`; idempotent and additive (an
   older image ignores the tables and columns and records nothing; rollback needs no DB work, but during a rollback window the pre-V34 image's hourly
   `CiscenjePrijave` again deletes untouched practice draws older than 30 days, so the skipped-task data this release keeps is lost for that
-  period). See "Podaci o učenju". `V35` = šifra predmeta (`V35__sifra_predmeta.sql`, branch `feature/sifra-predmeta-student`: nullable
-  `predmeti.sifra` varchar(6) with the unique index `uk_predmeti_sifra`; additive, an older image ignores it). See "Šifra predmeta".
+  period). See `docs/agenti/podaci-o-ucenju-dogadjaji.md` and `docs/agenti/podaci-o-ucenju-posete-i-vezbanje.md`. `V35` = šifra predmeta (`V35__sifra_predmeta.sql`, branch `feature/sifra-predmeta-student`: nullable
+  `predmeti.sifra` varchar(6) with the unique index `uk_predmeti_sifra`; additive, an older image ignores it). See Šifra predmeta in `docs/agenti/domen-i-api.md`.
   `V36` = invitations of the welcome mail (`V36__pozivi_studenata.sql`, branch `feature/mejl-dobrodoslice`): new table `pozivi_studenata`
-  (FK `ON DELETE CASCADE`), additive, an older image ignores it and rollback needs no DB work. See "Mejl dobrodošlice".
+  (FK `ON DELETE CASCADE`), additive, an older image ignores it and rollback needs no DB work. See Mejl dobrodošlice in `docs/agenti/prijava-lti-i-mejlovi.md`.
   `V37` = vocative of a student's first name (`V37__vokativ_studenta.sql`, same branch): nullable `studenti.vokativ` varchar(40), idempotent
-  column guard as in V2; additive, an older image greets by `ime` and rollback needs no DB work. See "Vokativ imena".
+  column guard as in V2; additive, an older image greets by `ime` and rollback needs no DB work. See Vokativ imena in `docs/agenti/prijava-lti-i-mejlovi.md`.
   **Next free version: `V38`** (`feature/ucionica-racunari`, `T20`, renumbers its migration to V38 or later at its merge).
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)

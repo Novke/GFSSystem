@@ -42,7 +42,7 @@ nullable `rasporedi.podsetnik_vreme` filled with 18:00 for existing periods). Pa
 - **Paths:** STUDENT `GET|PUT|DELETE /public/nalog/push`, `POST /public/nalog/push/proba`, `GET /public/nalog/obavestenja`,
   `POST /public/nalog/obavestenja/otvoreno`; ADMIN `GET|PUT|DELETE /push`, `POST /push/proba`, `GET|PUT /push/podesavanja`. `GET .../push` =
   `{javniKljuc, pretplacen}`; `PUT` body `{endpoint, p256dh, auth}` (base64url, 65 and 16 bytes). `PUT` and `DELETE` take an optional
-  `?sinhronizacija=1` that only labels the learning event ("Podaci o učenju"); bell pushes carry the bell kind as the last JSON field `vrsta`.
+  `?sinhronizacija=1` that only labels the learning event (`docs/agenti/podaci-o-ucenju-dogadjaji.md`); bell pushes carry the bell kind as the last JSON field `vrsta`.
   `PodesavanjaNaloga` gained `pushPodsetnik`,
   `pushOtkazanCas`, `pushOcene`, `pushPosleCasa`, `zvonoOcene`, `zvonoPosleCasa` (a `PUT` without them keeps the stored values). Nothing new for
   nginx (`/api/public/nalog/...` is already public).

@@ -60,13 +60,13 @@ group's schema, the console and projector show results per variant and, on `Shif
   never in a phone projection or `javniRezultat` (`ZadatakStanjeTest.unetoNosiSamoPregled`).
 - **Student identity seam:** `security/IdentitetStudenta` (`studentId(request)`, `dostupno()`); `NemaIdentiteta` is the bean only when no
   other exists (`IdentitetAutoKonfig`, `@ConditionalOnMissingBean`). Without the login project a scored run (`PokreniCmd.boduje`) is 409
-  `Prijava studenata još nije dostupna.`; on branch `feature/prijava` the seam is live: `NalogIdentitet` (see "Prijava") replaces
+  `Prijava studenata još nije dostupna.`; on branch `feature/prijava` the seam is live: `NalogIdentitet` (see `docs/agenti/prijava-i-sesije.md`) replaces
   `NemaIdentiteta`, so a scored run starts and its join takes the student from `gfs_student` (403 `Potrebna je prijava studenta.`
   without one).
 - **Not done yet (BE-8):** activities in a scored run (attendance and solved tasks written to the lecture) are not implemented, also
   not with the login: a scored run takes the student but records nothing on the lecture yet. When it is added, manual activity
   edits in `PredavanjeService` must lock the lecture row first (plan task BE-8). **That locking is already in place** since the
-  check-in work (see "Čekiranje"): every manual activity change locks the lecture row (`PredavanjeRepository.findByIdForUpdate`).
+  check-in work (see `docs/agenti/cekiranje.md`): every manual activity change locks the lecture row (`PredavanjeRepository.findByIdForUpdate`).
   BE-8 must write an activity only for a student with a **current check-in** on the lecture: removing attendance deletes the check-in
   but keeps the student's participant row in a running scored run (security review 2026-10-28).
 - Tests: `ZadatakRundaDbTest` (drawing, assignment, commands, deletion during opening), `ZadatakOdgovorDbTest` (answers, snapshot

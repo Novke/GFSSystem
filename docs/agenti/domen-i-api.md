@@ -14,7 +14,7 @@ Academic management system for Gradjevinski Fakultet Subotica (GFS).
 - **MapStruct** and **ModelMapper** for DTO mapping
 - **Spring Validation** for input validation
 - **Spring AOP** for cross-cutting concerns
-- **Spring AI 2.0.1** MCP server (`spring-ai-starter-mcp-server-webmvc`, MCP SDK 2.0.0, stateless) for Claude, see "MCP za Claude-a";
+- **Spring AI 2.0.1** MCP server (`spring-ai-starter-mcp-server-webmvc`, MCP SDK 2.0.0, stateless) for Claude, see `docs/agenti/mcp-server-i-bezbednost.md`;
   **ArchUnit 1.5.1** (tests) guards its access boundary
 
 ## Project Structure
@@ -61,7 +61,7 @@ src/main/java/tri/novica/gfssystem/
 - **TestGrupa** - Test group association
 - **OnboardingSesija** - Onboarding session of a group (`onboarding_sesije`): public token, active flag, expiry, max submissions
 - **Prijava** - A student's submission in a session (`prijave`), status `StatusPrijave` (`NA_CEKANJU`, `PRIHVACENA`, `ODBIJENA`)
-- **Anketa**, **AnketaGlas**, **AnketaSablon**, **AnketaFolder** - Quick class poll, one vote per student, saved questions and their folders (see "Brza anketa")
+- **Anketa**, **AnketaGlas**, **AnketaSablon**, **AnketaFolder** - Quick class poll, one vote per student, saved questions and their folders (see `docs/agenti/brza-anketa.md`)
 
 ## Manual "older student" flag (`Student.stariji`)
 

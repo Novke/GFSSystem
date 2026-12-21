@@ -107,7 +107,7 @@ publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for
     `StudentRezultata.identitetPotvrdjen` (effective time).
   - **What the student sees (24.4):** `PATCH /test/{id}/online/podesavanja` (`PodesavanjaTestaCmd`, nulls ignored, ADMIN) changes the four settings any
     time; changing `potvrdaIdentiteta` re-writes the polaganja. `GET /public/nalog/testovi/{id}/rezultat` (`?pregled=1` only records the learning event
-    `REZULTAT_TESTA`, see "Podaci o učenju") is 404 until the primerak is PREDAT, confirmed and
+    `REZULTAT_TESTA`, see `docs/agenti/podaci-o-ucenju-dogadjaji.md`) is 404 until the primerak is PREDAT, confirmed and
     (`ODMAH` or published); before publish `privremeno`, `polozio` null, `cekaPregled` = max points of manual tasks without manual points; per-task points
     and fields only when `detaljiVidljivi` (published with `tacni`, or `prikazNetacnih` and (published or smena closed)); `tacno`/`resenjeSvgId` only with a
     publish with `tacni`. `PolaganjeStudenta` carries `potvrdaIdentiteta`, `identitetPotvrdjen`, `rezultatDostupan`, `sledeci`; the subject list adds an

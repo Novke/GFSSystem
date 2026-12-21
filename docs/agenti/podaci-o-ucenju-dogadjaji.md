@@ -9,7 +9,7 @@ subject and generation, Novica wants to relate how students follow the course an
 files, practice, app and push) to test results and grades, and to see how his materials grew. Novica's rule is "za sad samo prikupljaj": **this release
 only writes**, there is no screen, report, teacher endpoint or MCP tool for this data. Package `ucenje` in `entity`, `repository`, `service`, `rest`,
 `dto`, plus `config/UcenjeConfig`. Migration **`V34__podaci_o_ucenju.sql`** (the plan said V33, but `V33__otkucaj_smene` took it on staging; the number is
-fixed at the merge, see "Database").
+fixed at the merge, see `docs/agenti/baza-i-migracije.md`).
 - **Tables (V34, idempotent, additive):** `dogadjaji_ucenja` (one row per event: `student_id` FK `ON DELETE CASCADE`, `vreme` datetime(3) from the `Clock`
   truncated to ms, `vrsta` varchar(30) = `VrstaDogadjaja`, `predmet_id` without FK (derived by the server), `objekat_id`, `detalj` varchar(40) short label,
   `uredjaj` = `UredjajUcenja` `TELEFON` | `RACUNAR` | `UCIONICA` | null; indexes `(student_id, vreme)` and `(vrsta, objekat_id)`), `posete_ucenja` (one row

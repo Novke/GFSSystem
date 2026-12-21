@@ -99,7 +99,7 @@ code), students join from their phones and answer live. Code lives in `entity/uz
   default `${java.io.tmpdir}/gfs-mediji` only suits dev; `MedijService` logs a WARN at startup when it is in use.
   `mediji.vrsta` (`VrstaMedija` `SLIKA` | `PRILOG_SLIKA` | `PRILOG_PDF` | `RENDER_SVG`, V11, default `SLIKA`, `varchar(20)` so a new kind needs no
   migration) tells slide images from the bank's attachments and rendered SVGs: the public `GET /public/mediji/{uuid}` serves only `SLIKA` and
-  `RENDER_SVG` and answers 404 for anything else (see "Banka zadataka"); slide and question images (`slikaId`) and PLATNO layers accept only
+  `RENDER_SVG` and answers 404 for anything else (see `docs/agenti/banka-zadataka-render-i-api.md`); slide and question images (`slikaId`) and PLATNO layers accept only
   `SLIKA` (400 `Medij nije slika.` otherwise, checked before the lock with one query for the PLATNO ids), so a re-render never deletes a file a slide uses.
   `MedijService.obrisi` inside a transaction deletes the file only **after commit** (a failed commit keeps row and file together), and the file of
   a medium saved in a transaction that rolls back is deleted (no orphan files); outside a transaction both happen at once.

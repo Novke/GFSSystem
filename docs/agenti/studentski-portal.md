@@ -23,8 +23,7 @@ Package `portal` in `entity`, `repository`, `service`, `rest`, `dto`.
   (group, slide, run) (insert "if missing"). A slide is visible to the group when at least one of its runs is `ZAVRSENO`; the FK to the run is
   `ON DELETE CASCADE`, so deleting a run (e.g. a dry run) hides what only that run revealed. The V20 first fill is conservative (only slides with
   a round in the run and the slide the run stopped on with `prikaz = SLAJD`): under-revealing is fine, over-revealing never.
-- **Practice (`VezbanjeStudenta`, table `vezbanja`):** `POST /public/nalog/vezbanje {tipId, nivo?, novi?, razlog?}` (`razlog`: "Podaci o
-  učenju"). Without `novi=true` ("Novi
+- **Practice (`VezbanjeStudenta`, table `vezbanja`):** `POST /public/nalog/vezbanje {tipId, nivo?, novi?, razlog?}` (`razlog`: `docs/agenti/podaci-o-ucenju-posete-i-vezbanje.md`). Without `novi=true` ("Novi
   zadatak") it returns the student's newest untouched attempt (no check, no solution) of that leaf (and level) younger than 10 min, so a reload
   inserts nothing. Otherwise it draws from `KandidatiZadatka.kandidati(stablo, ...)` (the tree built once per request; AKTIVNA with SVG,
   `Random` bean), avoiding the student's last 5 variants of that leaf when there is a choice (and the last one when possible), at most 60 new
@@ -37,7 +36,7 @@ Package `portal` in `entity`, `repository`, `service`, `rest`, `dto`.
   `prvaProveraTacno`, `tacno` unchanged). `resenje` returns `resenjeSvgId` and `tacneVrednosti`. Both go through `pokusajId` + the session
   student (`findForUpdate`), and re-check that the variant is still AKTIVNA and its leaf still open (else 404). 409 `Za ovaj nivo nema zadataka.`
   / `Ovaj tip trenutno nema zadataka.`. No points, no activities. The cleanup no longer deletes attempts, untouched ones included (they used to go
-  after 30 days); an attempt goes only with its student or its variant (FK `ON DELETE CASCADE`, see "Podaci o učenju", which also has the V34
+  after 30 days); an attempt goes only with its student or its variant (FK `ON DELETE CASCADE`, see `docs/agenti/podaci-o-ucenju-posete-i-vezbanje.md`, which also has the V34
   timing columns).
 - **History (`IstorijaStudenta`):** my tasks from class = `zadatak_dodele` of participants with `student_id` = me in `ZAVRSENO` runs, everything from
   the round snapshot (solution shown even if not released in class); review = current slide version, only visible slides, DTO `SlajdPregleda`
@@ -53,7 +52,7 @@ Package `portal` in `entity`, `repository`, `service`, `rest`, `dto`.
   deadlocked. A student sees only his own row of his **own** group's publication, and only a publication from the current school year (a
   repeater's old group does not show last year's proposal).
 - **Statistics:** `GET /predmeti/{id}/vezbanje/statistika?grupa=&od=&do=` (`StatistikaVezbanja`), aggregate per leaf only. The attempt count is
-  `COUNT(*)` of the draws, so since untouched attempts are kept ("Podaci o učenju") it includes them. Untouched attempts the old cleanup
+  `COUNT(*)` of the draws, so since untouched attempts are kept (`docs/agenti/podaci-o-ucenju-posete-i-vezbanje.md`) it includes them. Untouched attempts the old cleanup
   deleted before this release do not come back: counts for periods before about (release date − 30 days) hold only worked attempts and are not
   comparable with later ones.
 - **Student paths** (all STUDENT in `PristupMatrica`, OSIV off under `/public/nalog/**`, DTOs built in the service transaction): `GET
