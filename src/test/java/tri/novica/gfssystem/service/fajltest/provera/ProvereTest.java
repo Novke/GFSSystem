@@ -325,6 +325,39 @@ class ProvereTest {
                 .extracting(StavkaNalaza::udeo).containsOnly(0.0);
     }
 
+    @Test
+    void numeracijaPomerenaZbogNaslovaSadrzaja() {
+        Map<String, StavkaNalaza> s = stavke(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx().numerisanje(NIVOI).p("Student: Ana").p(num(0), "Contents")
+                .p(num(0), "Uvod").p(num(1), "Dron i kamera").p(num(0), "Zaključak").p("Literatura"));
+        assertThat(s.get("nivo1").udeo()).isEqualTo(0.5);
+        assertThat(s.get("nivo2").udeo()).isEqualTo(0.5);
+        assertThat(s.get("bezBroja").udeo()).isEqualTo(1);
+        assertThat(s.get("nivo1").nadjeno()).isEqualTo("Brojevi su pomereni za 1: ispred naslova „Uvod” numerisan je i pasus „Contents” (prikazuje 1). "
+                + "Skini broj sa njega, kao sa naslova „Literatura”.");
+        // Pomeranje bez uzroka ispred: niz ne počinje od 1.
+        Map<String, StavkaNalaza> start = stavke(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx()
+                .numerisanje(NIVOI.replaceFirst("w:start w:val=\"1\"", "w:start w:val=\"3\"")).p(num(0), "Uvod").p(num(1), "Dron i kamera").p(num(0), "Zaključak"));
+        assertThat(start.get("nivo1").udeo()).isEqualTo(0.5);
+        assertThat(start.get("nivo1").nadjeno()).startsWith("Brojevi su pomereni za 2: numerisanje ne počinje od 1");
+    }
+
+    @Test
+    void delimicnoPomerenaNumeracijaNijePomeranje() {
+        // Numerisan pasus posle Uvoda pomera samo Zaključak.
+        Map<String, StavkaNalaza> neki = stavke(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx().numerisanje(NIVOI).p(num(0), "Uvod").p(num(1), "Dron i kamera")
+                .p(num(0), "Višak").p(num(0), "Zaključak").p("Literatura"));
+        assertThat(neki.get("nivo1").udeo()).isEqualTo(0.5);
+        assertThat(neki.get("nivo1").nadjeno()).isEqualTo("„Zaključak” prikazuje 3., traži se 2.");
+        assertThat(neki.get("nivo2").udeo()).isEqualTo(1);
+        // Nejednak pomeraj (1 pa 2) i pogrešan nivo 2 uz jednak pomeraj ostaju po starom.
+        Map<String, StavkaNalaza> nejednak = stavke(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx().numerisanje(NIVOI).p(num(0), "Contents").p(num(0), "Uvod")
+                .p(num(1), "Dron i kamera").p(num(0), "Višak").p(num(0), "Zaključak").p("Literatura"));
+        assertThat(nejednak.values()).extracting(StavkaNalaza::udeo).containsOnly(0.0);
+        Map<String, StavkaNalaza> nivo2 = stavke(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx().numerisanje(NIVOI).p(num(0), "Contents").p(num(0), "Uvod")
+                .p(num(1), "Višak").p(num(1), "Dron i kamera").p(num(0), "Zaključak").p("Literatura"));
+        assertThat(nivo2.values()).extracting(StavkaNalaza::udeo).containsOnly(0.0);
+    }
+
     // ---------------------------------------------------------------- SPISAK_SLIKA
 
     private static String spisak(String stavke) {
