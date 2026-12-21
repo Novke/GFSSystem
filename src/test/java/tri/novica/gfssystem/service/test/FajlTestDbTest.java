@@ -21,6 +21,8 @@ import tri.novica.gfssystem.dto.test.online.*;
 import tri.novica.gfssystem.entity.fajltest.*;
 import tri.novica.gfssystem.entity.test.PrikazPoena;
 import tri.novica.gfssystem.exceptions.SystemException;
+import tri.novica.gfssystem.mcp.servis.DeoOnlineTesta;
+import tri.novica.gfssystem.mcp.servis.McpOcene;
 import tri.novica.gfssystem.repository.PolaganjeRepository;
 import tri.novica.gfssystem.security.Kolacici;
 import tri.novica.gfssystem.security.PrijavaTestUtil;
@@ -61,6 +63,7 @@ class FajlTestDbTest {
     @Autowired PolaganjeOnlineTesta polaganje;
     @Autowired RezultatiOnlineTesta rezultati;
     @Autowired TestService testService;
+    @Autowired McpOcene mcp;
     @Autowired PolaganjeRepository polaganja;
     @Autowired JsonMapper json;
     @Autowired JdbcTemplate jdbc;
@@ -430,6 +433,18 @@ class FajlTestDbTest {
         r = polaganje.rezultat(ana, id);
         assertNotNull(r.poeni());
         assertEquals(List.of(), r.fajl().zahtevi());
+    }
+
+    @Test
+    void mcpCitaTestSaFajlom() {
+        long id = predatPocetni(ana);
+        for (DeoOnlineTesta deo : DeoOnlineTesta.values()) {
+            if (deo == DeoOnlineTesta.ODGOVORI) {
+                greska(409, OnlineTestService.BEZ_BANKE, () -> mcp.onlineTest(id, deo, null, null, null, 1));
+            } else {
+                assertNotNull(mcp.onlineTest(id, deo, primerak(id, ana), null, null, 1), deo.name());
+            }
+        }
     }
 
     // ---------------------------------------------------------------- HTTP
