@@ -47,40 +47,70 @@ public class FajlTestPrikaz {
         if (!test.isFajl()) return Map.of();
         Map<Long, List<PredatiFajl>> fajlovi = fajlRepository.zaTest(test.getId()).stream().filter(f -> f.getVrsta() == VrstaFajla.DOCX)
                 .collect(Collectors.groupingBy(PredatiFajl::getPrimerakId));
-        Set<Long> tudji = pokusajiTudjeg(primerci);
+        Map<Long, Razmena> razmene = razmene(test, primerci);
         Map<Long, FajlStudentaKonzole> r = new HashMap<>();
         for (TestPrimerak p : primerci) {
             List<PredatiFajl> l = fajlovi.getOrDefault(p.getId(), List.of());
             PredatiFajl vazeci = l.isEmpty() ? null : l.get(0);
             r.put(p.getId(), new FajlStudentaKonzole(p.getFajlPreuzet(), vazeci == null ? null : vazeci.getOtpremljen(), l.size(),
-                    vazeci == null ? null : vazeci.getPecatStanje(), tudji.contains(p.getId()), p.isBezPecataDozvoljeno()));
+                    vazeci == null ? null : vazeci.getPecatStanje(), razmene.get(p.getId()).otpremioTudji(),
+                    razmene.get(p.getId()).njegovFajlKodDrugog(), p.isBezPecataDozvoljeno()));
         }
         return r;
     }
 
-    /** Primerci sa odbijenim tuđim fajlom: onaj ko je pokušao i onaj čiji je fajl. */
-    public Set<Long> pokusajiTudjeg(List<TestPrimerak> primerci) {
-        Set<Long> r = new HashSet<>();
-        if (primerci.isEmpty()) return r;
+    /** Veze jednog primerka sa fajlovima drugih studenata; {@code mesano}: neki primljen fajl je {@code MESANO}. */
+    public record Razmena(boolean mesano, List<VezaSaFajlom> veze) {
+        public boolean otpremioTudji() {
+            return mesano || ima(VezaSaFajlom.Smer.OTPREMIO_NJEGOV);
+        }
+
+        public boolean njegovFajlKodDrugog() {
+            return ima(VezaSaFajlom.Smer.ON_OTPREMIO_MOJ);
+        }
+
+        private boolean ima(VezaSaFajlom.Smer smer) {
+            return veze.stream().anyMatch(v -> v.smer() == smer);
+        }
+    }
+
+    /**
+     * Razmena po id-ju primerka, iz odbijenih pokušaja i pečata u primljenim fajlovima ovog testa. Fajl istog studenta sa drugog testa
+     * nije tuđ.
+     */
+    public Map<Long, Razmena> razmene(Test test, List<TestPrimerak> primerci) {
+        if (primerci.isEmpty()) return Map.of();
+        List<PredatiFajl> fajlovi = fajlRepository.zaTest(test.getId());
+        Map<Long, Set<Long>> poId = new HashMap<>();
+        Map<Long, Set<String>> poPecatu = new HashMap<>();
         for (TestDogadjaj d : dogadjajRepository.zaPrimerke(primerci.stream().map(TestPrimerak::getId).toList())) {
             List<Long> vlasnici = OtpremanjeFajla.vlasnici(d);
-            if (vlasnici.isEmpty()) continue;
-            r.add(d.getPrimerakId());
-            r.addAll(vlasnici);
+            if (!vlasnici.isEmpty()) poId.computeIfAbsent(d.getPrimerakId(), k -> new HashSet<>()).addAll(vlasnici);
         }
-        return r;
-    }
+        for (PredatiFajl f : fajlovi) {
+            if (f.getPecatTudji() != null) poPecatu.computeIfAbsent(f.getPrimerakId(), k -> new HashSet<>()).addAll(List.of(f.getPecatTudji().split(",")));
+        }
+        Set<Long> ids = poId.values().stream().flatMap(Set::stream).collect(Collectors.toSet());
+        Set<String> pecati = poPecatu.values().stream().flatMap(Set::stream).collect(Collectors.toSet());
+        Map<Long, TestPrimerak> vlasnici = new HashMap<>();
+        if (!ids.isEmpty()) primerakRepository.findAllById(ids).forEach(x -> vlasnici.put(x.getId(), x));
+        if (!pecati.isEmpty()) primerakRepository.saPecatima(pecati).forEach(x -> vlasnici.put(x.getId(), x));
 
-    /** Vlasnici tuđih pečata iz primljenih fajlova i odbijenih pokušaja ovog primerka. */
-    public List<StudentKratko> tudjiStudenti(TestPrimerak p, List<PredatiFajl> fajlovi) {
-        Set<String> pecati = fajlovi.stream().filter(f -> f.getPecatTudji() != null)
-                .flatMap(f -> Arrays.stream(f.getPecatTudji().split(","))).collect(Collectors.toSet());
-        Set<Long> primerci = dogadjajRepository.findByPrimerakIdOrderByVremeAscIdAsc(p.getId()).stream()
-                .flatMap(d -> OtpremanjeFajla.vlasnici(d).stream()).collect(Collectors.toSet());
-        Map<Long, StudentKratko> r = new TreeMap<>();
-        if (!pecati.isEmpty()) primerakRepository.saPecatima(pecati).forEach(x -> r.put(x.getStudent().getId(), student(x.getStudent())));
-        if (!primerci.isEmpty()) primerakRepository.findAllById(primerci).forEach(x -> r.put(x.getStudent().getId(), student(x.getStudent())));
-        return List.copyOf(r.values());
+        Map<Long, Set<VezaSaFajlom>> veze = new HashMap<>();
+        for (TestPrimerak p : primerci) {
+            Set<Long> svojiIds = poId.getOrDefault(p.getId(), Set.of());
+            Set<String> svojiPecati = poPecatu.getOrDefault(p.getId(), Set.of());
+            if (svojiIds.isEmpty() && svojiPecati.isEmpty()) continue;
+            for (TestPrimerak v : vlasnici.values()) {
+                if (!svojiIds.contains(v.getId()) && !svojiPecati.contains(v.getPecat()) || v.getStudent().getId().equals(p.getStudent().getId())) continue;
+                veze.computeIfAbsent(p.getId(), k -> new HashSet<>()).add(new VezaSaFajlom(student(v.getStudent()), VezaSaFajlom.Smer.OTPREMIO_NJEGOV));
+                veze.computeIfAbsent(v.getId(), k -> new HashSet<>()).add(new VezaSaFajlom(student(p.getStudent()), VezaSaFajlom.Smer.ON_OTPREMIO_MOJ));
+            }
+        }
+        Set<Long> mesani = fajlovi.stream().filter(f -> f.getPecatStanje() == PecatStanje.MESANO).map(PredatiFajl::getPrimerakId).collect(Collectors.toSet());
+        return primerci.stream().collect(Collectors.toMap(TestPrimerak::getId, p -> new Razmena(mesani.contains(p.getId()),
+                veze.getOrDefault(p.getId(), Set.of()).stream()
+                        .sorted(Comparator.comparing(VezaSaFajlom::smer).thenComparing(v -> v.student().id())).toList())));
     }
 
     public static StudentKratko student(Student s) {

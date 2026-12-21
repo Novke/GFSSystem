@@ -25,6 +25,8 @@ preda; program ocenjuje zahtev po zahtev sa delimičnim poenima, student se žal
 ## Pravila
 - Tuđ pečat se uvek odbija; bez pečata po `bezPecata` testa ili dozvoli po studentu. Odbijeno otpremanje je `OdbijenoOtpremanje` (`noRollbackFor`): 409
   ide klijentu, a događaj u `test_dogadjaji` ostaje. Vlasnik tuđeg fajla je samo u tekstu događaja, da se ne zaključavaju dva primerka.
+- Ko je čiji fajl otpremio računa samo `FajlTestPrikaz.razmene` (događaji i `pecat_tudji`, u okviru testa): `otpremioTudji` je onaj ko je otpremao,
+  `njegovFajlKodDrugog` vlasnik. `pokusajTudjeg` (oba zajedno) je zastareo i briše se kad front pređe. Svoj fajl sa drugog testa nije tuđ.
 - Student ne dobija pečat, težinu ni parametre provere. Pre „Pokreni” i ulaska nema uputstva ni fajla. Zahtevi se vide samo kad se vidi i zbir
   (`prikazPoena`) i uz `prikazNetacnih`; svoj predati fajl čim je predat i identitet potvrđen.
 - Predati fajlovi su lični podaci: ni ime ni sadržaj fajla ne idu u log.

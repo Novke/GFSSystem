@@ -127,6 +127,22 @@ class FajlTestDbTest {
     }
 
     @Test
+    void spisakPoPredmetuISvihPredmeta() throws Exception {
+        long drugiPredmet = insert("predmeti", Map.of("naziv", "Drugi " + UUID.randomUUID()));
+        long drugi = zadaci.uvezi(drugiPredmet, ProbniTest.definicijaJson(), dokument(ProbniTest.pocetni()), null).zadatak().id();
+        try {
+            napravi(BezPecata.PRIMI_SA_OZNAKOM, true);
+            assertEquals(List.of(zadatak), zadaci.spisak(predmet).stream().map(FajlZadatakInfo::id).toList());
+            List<FajlZadatakInfo> svi = zadaci.spisak(null);
+            assertEquals(1, svi.stream().filter(z -> z.id() == zadatak).findFirst().orElseThrow().brojTestova());
+            assertEquals(drugiPredmet, svi.stream().filter(z -> z.id() == drugi).findFirst().orElseThrow().predmetId());
+        } finally {
+            zadaci.obrisi(drugi);
+            jdbc.update("delete from predmeti where id = ?", drugiPredmet);
+        }
+    }
+
+    @Test
     void izmenaZadatkaNeDiraTestIArhivira() {
         OnlineTest t = napravi(BezPecata.PRIMI_SA_OZNAKOM, true);
         String pocetni = putanjaPocetnog(zadatak);
@@ -266,15 +282,55 @@ class FajlTestDbTest {
         fajlPolaganje.pocetni(bora, uB, id);
         greska(409, OtpremanjeFajla.TUDJI, () -> otpremi(bora, uB, id, anin));
         KonzolaTesta k = online.konzola(id);
-        assertTrue(red(k, bora).fajl().pokusajTudjeg());
-        assertTrue(red(k, ana).fajl().pokusajTudjeg(), "oznaka je i kod vlasnika fajla");
-        assertFalse(red(k, ceca).fajl().pokusajTudjeg());
+        razmena(red(k, bora).fajl(), true, false);
+        razmena(red(k, ana).fajl(), false, true);
+        razmena(red(k, ceca).fajl(), false, false);
         assertEquals(0, red(k, bora).fajl().brojOtpremanja());
-        assertEquals(List.of(ana), pregled.primerak(id, primerak(id, bora)).pecatTudji().stream().map(StudentKratko::id).toList());
+        PrimerakFajlTesta borin = pregled.primerak(id, primerak(id, bora)), anino = pregled.primerak(id, primerak(id, ana));
+        assertTrue(borin.otpremioTudji() && !borin.njegovFajlKodDrugog());
+        assertTrue(!anino.otpremioTudji() && anino.njegovFajlKodDrugog());
+        assertEquals(List.of("OTPREMIO_NJEGOV " + ana), veze(borin));
+        assertEquals(List.of("ON_OTPREMIO_MOJ " + bora), veze(anino));
+        JsonNode veza = json.valueToTree(borin).get("pecatTudji").get(0);
+        assertEquals(ana, veza.get("id").asLong(), "polja studenta su u istom objektu sa smerom");
+        assertEquals("OTPREMIO_NJEGOV", veza.get("smer").asString());
+        JsonNode redovi = json.valueToTree(pregled.pregled(id)).get("studenti");
+        for (JsonNode r : redovi) {
+            long s = r.get("student").get("id").asLong();
+            assertEquals(s == bora, r.get("otpremioTudji").asBoolean());
+            assertEquals(s == ana, r.get("njegovFajlKodDrugog").asBoolean());
+            assertEquals(s != ceca, r.get("pokusajTudjeg").asBoolean(), "staro polje ostaje dok front ne pređe");
+        }
 
         // nastavnik umesto studenta: prima se, ali se vidi čiji je
         fajlTest.otpremi(id, primerak(id, bora), dokument(anin));
         assertEquals(PecatStanje.MESANO, red(online.konzola(id), bora).fajl().pecat());
+        assertEquals(List.of("OTPREMIO_NJEGOV " + ana), veze(pregled.primerak(id, primerak(id, bora))), "isti vlasnik se ne ponavlja");
+    }
+
+    @Test
+    void pecatUPrimljenomFajluIFajlSaSvogDrugogTesta() {
+        long prvi = uToku(BezPecata.PRIMI_SA_OZNAKOM, true, ana);
+        byte[] stari = fajlPolaganje.pocetni(ana, uA, prvi).sadrzaj();
+        online.zavrsi(prvi);
+        long id = uToku(BezPecata.PRIMI_SA_OZNAKOM, true, ana, bora);
+        fajlPolaganje.pocetni(bora, uB, id);
+        greska(409, OtpremanjeFajla.TUDJI, () -> otpremi(ana, uA, id, stari));
+        razmena(red(online.konzola(id), ana).fajl(), false, false);
+
+        // bez odbijenog pokušaja: vlasnik se nalazi po pečatu iz primljenog fajla
+        fajlTest.otpremi(id, primerak(id, ceca), dokument(fajlPolaganje.pocetni(bora, uB, id).sadrzaj()));
+        KonzolaTesta k = online.konzola(id);
+        razmena(red(k, ceca).fajl(), true, false);
+        razmena(red(k, bora).fajl(), false, true);
+    }
+
+    private static void razmena(FajlStudentaKonzole f, boolean otpremioTudji, boolean njegovKodDrugog) {
+        assertEquals(List.of(otpremioTudji, njegovKodDrugog), List.of(f.otpremioTudji(), f.njegovFajlKodDrugog()));
+    }
+
+    private static List<String> veze(PrimerakFajlTesta p) {
+        return p.pecatTudji().stream().map(v -> v.smer() + " " + v.student().id()).toList();
     }
 
     @Test
@@ -351,12 +407,23 @@ class FajlTestDbTest {
         RezultatTestaStudenta r = polaganje.rezultat(ana, id);
         assertEquals(100, r.cekaPregled());
         assertNull(r.fajl().zahtevi().get(0).poeni());
+        assertTrue(redPregleda(id, ana).nepotpuno());
+        for (int rb = 1; rb <= 10; rb++) pregled.oceniRucno(id, primerak(id, ana), rb, new RucnaOcenaCmd(1.0, null));
+        assertFalse(redPregleda(id, ana).nepotpuno(), "ručni poeni popunjavaju zbir");
+        assertTrue(redPregleda(id, ana).privremeno());
+        for (int rb = 1; rb <= 10; rb++) pregled.oceniRucno(id, primerak(id, ana), rb, new RucnaOcenaCmd(null, null));
         online.zavrsi(id);
+        assertFalse(redPregleda(id, bora).nepotpuno(), "nepredat rad nije nepotpun");
         greska(409, OnlineTestPravila.GRESKA_BEZ_POENA, () -> testService.zavrsiEvidentiranje(id));
         // nastavnik otprema umesto studenta: predat primerak se odmah pregleda
         fajlTest.otpremi(id, primerak(id, ana), dokument(resenje(id, ana)));
         assertEquals(100, poeni(id, ana));
+        assertFalse(redPregleda(id, ana).nepotpuno());
         testService.zavrsiEvidentiranje(id);
+    }
+
+    private PregledFajlTesta.Red redPregleda(long id, long student) {
+        return pregled.pregled(id).studenti().stream().filter(r -> r.student().id() == student).findFirst().orElseThrow();
     }
 
     @Test

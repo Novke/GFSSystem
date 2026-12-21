@@ -11,7 +11,8 @@ import java.util.List;
 
 /** Rad jednog studenta za nastavnika. {@code poeni} zahteva su automatski, važeći su {@code rucniPoeni ?? poeni}. */
 public record PrimerakFajlTesta(Long primerakId, StudentKratko student, StanjePrimerkaKonzole stanje, Double poeni, PecatStanje pecat,
-                                List<StudentKratko> pecatTudji, List<Fajl> fajlovi, MetapodaciFajla metapodaci, List<ZahtevPrimerka> zahtevi) {
+                                boolean otpremioTudji, boolean njegovFajlKodDrugog, List<VezaSaFajlom> pecatTudji, List<Fajl> fajlovi,
+                                MetapodaciFajla metapodaci, List<ZahtevPrimerka> zahtevi) {
 
     public record Fajl(Long id, VrstaFajla vrsta, String naziv, long velicina, LocalDateTime otpremljen, LocalDateTime izmenjenKodStudenta,
                        Otpremio otpremio, PecatStanje pecat, boolean vazeci) {}

@@ -38,11 +38,12 @@ public class FajlZadatakService {
     private final SkladisteFajlova skladiste;
     private final Clock clock;
 
+    /** @param predmetId {@code null}: svi predmeti */
     @Transactional(readOnly = true)
     public List<FajlZadatakInfo> spisak(Long predmetId) {
         Map<Long, Long> testova = new HashMap<>();
         zadatakRepository.brojTestovaPoZadatku(predmetId).forEach(r -> testova.put((Long) r[0], (Long) r[1]));
-        return zadatakRepository.findByPredmetIdOrderByArhiviranAscNapravljenDescIdDesc(predmetId).stream()
+        return zadatakRepository.spisak(predmetId).stream()
                 .map(z -> info(z, testova.getOrDefault(z.getId(), 0L))).toList();
     }
 

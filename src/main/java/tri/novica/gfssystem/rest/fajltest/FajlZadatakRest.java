@@ -23,7 +23,7 @@ public class FajlZadatakRest {
 
     @GetMapping
     @ResponseStatus(HttpStatus.OK)
-    public List<FajlZadatakInfo> spisak(@RequestParam Long predmetId) {
+    public List<FajlZadatakInfo> spisak(@RequestParam(required = false) Long predmetId) {
         return service.spisak(predmetId);
     }
 

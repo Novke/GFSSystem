@@ -249,8 +249,9 @@ public class PregledFajlTestaService {
             zalbi += zalbiPrimerka;
             FajlStudentaKonzole f = fajl.get(p.getId());
             redovi.add(new PregledFajlTesta.Red(p.getId(), FajlTestPrikaz.student(p.getStudent()), StanjeTesta.konzola(smena, p),
-                    potvrdjeni.containsKey(p.getId()), p.getPoeni(), predat && !Boolean.TRUE.equals(test.getPregledan()), f.pecat(),
-                    f.pokusajTudjeg(), f.otpremljeno() != null, zalbiPrimerka, zahtevi.stream().map(z -> celija(z.rb(), o.get(z.rb()))).toList()));
+                    potvrdjeni.containsKey(p.getId()), p.getPoeni(), predat && !Boolean.TRUE.equals(test.getPregledan()),
+                    o.values().stream().anyMatch(PrimerakZahtev::cekaNastavnika), f.pecat(), f.otpremioTudji(), f.njegovFajlKodDrugog(),
+                    f.otpremljeno() != null, zalbiPrimerka, zahtevi.stream().map(z -> celija(z.rb(), o.get(z.rb()))).toList()));
         }
         return new PregledFajlTesta(zahtevi.stream().map(z -> new PregledFajlTesta.Kolona(z.rb(), z.naziv(), z.poeni())).toList(), zalbi, redovi);
     }
@@ -278,8 +279,9 @@ public class PregledFajlTestaService {
                     DefinicijaJson.nalaz(o.getNalaz()).stavke(), o.getRucniPoeni(), o.getNapomena(), a == null ? null
                     : new ZalbaInfo(a.getId(), a.getTekst(), a.getPodneta(), a.getStanje(), a.getOdgovor(), a.getResena(), a.getPoeniPre(), a.getPoeniPosle()));
         }).toList();
+        FajlTestPrikaz.Razmena razmena = prikaz.razmene(test, primerakRepository.zaTest(test.getId())).get(p.getId());
         return new PrimerakFajlTesta(p.getId(), FajlTestPrikaz.student(p.getStudent()), StanjeTesta.konzola(online.smena(test), p), p.getPoeni(),
-                vazeci == null ? null : vazeci.getPecatStanje(), prikaz.tudjiStudenti(p, fajlovi), fajlovi.stream()
+                vazeci == null ? null : vazeci.getPecatStanje(), razmena.otpremioTudji(), razmena.njegovFajlKodDrugog(), razmena.veze(), fajlovi.stream()
                 .map(f -> new PrimerakFajlTesta.Fajl(f.getId(), f.getVrsta(), f.getNaziv(), f.getVelicina(), f.getOtpremljen(),
                         f.getIzmenjenKodStudenta(), f.getOtpremio(), f.getPecatStanje(), f == vazeci || f == pdf)).toList(),
                 metapodaci(vazeci), zahtevi);
