@@ -1,5 +1,5 @@
 # Baza, Flyway migracije, build i CI
-Pročitaj kad: dodaješ ili proveravaš Flyway migraciju (V1–V37, sledeća V38), pokrećeš lokalni test MySQL/Docker ili proveravaš CI i `flyway-provera.sh`.
+Pročitaj kad: dodaješ ili proveravaš Flyway migraciju (V1–V38, sledeća V39), pokrećeš lokalni test MySQL/Docker ili proveravaš CI i `flyway-provera.sh`.
 
 ## Build & Run
 
@@ -102,7 +102,10 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   (FK `ON DELETE CASCADE`), additive, an older image ignores it and rollback needs no DB work. See Mejl dobrodošlice in `docs/agenti/prijava-lti-i-mejlovi.md`.
   `V37` = vocative of a student's first name (`V37__vokativ_studenta.sql`, same branch): nullable `studenti.vokativ` varchar(40), idempotent
   column guard as in V2; additive, an older image greets by `ime` and rollback needs no DB work. See Vokativ imena in `docs/agenti/prijava-lti-i-mejlovi.md`.
-  **Next free version: `V38`** (`feature/ucionica-racunari`, `T20`, renumbers its migration to V38 or later at its merge).
+  `V38` = test with a file (`V38__test_sa_fajlom.sql`, branch `feature/word-test`): tables `fajl_zadaci`, `test_fajl_definicije`, `test_predati_fajlovi`,
+  `test_primerak_zahtevi`, `test_zalbe` and columns on `testovi` and `test_primerci`; additive, an older image starts but shows such a test as an online test
+  without tasks. See `docs/agenti/test-sa-fajlom.md`.
+  **Next free version: `V39`** (`feature/ucionica-racunari`, `T20`, renumbers its migration to V39 or later at its merge).
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose
