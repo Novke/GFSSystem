@@ -22,6 +22,7 @@ import tri.novica.gfssystem.service.fajltest.FajlDokument;
 import tri.novica.gfssystem.service.fajltest.FajlTestPrikaz;
 import tri.novica.gfssystem.service.fajltest.OtpremanjeFajla;
 import tri.novica.gfssystem.service.fajltest.SkladisteFajlova;
+import tri.novica.gfssystem.service.fajltest.docx.DocxDatum;
 import tri.novica.gfssystem.service.fajltest.docx.DocxPecat;
 import tri.novica.gfssystem.service.portal.KontekstStudenta;
 
@@ -56,7 +57,7 @@ public class PolaganjeFajlTesta {
     private final SkladisteFajlova skladiste;
     private final Clock clock;
 
-    /** Početni fajl sa pečatom primerka; svako preuzimanje daje isti fajl. */
+    /** Početni fajl sa datumom testa i pečatom primerka; svako preuzimanje daje isti fajl. */
     public FajlDokument pocetni(long studentId, Long uredjajId, Long testId) {
         PolaganjeOnlineTesta.Kontekst k = zakljucaj(studentId, testId);
         polaganje.proveriIzmenu(k, uredjajId);
@@ -71,7 +72,7 @@ public class PolaganjeFajlTesta {
         TestFajlDefinicija d = definicijaRepository.findById(testId).orElseThrow();
         log.info("Test sa fajlom: preuzet početni fajl, test={}, primerak={}", testId, p.getId());
         return new FajlDokument(naziv(k.test().getTipTesta().getNaziv(), p.getStudent().getIndeks()),
-                DocxPecat.upisi(skladiste.ucitaj(d.getPocetniPutanja()), p.getPecat()));
+                DocxPecat.upisi(DocxDatum.upisi(skladiste.ucitaj(d.getPocetniPutanja()), k.test().getDatum()), p.getPecat()));
     }
 
     @Transactional(noRollbackFor = OdbijenoOtpremanje.class)

@@ -17,6 +17,11 @@ final class ProveraTabele implements Provera {
     }
 
     @Override
+    public List<String> kljucevi() {
+        return List.of("zaglavljePodebljano", "centrirana", "natpis");
+    }
+
+    @Override
     public List<StavkaNalaza> proveri(Ulaz u) {
         Rad rad = u.rad();
         List<Tabela> tabele = rad.dokument.tabele().stream().filter(rad::uTelu).toList();
@@ -48,7 +53,7 @@ final class ProveraTabele implements Provera {
         if ("center".equals(t.poravnanje())) return Opis.stavka("centrirana", naziv, 25, 1, "Tabela je centrirana.");
         boolean celaSirina = t.sirina() != null && t.sirinaTeksta() != null && Math.abs(t.sirina() - t.sirinaTeksta()) <= 0.02 * t.sirinaTeksta();
         return Opis.stavka("centrirana", naziv, 25, celaSirina ? 1 : 0, celaSirina ? "Tabela je široka koliko i tekst."
-                : "Tabela nije centrirana (Table Properties → Alignment: Center).");
+                : "Tabela nije centrirana.");
     }
 
     private static StavkaNalaza natpis(Rad rad, Tabela t) {
@@ -57,11 +62,14 @@ final class ProveraTabele implements Provera {
         Pasus iznad = rad.susedniPasus(t.rb(), -1), ispod = rad.susedniPasus(t.rb(), 1);
         if (iznad != null && natpisSlike(rad, iznad)) iznad = null;
         if (ispod != null && ispod.natpisOznaka() != null && rad.sused(ispod.rb(), 1) instanceof Tabela) ispod = null;
-        if (iznad != null && iznad.natpisOznaka() != null)
-            return Opis.stavka("natpis", naziv, 50, 1, "Iznad tabele stoji automatski natpis." + drugaOznaka(iznad, rad.sidra.oznakaTabele()));
+        if (iznad != null && iznad.natpisOznaka() != null) {
+            String mane = rad.maneNatpisa(iznad, true);
+            return Opis.stavka("natpis", naziv, 50, rad.udeoNatpisa(iznad, true), "Iznad tabele stoji automatski natpis."
+                    + (mane.isEmpty() ? drugaOznaka(iznad, rad.sidra.oznakaTabele()) : mane), mane.isEmpty() ? List.of() : List.of(iznad));
+        }
         if (ispod != null && ispod.natpisOznaka() != null) return Opis.stavka("natpis", naziv, 50, 0.5, "Natpis je automatski, ali stoji ispod tabele.", List.of(ispod));
         Pasus rucni = iznad != null && Rad.rucniNatpis(iznad) ? iznad : ispod != null && Rad.rucniNatpis(ispod) ? ispod : null;
-        return rucni != null ? Opis.stavka("natpis", naziv, 50, 0.25, "Natpis je otkucan ručno, nije ubačen sa Insert Caption.", List.of(rucni))
+        return rucni != null ? Opis.stavka("natpis", naziv, 50, 0.25, "Natpis je otkucan ručno, nije automatski.", List.of(rucni))
                 : Opis.stavka("natpis", naziv, 50, 0, "Iznad tabele nema natpisa.");
     }
 

@@ -4,64 +4,100 @@ import tri.novica.gfssystem.dto.fajltest.StavkaNalaza;
 import tri.novica.gfssystem.service.fajltest.docx.DocxDokument.Pasus;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
- * Automatski broj uz naslov (Multilevel List), kako ga Word crta. Ručno otkucan broj nije automatski. Kad su svi brojevi pomereni za
- * isto (naslov sadržaja u stilu TOC Heading nasledi broj od Heading 1), numerisanje je ispravno vezano i nosi pola.
+ * Automatski broj uz naslov (Multilevel List), kako ga Word crta. Ručno otkucan broj nije automatski. Brojevi se porede sa podelom na
+ * Heading 1 i 2 koju je student napravio, ne sa traženom: pogrešan nivo naslova oduzima poene samo u {@link ProveraNaslova}. Kad niz ne
+ * počinje od 1 (naslov sadržaja u stilu TOC Heading nasledi broj od Heading 1), numerisanje je ispravno vezano i brojevi nose pola.
  */
 final class ProveraNumeracijeNaslova implements Provera {
     @Override
+    public List<String> kljucevi() {
+        return List.of("automatski", "poNivoima", "bezBroja");
+    }
+
+    /** @param pogresni broj koji bi tu trebalo da stoji, po {@code Blok.rb} naslova; @param pomeraj za koliko je veći prvi broj */
+    private record Redosled(Map<Integer, String> pogresni, int pomeraj) {}
+
+    @Override
     public List<StavkaNalaza> proveri(Ulaz u) {
-        List<Rad.Naslov> naslovi = u.rad().naslovi, bez = naslovi.stream().filter(n -> n.sidro().broj() == null).toList();
+        Rad rad = u.rad();
+        List<Rad.Naslov> saBrojem = rad.naslovi.stream().filter(n -> n.sidro().broj() != null).toList(),
+                bez = rad.naslovi.stream().filter(n -> n.sidro().broj() == null).toList(),
+                numerisani = saBrojem.stream().filter(n -> n.pasus() != null && n.pasus().prikazanBroj() != null).toList(),
+                nenumerisani = saBrojem.stream().filter(n -> !numerisani.contains(n)).toList();
+        int broj = saBrojem.size();
         List<StavkaNalaza> r = new ArrayList<>();
-        String pomeraj = pomeraj(u.rad(), bez);
-        StavkaNalaza prvi = nivo(naslovi, pomeraj, 1, "nivo1", "Poglavlja numerisana 1, 2, 3 …", 40);
-        if (prvi != null) r.add(prvi);
-        StavkaNalaza drugi = nivo(naslovi, pomeraj, 2, "nivo2", "Potpoglavlja numerisana 2.1 …", 30);
-        if (drugi != null) r.add(drugi);
+        if (broj > 0) {
+            r.add(Opis.stavka("automatski", "Naslovi imaju automatski broj", 40, (double) numerisani.size() / broj,
+                    nenumerisani.isEmpty() ? "Svi naslovi imaju automatski broj." : numerisani.isEmpty() ? "Naslovi nemaju automatski broj."
+                            : "Automatski broj ima " + numerisani.size() + " od " + broj + " naslova; nemaju ga: " + imena(nenumerisani) + "."));
+            Redosled red = redosled(rad);
+            List<Rad.Naslov> pogresni = numerisani.stream().filter(n -> red.pogresni().containsKey(n.pasus().rb())).toList();
+            double udeo = (double) (numerisani.size() - pogresni.size()) / broj * (red.pomeraj() > 0 ? 0.5 : 1);
+            List<String> recenice = new ArrayList<>();
+            if (red.pomeraj() > 0) recenice.add(uzrokPomeranja(rad, red.pomeraj(), bez));
+            if (!pogresni.isEmpty()) recenice.add(String.join("; ", pogresni.stream().map(n -> Opis.navodnik(n.sidro().tekst()) + " prikazuje "
+                    + n.pasus().prikazanBroj() + ", a po redu je " + red.pogresni().get(n.pasus().rb())).toList()) + ".");
+            if (recenice.isEmpty() && !numerisani.isEmpty()) recenice.add(nenumerisani.isEmpty() ? "Brojevi idu redom i prate nivoe naslova."
+                    : "Brojevi koji postoje idu redom i prate nivoe naslova.");
+            r.add(Opis.stavka("poNivoima", "Brojevi prate Heading 1 i Heading 2 (1, 2, 2.1 …)", 40, udeo,
+                    recenice.isEmpty() ? "Naslovi nemaju automatski broj." : String.join(" ", recenice)));
+        }
         if (!bez.isEmpty()) {
-            List<String> sa = bez.stream().filter(n -> n.pasus() == null || n.pasus().prikazanBroj() != null).map(ProveraNumeracijeNaslova::prikaz).toList();
-            boolean imaNumeracije = prvi == null || prvi.udeo() > 0;
-            r.add(Opis.stavka("bezBroja", "Bez broja: " + Opis.nabroj(bez.stream().map(n -> n.sidro().tekst()).toList()), 30, imaNumeracije && sa.isEmpty() ? 1 : 0,
-                    !imaNumeracije ? "Računa se tek kad su poglavlja automatski numerisana."
+            List<String> sa = bez.stream().filter(n -> n.pasus() == null || n.pasus().prikazanBroj() != null)
+                    .map(n -> Opis.navodnik(n.sidro().tekst()) + (n.pasus() == null ? " nije pronađen" : " prikazuje " + n.pasus().prikazanBroj())).toList();
+            // Dok većina naslova nema broj, ni ovaj nije namerno ostao bez njega.
+            boolean imaNumeracije = 2 * numerisani.size() >= broj;
+            r.add(Opis.stavka("bezBroja", "Bez broja: " + Opis.nabroj(bez.stream().map(n -> n.sidro().tekst()).toList()), 20, imaNumeracije && sa.isEmpty() ? 1 : 0,
+                    !imaNumeracije ? "Računa se tek kad je bar polovina naslova automatski numerisana."
                             : sa.isEmpty() ? "Naslovi koji treba da budu bez broja nemaju broj." : String.join("; ", sa) + ", a treba bez broja."));
         }
         return r;
     }
 
-    private static StavkaNalaza nivo(List<Rad.Naslov> svi, String pomeraj, int nivo, String kljuc, String naziv, int tezina) {
-        List<Rad.Naslov> naslovi = svi.stream().filter(n -> n.sidro().nivo() == nivo && n.sidro().broj() != null).toList();
-        if (naslovi.isEmpty()) return null;
-        if (pomeraj != null) return Opis.stavka(kljuc, naziv, tezina, 0.5, pomeraj);
-        List<Rad.Naslov> losi = naslovi.stream().filter(n -> !tacan(n)).toList();
-        String nadjeno = losi.isEmpty() ? "Svi brojevi su tačni."
-                : losi.stream().allMatch(n -> n.pasus() != null && n.pasus().prikazanBroj() == null) && losi.size() == naslovi.size()
-                ? "Naslovi nemaju automatski broj."
-                : String.join("; ", losi.stream().map(n -> prikaz(n) + ", traži se " + n.sidro().broj()).toList()) + ".";
-        return Opis.stavka(kljuc, naziv, tezina, Opis.svePolaNista(naslovi.size() - losi.size(), naslovi.size()), nadjeno);
+    /**
+     * Prolaz kroz sve numerisane naslove tela redom, i one kojih nema u sidrima. Naslov nivoa N prikazuje N delova: prethodni su brojevi
+     * naslova iznad njega, a poslednji je za jedan veći od prethodnog istog nivoa. Posle greške se nastavlja od prikazanog broja, pa jedan
+     * pogrešan ne povlači ostale.
+     */
+    private static Redosled redosled(Rad rad) {
+        Map<Integer, Integer> nivoSidra = new HashMap<>();
+        rad.naslovi.forEach(n -> { if (n.pasus() != null) nivoSidra.put(n.pasus().rb(), n.sidro().nivo()); });
+        Map<Integer, String> pogresni = new HashMap<>();
+        int[] stanje = new int[9];
+        boolean prvi = true;
+        int pomeraj = 0;
+        for (Pasus p : rad.dokument.pasusi()) {
+            if (!rad.uTelu(p) || p.prikazanBroj() == null || p.naslovniNivo() == null && !nivoSidra.containsKey(p.rb())) continue;
+            int nivo = p.naslovniNivo() != null ? p.naslovniNivo() : p.nivoBezStila() != null ? p.nivoBezStila() : nivoSidra.get(p.rb());
+            List<Integer> prikazano = delovi(p.prikazanBroj());
+            if (prvi && nivo == 1 && prikazano != null && prikazano.size() == 1 && prikazano.getFirst() > 1) stanje[0] = pomeraj = prikazano.getFirst() - 1;
+            // Naslov nivoa 2 ispod nenumerisanog poglavlja nastavlja broj koji Word tu ima.
+            if (prvi && nivo > 1 && prikazano != null && prikazano.size() == nivo) for (int i = 0; i < nivo - 1; i++) stanje[i] = prikazano.get(i);
+            prvi = false;
+            int[] trazeno = Arrays.copyOf(stanje, nivo);
+            trazeno[nivo - 1]++;
+            boolean tacno = prikazano != null && prikazano.equals(Arrays.stream(trazeno).boxed().toList());
+            if (!tacno) pogresni.put(p.rb(), Arrays.stream(trazeno).mapToObj(Integer::toString).collect(Collectors.joining(".")));
+            for (int i = 0; i < stanje.length; i++) stanje[i] = i >= nivo ? 0 : tacno || prikazano == null || i >= prikazano.size() ? trazeno[i] : prikazano.get(i);
+        }
+        return new Redosled(pogresni, pomeraj);
     }
 
-    /** Rečenica o pomeranju kad je svaki prikazan broj traženi sa prvim delom uvećanim za isto k > 0; inače {@code null}. */
-    private static String pomeraj(Rad rad, List<Rad.Naslov> bez) {
-        int k = 0;
-        for (Rad.Naslov n : rad.naslovi) {
-            if (n.sidro().broj() == null) continue;
-            if (n.pasus() == null || n.pasus().prikazanBroj() == null) return null;
-            String[] trazeno = bezTacke(n.sidro().broj()).split("\\.", 2), prikazano = bezTacke(n.pasus().prikazanBroj()).split("\\.", 2);
-            Integer t = ceo(trazeno[0]), p = ceo(prikazano[0]);
-            if (t == null || p == null || p <= t || k != 0 && p - t != k || trazeno.length != prikazano.length
-                    || trazeno.length == 2 && !trazeno[1].equals(prikazano[1])) return null;
-            k = p - t;
-        }
-        if (k == 0) return null;
-        int najvise = k;
+    /** Rečenica o tome šta je potrošilo brojeve pre prvog naslova. */
+    private static String uzrokPomeranja(Rad rad, int pomeraj, List<Rad.Naslov> bez) {
         List<Pasus> trose = rad.dokument.pasusi().stream().filter(p -> !rad.uTelu(p) && p.prikazanBroj() != null).filter(p -> {
-            Integer broj = ceo(bezTacke(p.prikazanBroj()));
-            return broj != null && broj >= 1 && broj <= najvise;
+            List<Integer> broj = delovi(p.prikazanBroj());
+            return broj != null && broj.size() == 1 && broj.getFirst() >= 1 && broj.getFirst() <= pomeraj;
         }).toList();
-        String prvi = Opis.navodnik(rad.naslovi.getFirst().sidro().tekst()), uvod = "Brojevi su pomereni za " + k + ": ";
-        if (trose.isEmpty()) return uvod + "numerisanje ne počinje od 1 (desni klik na broj → Set Numbering Value: 1).";
+        String prvi = Opis.navodnik(rad.naslovi.getFirst().sidro().tekst()), uvod = "Brojevi su pomereni za " + pomeraj + ": ";
+        if (trose.isEmpty()) return uvod + "numerisanje ne počinje od 1.";
         String imena = Opis.nabroj(trose.stream().limit(3).map(p -> (p.prazan() ? "prazan red" : Opis.navodnik(p.tekst()))
                 + " (prikazuje " + bezTacke(p.prikazanBroj()) + ")").toList());
         return uvod + "ispred naslova " + prvi + (trose.size() == 1 ? " numerisan je i pasus " : " numerisani su i pasusi ") + imena + ". Skini broj sa "
@@ -69,20 +105,17 @@ final class ProveraNumeracijeNaslova implements Provera {
                 + (bez.isEmpty() ? "" : ", kao sa naslova " + Opis.navodnik(bez.getFirst().sidro().tekst())) + ".";
     }
 
-    private static Integer ceo(String s) {
-        return s.matches("\\d{1,6}") ? Integer.valueOf(s) : null;
-    }
-
-    private static boolean tacan(Rad.Naslov n) {
-        return n.pasus() != null && n.pasus().prikazanBroj() != null && bezTacke(n.pasus().prikazanBroj()).equals(bezTacke(n.sidro().broj()));
+    /** {@code 2.1.} → [2, 1]; {@code null} kad broj nije od samih cifara (rimski, slovo). */
+    private static List<Integer> delovi(String broj) {
+        String s = bezTacke(broj);
+        return s.matches("\\d{1,6}(\\.\\d{1,6}){0,8}") ? Arrays.stream(s.split("\\.")).map(Integer::valueOf).toList() : null;
     }
 
     private static String bezTacke(String s) {
         return s.strip().replaceAll("[.)]+$", "");
     }
 
-    private static String prikaz(Rad.Naslov n) {
-        String ime = Opis.navodnik(n.sidro().tekst());
-        return n.pasus() == null ? ime + " nije pronađen" : n.pasus().prikazanBroj() == null ? ime + " nema broj" : ime + " prikazuje " + n.pasus().prikazanBroj();
+    private static String imena(List<Rad.Naslov> naslovi) {
+        return Opis.nabroj(naslovi.stream().map(n -> Opis.navodnik(n.sidro().tekst())).toList());
     }
 }

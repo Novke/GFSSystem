@@ -2,7 +2,7 @@
   "naziv": "Priprema za test iz Worda (probni test)",
   "trajanjeMin": 45,
   "traziPdf": true,
-  "uputstvo": "Dobio si sirov seminarski rad **Snimanje terena dronom**. Napravi od njega uredan rad po zahtevima ispod.\n\n- Radiš sam, u fajlu koji si preuzeo ovde.\n- Na naslovnoj upiši svoje ime, prezime i broj indeksa.\n- Čuvaj često (Ctrl + S). Pre predaje osveži sadržaj i spisak slika (desni klik → Update Field), sačuvaj i otpremi fajl.\n- Znak ¶ (Ctrl + Shift + 8) pokazuje prazne redove i razmake.",
+  "uputstvo": "Dobio si sirov seminarski rad **Snimanje terena dronom**. Napravi od njega uredan rad po zahtevima ispod.\n\n- Radiš sam, u fajlu koji si preuzeo ovde.\n- Na naslovnoj upiši svoje ime, prezime i broj indeksa.\n- Čuvaj često.\n- Pre predaje osveži sadržaj i oba spiska, sačuvaj i otpremi fajl.",
   "sidra": {
     "naslovna": [
       {"tekst": "Građevinski fakultet Subotica"},
@@ -10,7 +10,7 @@
       {"tekst": "Snimanje terena dronom"},
       {"tekst": "Seminarski rad"},
       {"tekst": "Student:", "pocinje": true},
-      {"tekst": "Subotica, decembar 2026."}
+      {"tekst": "Subotica,", "pocinje": true}
     ],
     "naslovRada": "Snimanje terena dronom",
     "naslovi": [
@@ -22,31 +22,34 @@
       {"tekst": "Zaključak", "nivo": 1, "broj": "5"},
       {"tekst": "Literatura", "nivo": 1, "broj": null}
     ],
+    "lista": [
+      {"tekst": "proveriti baterije, elise i slobodan prostor na memorijskoj kartici"},
+      {"tekst": "postaviti i izmeriti kontrolne tačke pre leta"},
+      {"tekst": "posle leta pregledati snimke i sačuvati ih na dva mesta"}
+    ],
     "brojSlika": 2,
-    "brojTabela": 1,
-    "oznakaSlike": "Slika",
-    "oznakaTabele": "Tabela"
+    "brojTabela": 1
   },
   "zahtevi": [
     {"rb": 1, "naziv": "Strana i tekst", "poeni": 10, "zvezdica": false, "provera": "STRANA_I_TEKST", "parametri": {},
-     "opis": "Margine 2,5 cm (1\") sa sve četiri strane; ceo tekst Times New Roman 12, prored 1,5, poravnat obostrano."},
+     "opis": "Margine 2,5 cm (1\") sa sve četiri strane. Ceo tekst (osim naslova): Times New Roman 12, prored 1,5, poravnat obostrano."},
     {"rb": 2, "naziv": "Čišćenje", "poeni": 10, "zvezdica": false, "provera": "CISCENJE", "parametri": {},
      "opis": "Nema praznog reda između pasusa ni razmaka na početku pasusa."},
     {"rb": 3, "naziv": "Naslovna strana", "poeni": 10, "zvezdica": false, "provera": "NASLOVNA", "parametri": {},
-     "opis": "Redovi centrirani, naslov rada krupno; naslovna je sama na strani, odvojena prelomom (Ctrl + Enter), ne Enterima."},
+     "opis": "Svi redovi centrirani, naslov rada najmanje 16 pt. Naslovna je sama na strani, odvojena prelomom strane, ne Enterima."},
     {"rb": 4, "naziv": "Naslovi", "poeni": 10, "zvezdica": false, "provera": "NASLOVI", "parametri": {},
-     "opis": "Poglavlja Heading 1, potpoglavlje Heading 2; crni, bez ručno kucanog broja i bez VELIKIH slova."},
+     "opis": "Heading 1: Uvod, Kako radi fotogrametrija, Planiranje leta, Primena u geodeziji, Zaključak, Literatura. Heading 2: Dron i kamera. Svi naslovi (i Heading 1 i Heading 2) su crni, bez ručno kucanog broja i bez VELIKIH slova."},
     {"rb": 5, "naziv": "Sadržaj", "poeni": 10, "zvezdica": false, "provera": "SADRZAJ", "parametri": {},
-     "opis": "Automatski sadržaj (References → Table of Contents) na posebnoj strani posle naslovne, osvežen."},
+     "opis": "Automatski sadržaj na posebnoj strani posle naslovne, osvežen na kraju rada."},
     {"rb": 6, "naziv": "Brojevi strana", "poeni": 10, "zvezdica": false, "provera": "BROJEVI_STRANA", "parametri": {},
-     "opis": "Naslovna i sadržaj bez broja, Uvod je strana 1: prelom sekcije, Link to Previous isključen, Start at 1."},
-    {"rb": 7, "naziv": "Tabela", "poeni": 10, "zvezdica": false, "provera": "TABELA", "parametri": {},
-     "opis": "Zaglavlje podebljano, tabela centrirana; iznad nje natpis „Tabela 1. …” iz Insert Caption."},
-    {"rb": 8, "naziv": "Slike", "poeni": 10, "zvezdica": false, "provera": "SLIKE", "parametri": {},
-     "opis": "Obe slike u redu sa tekstom (In Line with Text), centrirane, neiskrivljene; ispod svake natpis „Slika N. …” iz Insert Caption; ručni natpis obrisan."},
-    {"rb": 9, "naziv": "Numerisani naslovi", "poeni": 10, "zvezdica": true, "provera": "NUMERACIJA_NASLOVA", "parametri": {},
-     "opis": "Naslovi numerisani 1, 2, 2.1 … preko Multilevel List vezane za Heading 1 i 2; Literatura bez broja."},
-    {"rb": 10, "naziv": "Spisak slika", "poeni": 10, "zvezdica": true, "provera": "SPISAK_SLIKA", "parametri": {},
-     "opis": "Spisak slika (References → Insert Table of Figures) ispod sadržaja, osvežen."}
+     "opis": "Naslovna i sadržaj nemaju broj strane. Na strani na kojoj počinje Uvod piše broj 1."},
+    {"rb": 7, "naziv": "Lista i tabela", "poeni": 10, "zvezdica": false, "delovi": [{"provera": "LISTA", "tezina": 50}, {"provera": "TABELA", "tezina": 25, "stavke": ["zaglavljePodebljano"]}, {"provera": "TABELA", "tezina": 25, "stavke": ["centrirana"]}],
+     "opis": "Ručno kucane stavke „1) … 2) … 3) …” u poglavlju „Primena u geodeziji” su automatska lista (brojevi ili tačkice), bez ručno kucanih brojeva. Zaglavlje tabele je podebljano, a tabela centrirana."},
+    {"rb": 8, "naziv": "Slike", "poeni": 10, "zvezdica": false, "delovi": [{"provera": "SLIKE", "tezina": 35, "stavke": ["uRedu"]}, {"provera": "SLIKE", "tezina": 35, "stavke": ["centrirana"]}, {"provera": "SLIKE", "tezina": 30, "stavke": ["neiskrivljena"]}],
+     "opis": "Obe slike su u redu sa tekstom (In Line with Text), centrirane i neiskrivljene."},
+    {"rb": 9, "naziv": "Natpisi", "poeni": 10, "zvezdica": false, "delovi": [{"provera": "TABELA", "tezina": 35, "stavke": ["natpis"]}, {"provera": "SLIKE", "tezina": 50, "stavke": ["natpis"]}, {"provera": "SLIKE", "tezina": 15, "stavke": ["bezRucnog"]}],
+     "opis": "Automatski natpis iznad tabele i ispod svake slike (oznaka Table/Figure ili Tabela/Slika). Ručno otkucan natpis je obrisan."},
+    {"rb": 10, "naziv": "Numerisani naslovi i spiskovi", "poeni": 10, "zvezdica": true, "delovi": [{"provera": "NUMERACIJA_NASLOVA", "tezina": 50}, {"provera": "SPISAK_SLIKA", "tezina": 25}, {"provera": "SPISAK_TABELA", "tezina": 25}],
+     "opis": "Naslovi su automatski numerisani u više nivoa (1, 2, 2.1 …), Literatura bez broja. Ispod sadržaja stoje dva osvežena spiska: spisak slika i spisak tabela. Ubacuju se posebno, jedan za oznaku Figure (Slika), drugi za oznaku Table (Tabela)."}
   ]
 }

@@ -164,8 +164,8 @@ public class FajlZadatakService {
     private FajlZadatakDetails detalji(FajlZadatak z) {
         FajlZadatakInfo i = info(z, zadatakRepository.brojTestova(z.getId()));
         List<ZahtevZadatka> zahtevi = DefinicijaJson.zahtevi(z.getZahtevi()).stream().map(r -> new ZahtevZadatka(r.rb(), r.naziv(), r.opis(),
-                r.poeni(), r.zvezdica(), r.provera(), r.parametri() == null ? Map.of() : r.parametri(),
-                Pregledac.vazeciParametri(r.provera(), r.parametri()))).toList();
+                r.poeni(), r.zvezdica(), r.sastav().stream().map(deo -> new ZahtevZadatka.Deo(deo.provera(), deo.tezina(), Pregledac.stavke(deo),
+                Pregledac.vazeciParametri(deo.provera(), deo.parametri()))).toList())).toList();
         return new FajlZadatakDetails(i.id(), i.predmetId(), i.naziv(), i.trajanjeMin(), i.maxPoena(), i.brojZahteva(), i.traziPdf(),
                 i.arhiviran(), i.brojTestova(), z.getUputstvo(), zahtevi, DefinicijaJson.sidra(z.getSidra()),
                 new FajlZadatakDetails.PocetniFajl(z.getPocetniNaziv(), z.getPocetniVelicina(), z.getPocetniSha256()), z.getIzmenjen());

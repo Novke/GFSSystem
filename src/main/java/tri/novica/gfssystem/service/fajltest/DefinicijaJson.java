@@ -8,6 +8,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.cfg.EnumFeature;
+import tools.jackson.databind.exc.InvalidFormatException;
 import tools.jackson.databind.json.JsonMapper;
 import tri.novica.gfssystem.dto.fajltest.DefinicijaZadatka;
 import tri.novica.gfssystem.dto.fajltest.Nalaz;
@@ -15,11 +16,14 @@ import tri.novica.gfssystem.dto.fajltest.Sidra;
 import tri.novica.gfssystem.dto.fajltest.SidroNaslova;
 import tri.novica.gfssystem.dto.fajltest.SidroTeksta;
 import tri.novica.gfssystem.dto.fajltest.Zahtev;
+import tri.novica.gfssystem.entity.fajltest.VrstaProvere;
 import tri.novica.gfssystem.exceptions.SystemException;
+import tri.novica.gfssystem.service.fajltest.docx.DocxDatum;
 import tri.novica.gfssystem.service.fajltest.provera.Pregledac;
 
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** JSON testa sa fajlom: strogo čitanje uvezene definicije (400 sa mestom greške) i blago čitanje sačuvanih kolona. */
 public final class DefinicijaJson {
@@ -48,6 +52,8 @@ public final class DefinicijaJson {
         try {
             d = STROGI.readValue(json, DefinicijaZadatka.class);
         } catch (JacksonException e) {
+            if (e instanceof InvalidFormatException x && x.getTargetType() == VrstaProvere.class)
+                throw lose("Nepoznata provera „" + x.getValue() + "”" + mesto(e) + ".");
             throw lose("Definicija nije ispravan JSON" + mesto(e) + ".");
         }
         proveri(d);
@@ -75,8 +81,7 @@ public final class DefinicijaJson {
             tekst(z.naziv(), 200, "naziv zahteva " + z.rb());
             tekst(z.opis(), 2000, "opis zahteva " + z.rb());
             if (z.poeni() == null || !(z.poeni() > 0) || z.poeni() > 1000 || !naCetvrt(z.poeni())) throw lose("Zahtev " + z.rb() + ": poeni moraju biti veći od 0, u koracima od 0,25.");
-            if (z.provera() == null) throw lose("Zahtev " + z.rb() + ": nedostaje vrsta provere.");
-            Pregledac.proveriParametre(z);
+            Pregledac.proveriSastav(z, d.sidra());
             zbir += z.poeni();
         }
         // Test.maxPoena je ceo broj.
@@ -93,6 +98,10 @@ public final class DefinicijaJson {
             tekst(n == null ? null : n.tekst(), 300, "sidra.naslovi");
             if (n.nivo() == null || n.nivo() < 1 || n.nivo() > 9) throw lose("Sidra: nivo naslova mora biti od 1 do 9.");
         }
+        if (s.lista() != null) for (SidroTeksta t : s.lista()) tekst(t == null ? null : t.tekst(), 300, "sidra.lista");
+        // U izdatom fajlu na tom mestu stoji datum testa.
+        if (Stream.concat(s.naslovna().stream().map(SidroTeksta::tekst), Stream.of(s.naslovRada())).anyMatch(t -> t.contains(DocxDatum.OZNAKA)))
+            throw lose("Sidra ne smeju da sadrže " + DocxDatum.OZNAKA + ": uzmi tekst ispred datuma, uz „pocinje”.");
         if (s.brojSlika() != null && s.brojSlika() < 0 || s.brojTabela() != null && s.brojTabela() < 0) throw lose("Sidra: broj slika i tabela ne može biti negativan.");
     }
 

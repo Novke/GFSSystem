@@ -8,12 +8,15 @@ import tri.novica.gfssystem.exceptions.SystemException;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 
 /**
  * ZIP omotač {@code .docx} fajla, čitan sa zaštitom (spec 5.1): broj stavki, raspakovani bajtovi (broje se, zaglavlju se ne
@@ -79,6 +82,24 @@ final class DocxPaket {
             throw losFajl(NIJE_WORD);
         }
         return delovi;
+    }
+
+    /** Delovi datim redom, bez promene sadržaja. */
+    static byte[] spakuj(Map<String, byte[]> delovi) {
+        ByteArrayOutputStream izlaz = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(izlaz)) {
+            for (Map.Entry<String, byte[]> e : delovi.entrySet()) {
+                ZipEntry stavka = new ZipEntry(e.getKey());
+                // Stalno vreme: ponovno preuzimanje daje iste bajtove. 1980. je najraniji datum koji ZIP zna, kao u Wordu.
+                stavka.setTimeLocal(LocalDateTime.of(1980, 1, 1, 0, 0));
+                zip.putNextEntry(stavka);
+                zip.write(e.getValue());
+                zip.closeEntry();
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return izlaz.toByteArray();
     }
 
     private boolean saMakroima() {

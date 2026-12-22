@@ -45,7 +45,7 @@ class ProbniTestTest {
     void sirovFajlNosiNajvisePet() {
         List<ZahtevNalaza> nalaz = pregledaj(ProbniTest.pocetni());
         assertThat(zbir(nalaz)).as(ispis(nalaz)).isLessThanOrEqualTo(5);
-        int naslovi = definicija.zahtevi().stream().filter(z -> z.provera() == VrstaProvere.NASLOVI).findFirst().orElseThrow().rb();
+        int naslovi = definicija.zahtevi().stream().filter(z -> z.sastav().getFirst().provera() == VrstaProvere.NASLOVI).findFirst().orElseThrow().rb();
         assertThat(nalaz.stream().filter(z -> z.rb() == naslovi)).singleElement().satisfies(z -> assertThat(z.poeni()).as(ispis(nalaz)).isZero());
     }
 

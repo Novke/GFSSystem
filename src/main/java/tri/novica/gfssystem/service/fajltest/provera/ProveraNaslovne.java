@@ -18,6 +18,11 @@ final class ProveraNaslovne implements Provera {
     }
 
     @Override
+    public List<String> kljucevi() {
+        return List.of("centrirano", "naslovKrupno", "prelom");
+    }
+
+    @Override
     public List<StavkaNalaza> proveri(Ulaz u) {
         Rad rad = u.rad();
         List<Pasus> doPreloma = doPreloma(rad);

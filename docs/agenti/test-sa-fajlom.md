@@ -15,11 +15,18 @@ preda; program ocenjuje zahtev po zahtev sa delimičnim poenima, student se žal
   transakcija poništi, brisanje ide posle commita. Početni fajl odlazi tek kad ga ne koristi ni zadatak ni ijedan prepis.
 
 ## Kod
-- `service/fajltest/docx`: `DocxCitac` (nečitljiv fajl je uvek `SystemException`, granice protiv ZIP bombe i DOCTYPE), `DocxPecat` (tri mesta).
-- `service/fajltest/provera`: `Pregledac` i deset provera. **Povećaj `Pregledac.VERZIJA` kad izmena menja ocenu istog fajla.** Izuzetak u proveri daje
+- `service/fajltest/docx`: `DocxCitac` (nečitljiv fajl je uvek `SystemException`, granice protiv ZIP bombe i DOCTYPE), `DocxPecat` (tri mesta), `DocxDatum`
+  (`{DATUM}` u početnom fajlu pri izdavanju postaje datum testa; upisuje se pre pečata, fajl bez oznake ostaje isti).
+- `service/fajltest/provera`: `Pregledac` i dvanaest provera (`VrstaProvere`). **Povećaj `Pregledac.VERZIJA` kad izmena menja ocenu istog fajla.** Izuzetak u proveri daje
   `GRESKA_PROVERE` za taj zahtev i nikad ne poništava predaju; takav zahtev i nerešena žalba drže „Završi evidentiranje” na 409.
   Udeo zahteva je ponderisan prosek udela stavki i **ne zaokružuje se na korake** (Novicina odluka `O-5`); poeni zahteva i svaki zbir idu na dve
   decimale (`Pregledac.poeni`, `BodovanjeZadatka.zaokruzi`). Ručni poeni ostaju u koracima od 0,25.
+- **Zahtev ima jednu proveru (`provera`, `parametri`) ili `delovi`**: spisak `{provera, tezina, parametri?, stavke?}`. Čitaj ga uvek kroz `Zahtev.sastav()`.
+  `stavke` biraju deo stavki provere; ključ stavke u nalazu je tada `<rb dela>.<ključ>`. Nepoznata provera, stavka ili sidro koje proveri fali je
+  400 pri uvozu (`Pregledac.proveriSastav`). Stari oblik ostaje ispravan, jer ga nose prepisi na testovima.
+- **Jedna greška se oduzima na jednom mestu.** Pogrešan nivo naslova samo u `NASLOVI` (numeracija se poredi sa podelom koju je student napravio), natpis
+  u stilu naslova ili pogrešna oznaka samo u stavci `natpis`. Prazni redovi i razmaci se oduzimaju srazmerno početnom fajlu.
+- `SADRZAJ.osvezen` vidi samo ono što se vidi bez Worda: broj i tekst naslova i stranu prvog naslova. Ostali brojevi strana se ne ocenjuju.
 - `service/fajltest`: `FajlZadatakService`, `OtpremanjeFajla` (prijem i pečat), `OcenjivanjeFajlTesta`, `FajlTestPrikaz` (polje `fajl` u DTO-ima online testa).
 - `service/test`: `FajlTestService` (nastavnik, tok), `PregledFajlTestaService` (pregled, ručni poeni, žalbe, ponovna ocena), `PolaganjeFajlTesta` (student).
 - Ključevi: nastavnik test pa primerak, student samo primerak; pravljenje testa drži red zadatka.
@@ -36,4 +43,5 @@ preda; program ocenjuje zahtev po zahtev sa delimičnim poenima, student se žal
 
 ## Testovi
 `FajlTestDbTest` (MySQL na 3307, ceo tok), `ProbniTestTest` (rešenje 100, početni najviše 5), `ProvereTest`, `DocxCitacTest`, `DocxPecatTest`,
-`DefinicijaJsonTest`. Dokumente gradi `GraditeljDocx`. Ako rešenje probnog testa padne ispod 100, popravi proveru, ne test.
+`DocxDatumTest`, `DefinicijaJsonTest`. Dokumente gradi `GraditeljDocx`. Probni fajlovi i definicija su izlaz generatora
+(deploy radni prostor, `.work/word-ispit/generator`): menjaju se tekstovi pa se sva tri fajla prave ponovo. Ako rešenje probnog testa padne ispod 100, popravi proveru, ne test.

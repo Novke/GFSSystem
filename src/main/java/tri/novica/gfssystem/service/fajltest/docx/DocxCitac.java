@@ -33,6 +33,7 @@ import java.util.regex.Pattern;
 public final class DocxCitac {
     /** Omotači kroz koje se silazi; {@code del} i {@code moveFrom} nisu ovde, pa se obrisan tekst preskače. */
     private static final Set<String> OMOTACI = Set.of("ins", "moveTo", "customXml", "smartTag", "hyperlink", "dir", "bdo");
+    private static final int EMU_U_DVADESETINI = 635;
     private static final Pattern VML_MERA = Pattern.compile("(?:^|;)\\s*(width|height)\\s*:\\s*([0-9.]+)\\s*(pt|in|cm|mm|px)?");
 
     private final DocxPaket paket;
@@ -162,7 +163,7 @@ public final class DocxCitac {
 
     private static Tabela saSirinomTeksta(Tabela t, List<Sekcija> sekcije) {
         Sekcija s = sekcije.get(Math.min(t.sekcija(), sekcije.size() - 1));
-        Integer tekst = s.sirina() == null || s.levo() == null || s.desno() == null ? null : s.sirina() - s.levo() - s.desno();
+        Integer tekst = s.sirinaTeksta();
         Integer sirina = t.sirina();
         if (sirina != null && sirina < 0) sirina = tekst == null ? null : (int) Math.round(-sirina / 5000.0 * tekst);
         return new Tabela(t.rb(), t.sekcija(), t.poravnanje(), sirina, tekst, t.zaglavlje());
@@ -198,7 +199,7 @@ public final class DocxCitac {
         List<Stilovi.Stil> lanac = stilovi.lanacPasusa(pPr);
         GradnjaPasusa g = new GradnjaPasusa(rb, lanac, tabela == null ? List.of() : tabela);
         boolean uSadrzajuOdPocetka = polja.stream().anyMatch(OtvorenoPolje::rezultatSadrzaja);
-        String broj = numerisanje.sledeci(pPr, lanac);
+        Numerisanje.Oznaka oznaka = numerisanje.sledeca(pPr, lanac);
         sadrzaj(p, g);
 
         boolean pageBreakBefore = stilovi.ukljucenoZaPasus(pPr, lanac, "pageBreakBefore");
@@ -218,7 +219,7 @@ public final class DocxCitac {
         return new Pasus(rb, sekcija, tabela != null, tekst, lanac.isEmpty() ? "normal" : lanac.getFirst().ime(), nivo, bezStila,
                 stilovi.svojstvoPasusa(pPr, lanac, "jc", "val"), Xml.ceo(stilovi.svojstvoPasusa(pPr, lanac, "spacing", "line")),
                 stilovi.svojstvoPasusa(pPr, lanac, "spacing", "lineRule"), pageBreakBefore || g.prelomPre && !samoPrelom,
-                g.prelomPosle || samoPrelom, krajSekcije != null && tabela == null, broj, uPolju, g.natpis, g.drugo,
+                g.prelomPosle || samoPrelom, krajSekcije != null && tabela == null, oznaka == null ? null : oznaka.broj(), oznaka != null, uPolju, g.natpis, g.drugo,
                 List.copyOf(g.runovi), List.copyOf(g.slike));
     }
 
@@ -374,7 +375,7 @@ public final class DocxCitac {
             double sirina = prirodno.sirina() * ostaje(isecanje, "l", "r"), visina = prirodno.visina() * ostaje(isecanje, "t", "b");
             if (sirina > 0 && visina > 0) odnos = sirina / visina;
         }
-        g.slike.add(new Slika(uRedu != null, cx == null || cy == null || cy == 0 ? 0 : (double) cx / cy, odnos));
+        g.slike.add(new Slika(uRedu != null, cx == null || cy == null || cy == 0 ? 0 : (double) cx / cy, odnos, cx == null ? null : cx / EMU_U_DVADESETINI));
     }
 
     /** Slika u starom VML zapisu (režim saglasnosti). */
@@ -386,11 +387,22 @@ public final class DocxCitac {
         }
         String stil = String.valueOf(Xml.atribut(Xml.deca(pict).stream().filter(x -> Xml.potomak(x, "imagedata") != null).findFirst().orElse(null), "style"));
         Map<String, Double> mera = new HashMap<>();
-        for (Matcher m = VML_MERA.matcher(stil); m.find(); ) mera.put(m.group(1), Double.parseDouble("0" + m.group(2)));
+        for (Matcher m = VML_MERA.matcher(stil); m.find(); ) mera.put(m.group(1), Double.parseDouble("0" + m.group(2)) * tacaka(m.group(3)));
         double w = mera.getOrDefault("width", 0.0), h = mera.getOrDefault("height", 0.0);
         SlikaMere prirodno = mere(Xml.atribut(slika, "id"));
         boolean poznato = prirodno != null && w > 0 && h > 0;
-        g.slike.add(new Slika(!stil.contains("position:absolute"), h > 0 ? w / h : 0, poznato ? (double) prirodno.sirina() / prirodno.visina() : null));
+        g.slike.add(new Slika(!stil.contains("position:absolute"), h > 0 ? w / h : 0, poznato ? (double) prirodno.sirina() / prirodno.visina() : null,
+                w > 0 ? (int) Math.round(w * 20) : null));
+    }
+
+    private static double tacaka(String jedinica) {
+        return switch (jedinica == null ? "px" : jedinica) {
+            case "pt" -> 1;
+            case "in" -> 72;
+            case "cm" -> 72 / 2.54;
+            case "mm" -> 7.2 / 2.54;
+            default -> 0.75;
+        };
     }
 
     private SlikaMere mere(String veza) {

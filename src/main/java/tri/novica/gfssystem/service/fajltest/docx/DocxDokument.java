@@ -28,13 +28,14 @@ public record DocxDokument(List<Blok> blokovi, List<Sekcija> sekcije, List<Polje
      * @param prelomPre       prelom strane pre teksta ({@code pageBreakBefore} ili prelom na početku pasusa)
      * @param prelomPosle     prelom strane posle sadržaja pasusa (u praznom pasusu: samo prelom)
      * @param prikazanBroj    broj iz automatskog numerisanja kako ga Word crta ({@code 2.1}); {@code null} bez broja
+     * @param uListi          automatska lista, sa brojevima ili tačkicama (tačkica nema {@code prikazanBroj})
      * @param uRezultatuPolja tekst pasusa je rezultat sadržaja ili spiska slika ({@code TOC})
      * @param natpisOznaka    oznaka iz polja {@code SEQ} ({@code Slika}); {@code null} kad polja nema
      * @param imaDrugo        formula, objekat, okvir za tekst ili polje: pasus nije prazan i kad nema teksta
      */
     public record Pasus(int rb, int sekcija, boolean uTabeli, String tekst, String stil, Integer naslovniNivo, Integer nivoBezStila,
                         String poravnanje, Integer prored, String vrstaProreda, boolean prelomPre, boolean prelomPosle,
-                        boolean krajSekcije, String prikazanBroj, boolean uRezultatuPolja, String natpisOznaka, boolean imaDrugo,
+                        boolean krajSekcije, String prikazanBroj, boolean uListi, boolean uRezultatuPolja, String natpisOznaka, boolean imaDrugo,
                         List<Run> runovi, List<Slika> slike) implements Blok {
         public boolean imaTekst() {
             return !Tekst.prazan(tekst);
@@ -53,8 +54,12 @@ public record DocxDokument(List<Blok> blokovi, List<Sekcija> sekcije, List<Polje
     /** Komad teksta sa važećim oblikovanjem; {@code velicina} u polutačkama, {@code boja} je {@code auto}, {@code RRGGBB} ili {@code tema:<ime>}. */
     public record Run(String tekst, String ascii, String hAnsi, int velicina, boolean podebljan, boolean velikaSlova, String boja) {}
 
-    /** {@code odnos} = cx/cy na strani; {@code prirodniOdnos} već uz isecanje, {@code null} bez poznatih mera slike. */
-    public record Slika(boolean uRedu, double odnos, Double prirodniOdnos) {}
+    /**
+     * @param odnos         cx/cy na strani
+     * @param prirodniOdnos već uz isecanje, {@code null} bez poznatih mera slike
+     * @param sirina        širina na strani u dvadesetinama tačke ({@code null} = nepoznata)
+     */
+    public record Slika(boolean uRedu, double odnos, Double prirodniOdnos, Integer sirina) {}
 
     /**
      * @param sirina       širina u dvadesetinama tačke ({@code null} = nepoznata)
@@ -65,7 +70,12 @@ public record DocxDokument(List<Blok> blokovi, List<Sekcija> sekcije, List<Polje
 
     /** Mere u dvadesetinama tačke. {@code imaBrojStrane}: važeće zaglavlje ili podnožje (i nasleđeno) sadrži polje {@code PAGE}. */
     public record Sekcija(Integer sirina, Integer gore, Integer desno, Integer dole, Integer levo, Integer pocetniBroj,
-                          boolean novaStrana, boolean imaBrojStrane) {}
+                          boolean novaStrana, boolean imaBrojStrane) {
+        /** Širina teksta strane, {@code null} kad mere nisu poznate. */
+        public Integer sirinaTeksta() {
+            return sirina == null || levo == null || desno == null ? null : sirina - levo - desno;
+        }
+    }
 
     /** Polje tela; {@code pocetak} i {@code kraj} su {@code Blok.rb}, {@code stavke} tekst rezultata po pasusu. */
     public record Polje(String instrukcija, int pocetak, int kraj, List<String> stavke) {
