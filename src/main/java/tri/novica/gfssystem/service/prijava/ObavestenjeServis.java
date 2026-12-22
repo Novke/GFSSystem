@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import tri.novica.gfssystem.config.NastavnikSvojstva;
 import tri.novica.gfssystem.dto.prijava.BrojObavestenjaInfo;
@@ -370,6 +371,20 @@ public class ObavestenjeServis {
         obavestenja.save(o);
         dogadjaji.publishEvent(new NovoObavestenje(VrstaObavestenja.ULAZ_VAN_SMENE, null, 0, 0, nazivIspita, ispitId));
         log.info("Obaveštenje 'ulaz van smene' napravljeno, zahtev={}, ispit={}, student={}", zahtevId, ispitId, student.getId());
+    }
+
+    /** Zahtev koji čeka je promenio smenu: isti red obaveštenja dobija nove podatke, bez novog push-a i bez izmene „pročitano”. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void osveziUlazVanSmene(long zahtevId, Map<String, Object> podaci) {
+        obavestenja.findByKljuc(kljucUlaza(zahtevId)).filter(o -> o.getReseno() == null).ifPresent(o -> {
+            Map<String, Object> p = JSON.readValue(o.getPodaci(), new TypeReference<LinkedHashMap<String, Object>>() {});
+            p.putAll(podaci);
+            String novi = JSON.writeValueAsString(p);
+            if (!novi.equals(o.getPodaci())) {
+                o.setPodaci(novi);
+                obavestenja.save(o);
+            }
+        });
     }
 
     /** Rešava obaveštenje zahteva za ulaz (pušten, odbijen ili istekao); vraća koliko ih je rešeno (0 ili 1). */

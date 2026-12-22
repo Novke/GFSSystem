@@ -122,8 +122,8 @@ public class CiscenjePrijave {
     }
 
     /**
-     * Zahtevi za ulaz van smene ispita (dopuna ugovora zakazivanja ispita 6): otvoreni iz prethodnih dana postaju ODBIJEN (student
-     * se ne obaveštava; posle dana ispita nema šta da čeka) i njihova obaveštenja nastavniku se rešavaju; zahtevi stariji od
+     * Zahtevi za ulaz van smene ispita (dopuna ugovora zakazivanja ispita 6): otvoreni iz prethodnih dana postaju ZATVOREN (niko
+     * ih nije odbio; posle dana ispita student nema šta da čeka) i njihova obaveštenja nastavniku se rešavaju; zahtevi stariji od
      * 180 dana se brišu. Vraća broj izmenjenih i obrisanih zahteva.
      */
     private int zahteviZaUlaz(LocalDateTime sada) {
@@ -133,9 +133,9 @@ public class CiscenjePrijave {
                     update obavestenja o join ispit_zahtevi z on o.kljuc = concat('ULAZ_VAN_SMENE:', z.id)
                     set o.reseno = ?, o.procitano = coalesce(o.procitano, ?)
                     where o.reseno is null and z.stanje = 'CEKA' and z.kreirano < ?""", sada, sada, danas);
-            int odbijeno = jdbc.update("update ispit_zahtevi set stanje = 'ODBIJEN', resen = ? where stanje = 'CEKA' and kreirano < ?",
-                    sada, danas);
-            return odbijeno + brisi("ispit_zahtevi", "delete from ispit_zahtevi where kreirano < ?", sada.minus(ZAHTEVI_ZA_ULAZ));
+            int zatvoreno = jdbc.update(
+                    "update ispit_zahtevi set stanje = 'ZATVOREN', resen = ? where stanje = 'CEKA' and kreirano < ?", sada, danas);
+            return zatvoreno + brisi("ispit_zahtevi", "delete from ispit_zahtevi where kreirano < ?", sada.minus(ZAHTEVI_ZA_ULAZ));
         } catch (RuntimeException e) {
             log.error("Čišćenje zahteva za ulaz nije uspelo: {}", e.getClass().getSimpleName());
             return 0;

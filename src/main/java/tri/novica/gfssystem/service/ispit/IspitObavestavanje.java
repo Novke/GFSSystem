@@ -42,7 +42,7 @@ public class IspitObavestavanje {
 
     static final Duration TTL = Duration.ofHours(24);
 
-    /** Jedan primalac sa svojim sadržajem (smena se razlikuje po studentu). */
+    /** Jedan primalac sa svojim sadržajem (smena se razlikuje po studentu); {@code ime} je za pozdrav ({@code vokativIliIme}). */
     public record Primalac(Long studentId, String ime, String email, PorukaIspita poruka) {}
 
     /** Šta se šalje posle commit-a: ključ zvona i primaoci. */

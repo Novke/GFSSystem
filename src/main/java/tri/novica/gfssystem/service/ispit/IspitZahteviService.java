@@ -30,10 +30,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -71,7 +69,8 @@ public class IspitZahteviService {
 
     /**
      * {@code GET /public/nalog/ispiti/ulaz}: za današnji ispit sa trenutnom smenom u kojoj student nema primerak (a nije radio
-     * nijedan test ispita) vraća stanje i, kad treba, pravi zahtev (jedan otvoren po studentu i ispitu, pod zaključanim redom
+     * nijedan test ispita i nema svoj otvoren test)
+     * vraća stanje i, kad treba, pravi zahtev (jedan otvoren po studentu i ispitu, pod zaključanim redom
      * ispita) i obaveštava nastavnika. Otvoren zahtev prati smenu koja sada prima, a zatvara se kad student više nema šta da
      * čeka. {@link Optional#empty()} = 204.
      */
@@ -128,11 +127,8 @@ public class IspitZahteviService {
         z.setStanje(StanjeZahteva.CEKA);
         z.setKreirano(sada);
         z = zahtevi.saveAndFlush(z);
-        Map<String, Object> podaci = new LinkedHashMap<>();
-        podaci.put("naSpisku", s.red().isPresent());
-        podaci.put("smenaStudenta", pocetak(s, s.smenaStudenta()));
-        podaci.put("trenutnaSmena", pocetak(s, s.trenutna()));
-        obavestenja.ulazVanSmene(studentRepository.getReferenceById(studentId), z.getId(), i.getId(), i.getNaziv(), podaci);
+        obavestenja.ulazVanSmene(studentRepository.getReferenceById(studentId), z.getId(), i.getId(), i.getNaziv(),
+                IspitCekanje.podaci(z, s.smene(), s.red().isPresent()));
         log.info("Zahtev za ulaz van smene: zahtev={}, ispit={}, student={}", z.getId(), i.getId(), studentId);
     }
 
@@ -174,7 +170,8 @@ public class IspitZahteviService {
         if (premestanje.radio(ispitId, z.getStudentId())) {
             throw conflict(OnlineTestService.VEC_RADIO);
         }
-        Long trenutna = citanje.trenutnaSmena(smene.findByIspitIdOrderByRb(ispitId), napravljeni.ispita(ispitId));
+        List<IspitSmena> smeneIspita = smene.findByIspitIdOrderByRb(ispitId);
+        Long trenutna = citanje.trenutnaSmena(smeneIspita, napravljeni.ispita(ispitId));
         if (trenutna == null) throw conflict(IspitPravila.ULAZ_ZATVOREN);
         IspitStudent r = postoji.orElseGet(() -> {
             IspitStudent n = new IspitStudent();
@@ -193,6 +190,7 @@ public class IspitZahteviService {
         z.setStanje(StanjeZahteva.PUSTEN);
         z.setResen(LocalDateTime.now(clock));
         zahtevi.saveAndFlush(z);
+        obavestenja.osveziUlazVanSmene(zahtevId, IspitCekanje.podaci(z, smeneIspita, postoji.isPresent()));
         obavestenja.resiUlazVanSmene(zahtevId);
         log.info("Zahtev za ulaz pušten: zahtev={}, ispit={}, student={}", zahtevId, ispitId, z.getStudentId());
         return citanje.zahtevi(List.of(z)).getFirst();

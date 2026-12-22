@@ -46,6 +46,7 @@ import tri.novica.gfssystem.repository.ispit.IspitStudentRepository;
 import tri.novica.gfssystem.repository.ispit.IspitTestRepository;
 import tri.novica.gfssystem.repository.test.SablonTestaRepository;
 import tri.novica.gfssystem.service.TestService;
+import tri.novica.gfssystem.service.ispit.PorukaIspita.VestOSmeni;
 import tri.novica.gfssystem.service.test.OnlineTestService;
 import tri.novica.gfssystem.utility.SkolskaGodina;
 
@@ -158,12 +159,12 @@ public class IspitService {
         return citanje.spisak(ispiti.saDetaljima(id).orElseThrow(IspitPravila::nema));
     }
 
-    /** Ko sme na ispit (dopuna ugovora 3), a nije na spisku. */
+    /** Koga nastavnik sme da doda (grupa ispita i starije generacije), a nije na spisku. */
     @Transactional(readOnly = true)
     public List<KandidatIspita> kandidati(Long id) {
         Ispit i = ispiti.saDetaljima(id).orElseThrow(IspitPravila::nema);
         Set<Long> na = studenti.spisak(id).stream().map(s -> s.getStudent().getId()).collect(Collectors.toSet());
-        return kandidati.svi(i).stream().filter(k -> !na.contains(k.studentId())).toList();
+        return kandidati.zaSpisak(i).stream().filter(k -> !na.contains(k.studentId())).toList();
     }
 
     @Transactional(readOnly = true)
@@ -205,9 +206,9 @@ public class IspitService {
     /**
      * Izmena (ugovor 1.2): predmet i grupa se ne menjaju posle najave; posle pripreme testova zaključani su testovi ispita i
      * vremena smena (kapacitet i mesto smene se i dalje menjaju); datum se ne menja kad je neki napravljen test izašao iz
-     * pripreme, inače menja i datum napravljenih testova. Najavljenom ispitu promena datuma ili mesta obaveštava ceo spisak
-     * ({@code ISPIT_PROMENA}); posle objave rasporeda promena vremena ili mesta smene obaveštava njene studente
-     * ({@code ISPIT_SMENA}).
+     * pripreme, inače menja i datum napravljenih testova. Najavljenom ispitu promena datuma ili mesta obaveštava ceo spisak, a
+     * dok je prijava otvorena i publiku najave ({@code ISPIT_PROMENA}); posle objave rasporeda promena vremena ili mesta smene
+     * obaveštava njene studente ({@code ISPIT_SMENA}).
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public IspitDetails izmeni(Long id, SacuvajIspitCmd cmd) {
@@ -227,6 +228,7 @@ public class IspitService {
             if (!skup.prazan()) {
                 proveriZakljucano(stariTestovi, stareSmene, c);
             }
+            boolean prijavaBilaOtvorena = IspitPravila.prijavaOtvorena(i, !skup.prazan(), sada());
             boolean datumMenja = !Objects.equals(i.getDatum(), c.datum());
             if (datumMenja && !skup.prazan()) {
                 if (c.datum() == null) throw conflict(IspitPravila.TESTOVI_PRIPREMLJENI);
@@ -250,7 +252,8 @@ public class IspitService {
             em.flush();
             IspitObavestavanje.Slanje slanje = IspitObavestavanje.Slanje.nista();
             if (promena) {
-                slanje = obavesti(i, VrstaStudentskogObavestenja.ISPIT_PROMENA, studenti.spisak(id));
+                boolean iPublika = prijavaBilaOtvorena || IspitPravila.prijavaOtvorena(i, !skup.prazan(), sada());
+                slanje = obavestiSve(i, VrstaStudentskogObavestenja.ISPIT_PROMENA, iPublika);
             } else if (najavljen && i.getRasporedObjavljen() != null) {
                 Set<Long> izmenjene = new HashSet<>();
                 for (IspitSmena s : smene.findByIspitIdOrderByRb(id)) {
@@ -260,8 +263,8 @@ public class IspitService {
                     }
                 }
                 if (!izmenjene.isEmpty()) {
-                    slanje = obavesti(i, VrstaStudentskogObavestenja.ISPIT_SMENA, studenti.spisak(id).stream()
-                            .filter(s -> izmenjene.contains(s.getSmenaId())).toList());
+                    slanje = obavestiOSmeni(i, studenti.spisak(id).stream()
+                            .filter(s -> izmenjene.contains(s.getSmenaId())).toList(), VestOSmeni.PROMENJENA);
                 }
             }
             return new Rad<>(citanje.detalji(i), slanje);
@@ -283,7 +286,7 @@ public class IspitService {
 
     /**
      * Najava (spec 3.2): bez prijave na spisak ulaze studenti grupe sa svim testovima ispita; obaveštenje {@code ISPIT_NAJAVA}
-     * ide spisku, a uz prijavu svima koji smeju da se prijave.
+     * ide spisku, a uz prijavu i publici ({@link IspitKandidati#publika}): grupi i starijima koji su slušali sa njom.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public IspitDetails najavi(Long id, boolean mejl) {
@@ -296,7 +299,6 @@ public class IspitService {
             ispiti.save(i);
             List<IspitTest> testovi = testoviIspita.findByIspitIdOrderByRb(id);
             Set<Long> sviTestovi = testovi.stream().map(IspitTest::getId).collect(Collectors.toCollection(LinkedHashSet::new));
-            List<Long> primaoci;
             if (!i.isPrijava()) {
                 Set<Long> vec = studenti.spisak(id).stream().map(s -> s.getStudent().getId()).collect(Collectors.toSet());
                 for (Long sid : kandidati.grupa(i)) {
@@ -309,15 +311,9 @@ public class IspitService {
                     r.setTestIds(new LinkedHashSet<>(sviTestovi));
                     studenti.save(r);
                 }
-                em.flush();
-                primaoci = null;
-            } else {
-                primaoci = kandidati.svi(i).stream().map(k -> k.studentId()).toList();
             }
             em.flush();
-            IspitObavestavanje.Slanje s = primaoci == null
-                    ? obavesti(i, VrstaStudentskogObavestenja.ISPIT_NAJAVA, studenti.spisak(id))
-                    : obavestiStudente(i, VrstaStudentskogObavestenja.ISPIT_NAJAVA, primaoci);
+            IspitObavestavanje.Slanje s = obavestiSve(i, VrstaStudentskogObavestenja.ISPIT_NAJAVA, i.isPrijava());
             log.info("Ispit najavljen: id={}, prijava={}", id, i.isPrijava());
             return new Rad<>(citanje.detalji(i), s);
         });
@@ -326,7 +322,8 @@ public class IspitService {
 
     /**
      * Otkazivanje (spec 3.8): ispit sa napravljenim testom koji nije u pripremi se ne otkazuje (409); testovi u pripremi se
-     * brišu, red ispita ostaje sa oznakom „otkazan”, spisak dobija {@code ISPIT_OTKAZAN}.
+     * brišu, red ispita ostaje sa oznakom „otkazan”, spisak (dok je prijava
+     * otvorena i publika najave) dobija {@code ISPIT_OTKAZAN}.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public IspitDetails otkazi(Long id, boolean mejl) {
@@ -336,13 +333,14 @@ public class IspitService {
             if (i.getNajavljen() == null) throw conflict(IspitPravila.NIJE_NAJAVLJEN);
             IspitTestovi.Skup skup = napravljeni.ispita(id);
             if (skup.stanja().stream().anyMatch(s -> s != StanjeOnline.PRIPREMA)) throw conflict(IspitPravila.POCELI_NE_OTKAZUJE);
+            boolean iPublika = IspitPravila.prijavaOtvorena(i, !skup.prazan(), sada());
             for (Long t : skup.idTestova()) testService.obrisi(t);
             cekanje.zatvoriSve(id);
             i.setOtkazan(sada());
             i.setIzmenjeno(sada());
             ispiti.save(i);
             em.flush();
-            IspitObavestavanje.Slanje s = obavesti(i, VrstaStudentskogObavestenja.ISPIT_OTKAZAN, studenti.spisak(id));
+            IspitObavestavanje.Slanje s = obavestiSve(i, VrstaStudentskogObavestenja.ISPIT_OTKAZAN, iPublika);
             log.info("Ispit otkazan: id={}, obrisano testova={}", id, skup.idTestova().size());
             return new Rad<>(citanje.detalji(i), s);
         });
@@ -351,7 +349,7 @@ public class IspitService {
 
     // ================================================================ spisak
 
-    /** Nastavnik dodaje studenta koji sme na ispit; {@code testIds} {@code null} = svi testovi ispita. */
+    /** Nastavnik dodaje studenta grupe ispita ili starije generacije; {@code testIds} {@code null} = svi testovi ispita. */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public SpisakIspita dodajStudenta(Long id, DodajNaIspitCmd cmd) {
         if (cmd == null || cmd.studentId() == null) throw bad("Student je obavezan.");
@@ -360,7 +358,7 @@ public class IspitService {
             if (i.getOtkazan() != null) throw conflict(IspitPravila.OTKAZAN);
             Student st = studentRepository.findById(cmd.studentId()).orElseThrow(() -> bad("Student ne postoji."));
             if (studenti.zaStudentaForUpdate(id, st.getId()).isPresent()) throw conflict(IspitPravila.VEC_NA_SPISKU);
-            if (!kandidati.sme(st.getId(), i)) throw bad(IspitPravila.NE_SME);
+            if (!kandidati.smeNaIspit(st.getId(), i)) throw bad(IspitPravila.NE_SME);
             IspitStudent r = new IspitStudent();
             r.setIspitId(id);
             r.setStudent(st);
@@ -389,6 +387,7 @@ public class IspitService {
             }
             Set<Long> testovi = cmd.testIds() == null ? new LinkedHashSet<>(r.getTestIds())
                     : new LinkedHashSet<>(testoviStudenta(id, cmd.testIds()));
+            boolean imaoSmenu = r.getSmenaId() != null;
             boolean novaSmena = !Objects.equals(r.getSmenaId(), cmd.smenaId());
             premestanje.uskladi(id, studentId, cmd.smenaId(), testovi, novaSmena);
             r.setSmenaId(cmd.smenaId());
@@ -397,7 +396,7 @@ public class IspitService {
             cekanje.uskladiZahtev(i, studentId);
             IspitObavestavanje.Slanje s = IspitObavestavanje.Slanje.nista();
             if (novaSmena && cmd.smenaId() != null && i.getRasporedObjavljen() != null) {
-                s = obavesti(i, VrstaStudentskogObavestenja.ISPIT_SMENA, List.of(r));
+                s = obavestiOSmeni(i, List.of(r), imaoSmenu ? VestOSmeni.PROMENJENA : VestOSmeni.ODREDJENA);
             }
             return new Rad<>(citanje.spisak(i), s);
         });
@@ -421,7 +420,10 @@ public class IspitService {
         });
     }
 
-    /** „Rasporedi nasumično” / „Promešaj ponovo” (spec 3.4): svi studenti spiska iznova, do objave rasporeda. */
+    /**
+     * „Rasporedi nasumično” / „Promešaj ponovo” (spec 3.4): svi studenti spiska iznova, do objave rasporeda. Žreb se
+     * ponavlja iz {@code ispiti.seme}: {@link IspitPravila#rasporedi} nad id-jevima redova spiska rastuće i smenama po {@code rb}.
+     */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public SpisakIspita rasporedi(Long id) {
         return pisi(() -> {
@@ -430,13 +432,15 @@ public class IspitService {
             if (i.getRasporedObjavljen() != null) throw conflict(IspitPravila.RASPORED_OBJAVLJEN);
             if (!napravljeni.ispita(id).prazan()) throw conflict(IspitPravila.TESTOVI_PRIPREMLJENI);
             List<IspitStudent> spisak = studenti.spisak(id);
-            Map<Long, Long> raspored = IspitPravila.rasporedi(spisak.stream().map(IspitStudent::getId).toList(),
+            i.setSeme(random.nextLong());
+            ispiti.save(i);
+            Map<Long, Long> raspored = IspitPravila.rasporedi(spisak.stream().map(IspitStudent::getId).sorted().toList(),
                     smene.findByIspitIdOrderByRb(id).stream()
                             .map(s -> new IspitPravila.MestoSmene(s.getId(), s.getKapacitet())).toList(),
-                    new Random(random.nextLong()));
+                    new Random(i.getSeme()));
             for (IspitStudent s : spisak) s.setSmenaId(raspored.get(s.getId()));
             studenti.saveAllAndFlush(spisak);
-            log.info("Ispit raspoređen: id={}, studenata={}", id, spisak.size());
+            log.info("Ispit raspoređen: id={}, studenata={}, seme={}", id, spisak.size(), i.getSeme());
             return citanje.spisak(i);
         });
     }
@@ -456,7 +460,7 @@ public class IspitService {
             i.setRasporedObjavljen(sada());
             i.setIzmenjeno(sada());
             ispiti.saveAndFlush(i);
-            IspitObavestavanje.Slanje s = obavesti(i, VrstaStudentskogObavestenja.ISPIT_SMENA, spisak);
+            IspitObavestavanje.Slanje s = obavestiOSmeni(i, spisak, VestOSmeni.OBJAVLJENA);
             log.info("Raspored ispita objavljen: id={}, studenata={}", id, spisak.size());
             return new Rad<>(citanje.spisak(i), s);
         });
@@ -693,32 +697,45 @@ public class IspitService {
         return svi.stream().filter(s::contains).toList();
     }
 
-    /** Obaveštenje redovima spiska: svako dobija svoju smenu (posle objave) i svoje testove. */
-    private IspitObavestavanje.Slanje obavesti(Ispit i, VrstaStudentskogObavestenja vrsta, List<IspitStudent> redovi) {
+    /** Obaveštenje celom spisku, i kad je {@code iPublika} onima van spiska kojima ide najava ispita sa prijavom. */
+    private IspitObavestavanje.Slanje obavestiSve(Ispit i, VrstaStudentskogObavestenja vrsta, boolean iPublika) {
+        List<IspitStudent> spisak = studenti.spisak(i.getId());
+        List<IspitObavestavanje.Primalac> primaoci = new ArrayList<>(primaoci(i, vrsta, spisak, null));
+        if (iPublika) {
+            Set<Long> van = new LinkedHashSet<>(kandidati.publika(i));
+            spisak.forEach(r -> van.remove(r.getStudent().getId()));
+            for (Student st : studentRepository.findAllById(van)) {
+                primaoci.add(primalac(i, st, vrsta, null, List.of(), null));
+            }
+        }
+        return obavestavanje.upisi(i.getId(), vrsta, primaoci);
+    }
+
+    /** {@code ISPIT_SMENA}: svako dobija svoju smenu. */
+    private IspitObavestavanje.Slanje obavestiOSmeni(Ispit i, List<IspitStudent> redovi, VestOSmeni vest) {
+        return obavestavanje.upisi(i.getId(), VrstaStudentskogObavestenja.ISPIT_SMENA,
+                primaoci(i, VrstaStudentskogObavestenja.ISPIT_SMENA, redovi, vest));
+    }
+
+    /** Redovi spiska kao primaoci, svaki sa svojom smenom (posle objave) i svojim testovima. */
+    private List<IspitObavestavanje.Primalac> primaoci(Ispit i, VrstaStudentskogObavestenja vrsta, List<IspitStudent> redovi,
+                                                       VestOSmeni vest) {
         Map<Long, IspitSmena> sm = smene.findByIspitIdOrderByRb(i.getId()).stream()
                 .collect(Collectors.toMap(IspitSmena::getId, Function.identity()));
         Map<Long, String> tipovi = testoviIspita.findByIspitIdOrderByRb(i.getId()).stream()
                 .collect(Collectors.toMap(IspitTest::getId, t -> t.getTipTesta().getNaziv(), (a, b) -> a, LinkedHashMap::new));
-        List<IspitObavestavanje.Primalac> primaoci = redovi.stream().map(r -> {
-            Student st = r.getStudent();
-            IspitSmena s = i.getRasporedObjavljen() != null && r.getSmenaId() != null ? sm.get(r.getSmenaId()) : null;
-            String mesto = s != null && s.getMesto() != null ? s.getMesto() : i.getMesto();
-            List<String> testovi = tipovi.entrySet().stream().filter(e -> r.getTestIds().contains(e.getKey()))
-                    .map(Map.Entry::getValue).toList();
-            return new IspitObavestavanje.Primalac(st.getId(), st.getIme(), st.getEmail(), new PorukaIspita(vrsta, i.getId(),
-                    i.getNaziv(), i.getPredmet().getNaziv(), i.getDatum(), s == null ? null : s.getPocetak(), mesto,
-                    i.getNapomena(), testovi));
-        }).toList();
-        return obavestavanje.upisi(i.getId(), vrsta, primaoci);
+        return redovi.stream().map(r -> primalac(i, r.getStudent(), vrsta,
+                i.getRasporedObjavljen() != null && r.getSmenaId() != null ? sm.get(r.getSmenaId()) : null,
+                tipovi.entrySet().stream().filter(e -> r.getTestIds().contains(e.getKey())).map(Map.Entry::getValue).toList(),
+                vest)).toList();
     }
 
-    /** Obaveštenje studentima van spiska (najava ispita sa prijavom: svi koji smeju da se prijave). */
-    private IspitObavestavanje.Slanje obavestiStudente(Ispit i, VrstaStudentskogObavestenja vrsta, List<Long> ids) {
-        List<IspitObavestavanje.Primalac> primaoci = studentRepository.findAllById(ids).stream()
-                .map(st -> new IspitObavestavanje.Primalac(st.getId(), st.getIme(), st.getEmail(), new PorukaIspita(vrsta,
-                        i.getId(), i.getNaziv(), i.getPredmet().getNaziv(), i.getDatum(), null, i.getMesto(), i.getNapomena(),
-                        List.of()))).toList();
-        return obavestavanje.upisi(i.getId(), vrsta, primaoci);
+    private static IspitObavestavanje.Primalac primalac(Ispit i, Student st, VrstaStudentskogObavestenja vrsta, IspitSmena s,
+                                                        List<String> testovi, VestOSmeni vest) {
+        String mesto = s != null && s.getMesto() != null ? s.getMesto() : i.getMesto();
+        return new IspitObavestavanje.Primalac(st.getId(), st.vokativIliIme(), st.getEmail(), new PorukaIspita(vrsta, vest,
+                i.getId(), i.getNaziv(), i.getPredmet().getNaziv(), i.getDatum(), s == null ? null : s.getPocetak(), mesto,
+                i.getNapomena(), testovi));
     }
 
     /** Varijante izvučene u datim testovima (primerci). */

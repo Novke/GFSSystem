@@ -48,7 +48,8 @@ public final class IspitPravila {
     public static final String PRIJAVA_POSLE_NAJAVE = "Prijava se ne uključuje ni isključuje posle najave.";
     public static final String VEC_NA_SPISKU = "Student je već na spisku.";
     public static final String NIJE_NA_SPISKU = "Student nije na spisku.";
-    public static final String NE_SME = "Student ne sme na ovaj ispit (nije u grupi ni starija generacija koja sluša sa njom).";
+    public static final String DODAO_NASTAVNIK = "Na spisak te je dodao nastavnik; javi se njemu.";
+    public static final String NE_SME = "Student ne sme na ovaj ispit (nije u grupi ispita ni u starijoj generaciji).";
     public static final String RASPORED_VEC_OBJAVLJEN = "Raspored je već objavljen.";
     public static final String ULAZ_ZATVOREN = "Ulaz u smenu je zatvoren.";
     public static final String POLAZU_SAMO_TAJ_TEST = "Neki studenti polažu samo taj test; prvo im promeni testove.";

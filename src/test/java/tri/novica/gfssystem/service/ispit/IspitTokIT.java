@@ -16,9 +16,11 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import tri.novica.gfssystem.dto.fajlovi.FajloviPrezentacije;
 import tri.novica.gfssystem.dto.ispit.*;
 import tri.novica.gfssystem.dto.ispit.SacuvajIspitCmd.SmenaIspitaCmd;
 import tri.novica.gfssystem.dto.ispit.SacuvajIspitCmd.TestIspitaCmd;
+import tri.novica.gfssystem.dto.portal.PrezentacijaStudenta;
 import tri.novica.gfssystem.dto.test.online.SablonCmd;
 import tri.novica.gfssystem.dto.test.online.StanjeOnline;
 import tri.novica.gfssystem.dto.test.online.StavkaSablonaCmd;
@@ -33,10 +35,14 @@ import tri.novica.gfssystem.repository.ispit.IspitRepository;
 import tri.novica.gfssystem.repository.uzivo.PrezentacijaRepository;
 import tri.novica.gfssystem.security.Kolacici;
 import tri.novica.gfssystem.service.PregledService;
+import tri.novica.gfssystem.service.fajlovi.NalogFajlovi;
+import tri.novica.gfssystem.service.fajlovi.PristupFajlovima.IspitPripreme;
 import tri.novica.gfssystem.service.fajlovi.PristupFajlovima;
 import tri.novica.gfssystem.service.mejl.LazniMejlServis;
 import tri.novica.gfssystem.service.mejl.MejlPoruka;
+import tri.novica.gfssystem.service.portal.IstorijaStudenta;
 import tri.novica.gfssystem.service.prijava.CiscenjePrijave;
+import tri.novica.gfssystem.service.prijava.ObavestenjeServis;
 import tri.novica.gfssystem.service.push.LazniPushTransport;
 import tri.novica.gfssystem.service.push.PodsetnikPosao;
 import tri.novica.gfssystem.service.raspored.RasporedSatConfig;
@@ -56,6 +62,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -91,6 +98,9 @@ class IspitTokIT {
     @Autowired PodsetnikPosao podsetnik;
     @Autowired CiscenjePrijave ciscenje;
     @Autowired PristupFajlovima pristup;
+    @Autowired NalogFajlovi nalogFajlovi;
+    @Autowired IstorijaStudenta istorija;
+    @Autowired ObavestenjeServis obavestenja;
     @Autowired PrezentacijaRepository prezentacije;
     @Autowired PrezentacijaService prezentacijaServis;
     @Autowired PregledService pregled;
@@ -141,6 +151,7 @@ class IspitTokIT {
         jdbc.update("delete from fajlovi_prezentacije where prezentacija_id in (select id from prezentacije where predmet_id = ?)",
                 predmet);
         jdbc.update("delete from prezentacije where predmet_id = ?", predmet);
+        jdbc.update("delete from aktivnosti where student_id in (" + ids() + ")");
         jdbc.update("delete from predavanja where predmet_id = ?", predmet);
         jdbc.update("delete from sabloni_testa where predmet_id = ?", predmet);
         jdbc.update("delete from varijante where grupa_id in (select id from grupe_zadataka where predmet_id = ?)", predmet);
@@ -456,7 +467,7 @@ class IspitTokIT {
         Long zadaci = i.testovi().get(0).id(), teorija = i.testovi().get(1).id();
         greska(404, IspitPravila.NIJE_PRONADJENO, () -> nalog.prijavi(ana, i.id(), new PrijavaNaIspitCmd(List.of(zadaci))));
         IspitDetails najavljen = ispiti.najavi(i.id(), true);
-        assertEquals(5, najavljen.obavesteno(), "svi koji smeju da se prijave, i stariji");
+        assertEquals(4, najavljen.obavesteno(), "grupa; oznaka „stariji” daje pravo na prijavu, ali ne i mejl");
         assertEquals(0, najavljen.brojStudenata());
 
         greska(400, IspitPravila.IZABERI_TEST, () -> nalog.prijavi(ana, i.id(), new PrijavaNaIspitCmd(List.of())));
@@ -479,7 +490,184 @@ class IspitTokIT {
         assertFalse(nalog.lista(stariji).getFirst().prijava().otvorena());
     }
 
+    @Test
+    void najavaPromenaIOtkazivanjeIduPubliciDokJePrijavaOtvorena() {
+        long slusao = slusalac("Slavko");
+        student("Pera", starijaGrupa, false);
+        LocalDateTime rok = RANIJE.plusDays(3);
+        IspitDetails i = ispiti.kreiraj(cmd(true, rok, "10:10"));
+        assertEquals(5, ispiti.najavi(i.id(), true).obavesteno(), "grupa i stariji koji je bio na času");
+        Set<Long> publika = Set.of(ana, bora, ceca, dana, slusao);
+        assertEquals(publika, zvono(i.id(), "ISPIT_NAJAVA"));
+        assertFalse(nalog.lista(stariji).isEmpty(), "oznaka „stariji”: vidi ispit i sme da se prijavi");
+        nalog.prijavi(stariji, i.id(), new PrijavaNaIspitCmd(List.of(i.testovi().getFirst().id())));
+
+        List<TestIspitaCmd> t = i.testovi().stream()
+                .map(x -> new TestIspitaCmd(x.id(), x.tipTesta().id(), x.sablon().id(), x.trajanjeMin())).toList();
+        ispiti.izmeni(i.id(), pomeren(i, DAN.plusDays(1), rok, t));
+        Set<Long> unija = new HashSet<>(publika);
+        unija.add(stariji);
+        assertEquals(unija, zvono(i.id(), "ISPIT_PROMENA"), "publika i prijavljeni");
+
+        // posle roka samo spisak
+        sat.postavi(rok.plusMinutes(1));
+        assertEquals(1, ispiti.izmeni(i.id(), pomeren(i, DAN.plusDays(2), rok, t)).obavesteno());
+        assertEquals(1, ispiti.otkazi(i.id(), true).obavesteno());
+        assertEquals(Set.of(stariji), zvono(i.id(), "ISPIT_OTKAZAN"));
+
+        IspitDetails drugi = ispiti.kreiraj(cmd(true, rok.plusDays(3), "10:10"));
+        ispiti.najavi(drugi.id(), false);
+        ispiti.otkazi(drugi.id(), false);
+        assertEquals(publika, zvono(drugi.id(), "ISPIT_OTKAZAN"), "prijava je još otvorena");
+    }
+
+    @Test
+    void kogaJeDodaoNastavnikNeOdjavljujeSe() {
+        IspitDetails i = ispiti.kreiraj(cmd(true, RANIJE.plusDays(3), "10:10"));
+        ispiti.najavi(i.id(), false);
+        ispiti.dodajStudenta(i.id(), new DodajNaIspitCmd(ana, null));
+        greska(409, "Na spisak te je dodao nastavnik; javi se njemu.", () -> nalog.odjavi(ana, i.id()));
+        nalog.prijavi(ana, i.id(), new PrijavaNaIspitCmd(List.of(i.testovi().getFirst().id())));
+        greska(409, IspitPravila.DODAO_NASTAVNIK, () -> nalog.odjavi(ana, i.id()));
+        assertEquals(1, red(i.id(), ana).testIds().size(), "testove i dalje bira sam");
+    }
+
+    // ================================================================ ponovac i svoj otvoren test
+
+    @Test
+    void ponovacBezOznakeNaSpisakINaUlaz() {
+        long pera = student("Pera", starijaGrupa, false);
+        IspitDetails saPrijavom = ispiti.kreiraj(cmd(true, RANIJE.plusDays(3), "10:10"));
+        ispiti.najavi(saPrijavom.id(), false);
+        assertTrue(nalog.lista(pera).isEmpty(), "sam ne može da se prijavi");
+        greska(404, IspitPravila.NIJE_PRONADJENO, () -> nalog.prijavi(pera, saPrijavom.id(),
+                new PrijavaNaIspitCmd(List.of(saPrijavom.testovi().getFirst().id()))));
+        Set<Long> kandidati = ispiti.kandidati(saPrijavom.id()).stream().map(KandidatIspita::studentId).collect(Collectors.toSet());
+        assertTrue(kandidati.containsAll(Set.of(ana, pera, stariji)));
+        assertFalse(kandidati.contains(stranac));
+        ispiti.dodajStudenta(saPrijavom.id(), new DodajNaIspitCmd(pera, null));
+        assertEquals(IzvorNaIspitu.NASTAVNIK, red(saPrijavom.id(), pera).izvor());
+        greska(400, IspitPravila.NE_SME, () -> ispiti.dodajStudenta(saPrijavom.id(), new DodajNaIspitCmd(stranac, null)));
+
+        long id = pripremljen();
+        otvori(id, smena(id, 0), 10, 0);
+        assertEquals(StanjeUlaza.NIJE_NA_SPISKU, zahtevi.ulaz(pera).orElseThrow().stanje());
+        zahtevi.pusti(moji(id).getFirst().id(), null);
+        assertEquals(testoviSmene(id, smena(id, 0)), primerci(id, pera));
+    }
+
+    @Test
+    void ponovacNaIspituSvojeGeneracijeNeCekaMladje() {
+        long pera = student("Pera", starijaGrupa, false);
+        long mladji = pripremljen();
+        SacuvajIspitCmd c = cmd(false, null, "10:10");
+        long svoj = ispiti.kreiraj(new SacuvajIspitCmd(predmet, starijaGrupa, "Ispit starijih", DAN, "Sala 3", null, false, null,
+                c.testovi(), c.smene(), null)).id();
+        ispiti.najavi(svoj, false);
+        ispiti.rasporedi(svoj);
+        ispiti.objaviRaspored(svoj, false);
+        ispiti.pripremiTestove(svoj);
+        otvori(mladji, smena(mladji, 0), 10, 0);
+        assertTrue(zahtevi.ulaz(pera).isPresent(), "njegov ulaz još nije otvoren: čeka");
+
+        otvori(svoj, smena(svoj, 0), 10, 5);
+        assertTrue(zahtevi.ulaz(pera).isEmpty(), "ima svoj otvoren test (DODELJEN)");
+        assertTrue(moji(mladji).isEmpty(), "ranije napravljen zahtev je zatvoren");
+        Long test = testoviSmene(svoj, smena(svoj, 0)).stream().sorted().findFirst().orElseThrow();
+        polaganje.ulaz(pera, uredjaj(pera, "RACUNAR", UUID.randomUUID().toString()), test, new UlazCmd(null, false), "1.1.1.1");
+        online.pokreni(test);
+        assertTrue(zahtevi.ulaz(pera).isEmpty(), "piše svoj test (U_TOKU)");
+        assertTrue(moji(mladji).isEmpty());
+    }
+
+    @Test
+    void svojaSmenaJosOtvorenaNeCekaSledecu() {
+        long id = pripremljen();
+        otvori(id, smena(id, 0), 10, 0);
+        otvori(id, smena(id, 1), 11, 45);
+        assertEquals("11:40", zahtevi.ulaz(stariji).orElseThrow().trenutnaSmena(), "sada prima druga smena");
+        assertTrue(zahtevi.ulaz(ana).isEmpty(), "njena prva smena još prima");
+        assertEquals(List.of(stariji), moji(id).stream().map(ZahtevUlaza::studentId).toList());
+        testoviSmene(id, smena(id, 0)).forEach(this::zavrsi);
+        assertEquals(StanjeUlaza.DRUGA_SMENA, zahtevi.ulaz(ana).orElseThrow().stanje(), "nije ušla, a njena smena je zatvorena");
+    }
+
+    @Test
+    void obavestenjeOUlazuPratiZahtev() {
+        long id = pripremljen();
+        otvori(id, smena(id, 0), 10, 0);
+        zahtevi.ulaz(stariji);
+        Long z = moji(id).getFirst().id();
+        obavestenja.resiZaStudenta(stariji);
+        assertEquals(1, otvorenaObavestenja(z), "slanje koda ne zatvara zahtev koji čeka");
+        jdbc.update("update obavestenja set procitano = ? where kljuc = ?", DAN.atTime(10, 1), "ULAZ_VAN_SMENE:" + z);
+        assertTrue(podaciObavestenja(z).contains("\"trenutnaSmena\":\"10:10\""), podaciObavestenja(z));
+
+        testoviSmene(id, smena(id, 0)).forEach(this::zavrsi);
+        otvori(id, smena(id, 1), 11, 40);
+        zahtevi.ulaz(stariji);
+        String p = podaciObavestenja(z);
+        assertTrue(p.contains("\"trenutnaSmena\":\"11:40\"") && p.contains("\"ispit\":\"Kolokvijum\"")
+                && p.contains("\"zahtevId\":" + z), p);
+        assertEquals(1, jdbc.queryForObject("select count(*) from obavestenja where student_id = ?", Integer.class, stariji));
+        assertNotNull(jdbc.queryForObject("select procitano from obavestenja where kljuc = ?", LocalDateTime.class,
+                "ULAZ_VAN_SMENE:" + z), "osvežavanje nije nova vest");
+        zahtevi.pusti(z, null);
+        assertEquals(0, otvorenaObavestenja(z));
+    }
+
+    @Test
+    void zrebSePonavljaIzSemena() {
+        long id = ispiti.kreiraj(cmd(false, null, "10:10", "11:40")).id();
+        ispiti.najavi(id, false);
+        Set<Long> semena = new HashSet<>();
+        for (int k = 0; k < 3; k++) {
+            ispiti.rasporedi(id);
+            long seme = jdbc.queryForObject("select seme from ispiti where id = ?", Long.class, id);
+            semena.add(seme);
+            Map<Long, Long> upisan = new HashMap<>();
+            jdbc.query("select id, smena_id from ispit_studenti where ispit_id = ?", rs -> {
+                upisan.put(rs.getLong(1), rs.getLong(2));
+            }, id);
+            List<IspitPravila.MestoSmene> sm = ispiti.detalji(id).smene().stream()
+                    .map(x -> new IspitPravila.MestoSmene(x.id(), x.kapacitet())).toList();
+            assertEquals(upisan, IspitPravila.rasporedi(upisan.keySet().stream().sorted().toList(), sm, new Random(seme)));
+        }
+        assertEquals(3, semena.size(), "svako mešanje je nov žreb");
+    }
+
     // ================================================================ sadržaj i pristup
+
+    @Test
+    void mejlOSmeniKazeStaJeNovoIPozdravljaVokativom() {
+        jdbc.update("update studenti set vokativ = 'Anice' where id = ?", ana);
+        long id = ispiti.kreiraj(cmd(false, null, "10:10", "11:40")).id();
+        ispiti.najavi(id, false);
+        for (long x : List.of(ana, bora, ceca, dana)) ispiti.izmeniStudenta(id, x, new IzmenaNaIspituCmd(smena(id, 0), null, false));
+        ispiti.objaviRaspored(id, true);
+        MejlPoruka m = zaStudenta(4, ana);
+        assertTrue(m.telo().contains("Zdravo, Anice!") && m.telo().contains("Objavljena je tvoja smena"), m.telo());
+
+        mejl.ocisti();
+        ispiti.izmeniStudenta(id, ana, new IzmenaNaIspituCmd(smena(id, 1), null, true));
+        m = zaStudenta(1, ana);
+        assertTrue(m.telo().contains("Promenjena je tvoja smena") && m.telo().contains("11:40"), m.telo());
+        assertTrue(m.naslov().startsWith("Promenjena smena: Kolokvijum"), m.naslov());
+
+        mejl.ocisti();
+        IspitDetails i = ispiti.detalji(id);
+        ispiti.izmeni(id, new SacuvajIspitCmd(predmet, grupa, i.naziv(), i.datum(), i.mesto(), i.napomena(), false, null,
+                i.testovi().stream().map(x -> new TestIspitaCmd(x.id(), x.tipTesta().id(), x.sablon().id(), x.trajanjeMin())).toList(),
+                List.of(new SmenaIspitaCmd(smena(id, 0), "10:10", null, null), new SmenaIspitaCmd(smena(id, 1), "12:00", null, null)),
+                true));
+        m = zaStudenta(1, ana);
+        assertTrue(m.telo().contains("Promenjena je tvoja smena") && m.telo().contains("12:00"), m.telo());
+
+        mejl.ocisti();
+        ispiti.dodajStudenta(id, new DodajNaIspitCmd(stariji, null));
+        ispiti.izmeniStudenta(id, stariji, new IzmenaNaIspituCmd(smena(id, 0), null, true));
+        assertTrue(zaStudenta(1, stariji).telo().contains("Određena je tvoja smena"), "ranije nije imao smenu");
+    }
 
     @Test
     void obavestenjaBezGrupeTestaITudjihImena() {
@@ -547,7 +735,7 @@ class IspitTokIT {
         jdbc.update("insert into obavestenja (vrsta, student_id, kljuc, podaci, kreirano) values ('ULAZ_VAN_SMENE', ?, ?, '{}', ?)",
                 bora, "ULAZ_VAN_SMENE:" + juce, DAN.minusDays(1).atTime(10, 0));
         ciscenje.ocisti();
-        assertEquals("ODBIJEN", stanje(juce));
+        assertEquals("ZATVOREN", stanje(juce), "niko ga nije odbio");
         assertEquals(0, otvorenaObavestenja(juce));
         assertEquals("CEKA", stanje(danas));
         assertEquals(0, jdbc.queryForObject("select count(*) from ispit_zahtevi where id = ?", Integer.class, star));
@@ -584,11 +772,47 @@ class IspitTokIT {
         ispiti.najavi(i.id(), false);
         assertEquals(2, pristup.zaNalog(ana, predmet).size());
         assertEquals(1, pristup.zaNalog(stranac, predmet).size(), "ispit druge grupe");
-        assertEquals(DAN, pristup.datumIspita(ana, prezentacije.findById(sa).orElseThrow()), "datum zakazanog ispita");
+        assertEquals(new IspitPripreme("Kolokvijum", DAN), pristup.ispitPripreme(ana, prezentacije.findById(sa).orElseThrow()));
         sat.postavi(DAN.plusDays(30).atTime(9, 0));
         assertEquals(2, pristup.zaNalog(ana, predmet).size(), "ostaje i posle ispita");
         ispiti.otkazi(i.id(), false);
         assertEquals(1, pristup.zaNalog(ana, predmet).size(), "jedini ispit je otkazan");
+    }
+
+    /** Naziv i datum pripreme idu iz istog ispita: najbliži budući, pa bez datuma, inače poslednji; ručni unos dok ispita nema. */
+    @Test
+    void pripremaNosiNazivIDatumZakazanogIspita() {
+        insert("predavanja", Map.of("predmet_id", predmet, "grupa_id", grupa, "datum", RANIJE.toLocalDate(), "zavrseno", true));
+        long bezTipa = prezentacija("Bez tipa", null);
+        jdbc.update("update prezentacije set ispit = 'Ručno 1', ispit_datum = ? where id = ?", DAN.plusDays(5), bezTipa);
+        long sa = prezentacija("Sa tipom", tipZadaci);
+        jdbc.update("update prezentacije set ispit = 'Ručno 2', ispit_datum = ? where id = ?", DAN.plusDays(90), sa);
+        odrzana(sa);
+        assertEquals(new IspitPripreme("Ručno 2", DAN.plusDays(90)), ispitNaOba(sa), "nijedan ispit nije zakazan");
+
+        zakazan("Prvi", DAN);
+        zakazan("Drugi", DAN.plusDays(20));
+        assertEquals(new IspitPripreme("Prvi", DAN), ispitNaOba(sa));
+        sat.postavi(DAN.plusDays(1).atTime(9, 0));
+        assertEquals(new IspitPripreme("Drugi", DAN.plusDays(20)), ispitNaOba(sa));
+        sat.postavi(DAN.plusDays(40).atTime(9, 0));
+        assertEquals(new IspitPripreme("Drugi", DAN.plusDays(20)), ispitNaOba(sa), "poslednji održan");
+        zakazan("Popravni", null);
+        assertEquals(new IspitPripreme("Popravni", null), ispitNaOba(sa), "zakazan, datum još nije upisan");
+        assertEquals(new IspitPripreme("Ručno 1", DAN.plusDays(5)),
+                pristup.ispitPripreme(ana, prezentacije.findById(bezTipa).orElseThrow()));
+    }
+
+    /** Neodržane pripreme su po datumu koji student vidi, ne po ručno unetom. */
+    @Test
+    void redosledPripremaPoZakazanomIspitu() {
+        insert("predavanja", Map.of("predmet_id", predmet, "grupa_id", grupa, "datum", RANIJE.toLocalDate(), "zavrseno", true));
+        long bezTipa = prezentacija("Bez tipa", null);
+        jdbc.update("update prezentacije set ispit_datum = ? where id = ?", DAN.plusDays(5), bezTipa);
+        long sa = prezentacija("Sa tipom", tipZadaci);
+        jdbc.update("update prezentacije set ispit_datum = ? where id = ?", DAN.plusDays(90), sa);
+        zakazan("Prvi", DAN);
+        assertEquals(List.of(sa, bezTipa), nalogFajlovi.spisak(ana, predmet).stream().map(FajloviPrezentacije::prezentacijaId).toList());
     }
 
     @Test
@@ -611,6 +835,65 @@ class IspitTokIT {
     }
 
     // ================================================================ pomoćno
+
+    void zakazan(String naziv, LocalDate datum) {
+        ispiti.najavi(ispiti.kreiraj(new SacuvajIspitCmd(predmet, grupa, naziv, datum, null, null, false, null,
+                List.of(new TestIspitaCmd(null, tipZadaci, null, null)), List.of(new SmenaIspitaCmd(null, "10:10", null, null)),
+                null)).id(), false);
+    }
+
+    /** Isti podaci na oba mesta naloga: fajlovi ({@code NalogFajlovi}) i održane prezentacije ({@code IstorijaStudenta}). */
+    IspitPripreme ispitNaOba(long prezentacijaId) {
+        FajloviPrezentacije f = nalogFajlovi.spisak(ana, predmet).stream().filter(x -> x.prezentacijaId() == prezentacijaId)
+                .findFirst().orElseThrow();
+        PrezentacijaStudenta p = istorija.prezentacije(ana, predmet).stream().filter(x -> x.id() == prezentacijaId)
+                .findFirst().orElseThrow();
+        assertEquals(new IspitPripreme(f.ispit(), f.ispitDatum()), new IspitPripreme(p.ispit(), p.ispitDatum()));
+        return new IspitPripreme(f.ispit(), f.ispitDatum());
+    }
+
+    /** Završeno izvođenje sa grupom, sa jednim prikazanim slajdom. */
+    void odrzana(long prezentacijaId) {
+        String kod = String.valueOf(100_000 + new Random().nextInt(900_000));
+        jdbc.update("""
+                insert into izvodjenja (prezentacija_id, grupa_id, kod, cuvanje, status, pocetak, prikaz, korak,
+                  rezultati_prikazani, tacan_prikazan, rang_lista_prikazana, ekran, qr_prikazan, telefon_prikaz,
+                  detalji_dozvoljeni, takmicenje, verzija)
+                values (?, ?, ?, 1, 'ZAVRSENO', ?, 'PRIJAVA', 0, 0, 0, 0, 'NORMALAN', 0, 'DUGMAD', 1, 0, 1)""",
+                prezentacijaId, grupa, kod, RANIJE);
+        Long izvodjenje = jdbc.queryForObject("select id from izvodjenja where prezentacija_id = ?", Long.class, prezentacijaId);
+        long slajd = insert("slajdovi", Map.of("prezentacija_id", prezentacijaId, "rb", 1, "tip", "INFO", "postepeno", false));
+        jdbc.update("insert into prikazani_slajdovi (izvodjenje_id, slajd_id, grupa_id, prvi_put) values (?, ?, ?, ?)",
+                izvodjenje, slajd, grupa, RANIJE);
+    }
+
+    /** Student starije generacije, bez oznake, koji je bio na predavanju predmeta sa grupom ispita. */
+    long slusalac(String ime) {
+        long s = student(ime, starijaGrupa, false);
+        long p = insert("predavanja", Map.of("predmet_id", predmet, "grupa_id", grupa, "datum", RANIJE.toLocalDate(), "zavrseno", true));
+        jdbc.update("insert into aktivnosti (predavanje_id, student_id, tip) values (?, ?, 'PRISUSTVO')", p, s);
+        return s;
+    }
+
+    SacuvajIspitCmd pomeren(IspitDetails i, LocalDate datum, LocalDateTime rok, List<TestIspitaCmd> testovi) {
+        return new SacuvajIspitCmd(predmet, grupa, i.naziv(), datum, i.mesto(), i.napomena(), true, rok, testovi,
+                i.smene().stream().map(s -> new SmenaIspitaCmd(s.id(), s.pocetak(), s.kapacitet(), s.mesto())).toList(), true);
+    }
+
+    Set<Long> zvono(long ispitId, String vrsta) {
+        return new HashSet<>(jdbc.queryForList("select student_id from studentska_obavestenja where kljuc like ?", Long.class,
+                vrsta + ":" + ispitId + ":%"));
+    }
+
+    String podaciObavestenja(Long zahtev) {
+        return jdbc.queryForObject("select podaci from obavestenja where kljuc = ?", String.class, "ULAZ_VAN_SMENE:" + zahtev);
+    }
+
+    MejlPoruka zaStudenta(int ukupno, long student) {
+        List<MejlPoruka> m = mejl.cekaj(ukupno, ROK);
+        assertEquals(ukupno, m.size());
+        return m.stream().filter(p -> p.za().equals("s" + student + "@example.com")).findFirst().orElseThrow();
+    }
 
     long tudjPredmet() {
         drugiPredmet = insert("predmeti", Map.of("naziv", "Drugi " + oznaka));

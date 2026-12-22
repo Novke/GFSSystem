@@ -17,15 +17,19 @@ import tri.novica.gfssystem.repository.test.TestPrimerakRepository;
 import tri.novica.gfssystem.service.prijava.ObavestenjeServis;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
 /**
  * Da li student čeka ulaz u tekuću smenu ispita, i otvoren zahtev koji to prati. Jedino mesto tog pravila: koriste ga čitanje
  * studenta ({@link IspitZahteviService#ulaz}) i svaka izmena spiska ({@link IspitService}), da zahtev i obaveštenje nastavniku
- * ne ostanu otvoreni kad ih više niko ne čeka. Izmene zove samo onaj ko drži red ispita.
+ * ne ostanu otvoreni kad ih više niko ne čeka. Ko trenutno ima svoj otvoren online test, bilo kog ispita, ne čeka ništa: ekran
+ * čekanja mu nikad ne staje pred test. Izmene zove samo onaj ko drži red ispita.
  */
 @Component
 @Slf4j
@@ -69,7 +73,8 @@ public class IspitCekanje {
 
     private Ishod ishod(Ispit ispit, Long studentId, IspitTestovi.Skup skup, Long trenutna, Optional<IspitStudent> red) {
         if (premestanje.radio(ispit.getId(), studentId)) return Ishod.NE_CEKA;
-        if (red.isEmpty() && !kandidati.sme(studentId, ispit)) return Ishod.NE_CEKA;
+        if (red.isEmpty() && !kandidati.smeNaIspit(studentId, ispit)) return Ishod.NE_CEKA;
+        if (primerci.imaOtvorenTest(studentId, LocalDate.now(clock))) return Ishod.NE_CEKA;
         if (trenutna == null) return Ishod.NEMA_SMENE;
         if (red.isPresent() && trenutna.equals(red.get().getSmenaId())) return Ishod.NE_CEKA;
         List<Long> testovi = skup.smene(trenutna).stream().map(n -> n.test().getId()).toList();
@@ -88,11 +93,28 @@ public class IspitCekanje {
         }
     }
 
-    /** Zahtev koji čeka preko smene smena odnosi se na smenu koja sada prima, ne na onu u kojoj je nastao. */
+    /**
+     * Zahtev koji čeka preko smene smena odnosi se na smenu koja sada prima, ne na onu u kojoj je nastao; isto pokazuje i
+     * obaveštenje nastavniku.
+     */
     void prati(IspitZahtev z, Stanje s) {
         if (s.trenutna() != null) z.setSmenaId(s.trenutna());
         if (!Objects.equals(z.getSmenaStudentaId(), s.smenaStudenta())) z.setSmenaStudentaId(s.smenaStudenta());
         zahtevi.save(z);
+        obavestenja.osveziUlazVanSmene(z.getId(), podaci(z, s.smene(), s.red().isPresent()));
+    }
+
+    /** Podaci zahteva u obaveštenju nastavniku ({@code ULAZ_VAN_SMENE}). */
+    static Map<String, Object> podaci(IspitZahtev z, List<IspitSmena> smene, boolean naSpisku) {
+        Map<String, Object> p = new LinkedHashMap<>();
+        p.put("naSpisku", naSpisku);
+        p.put("smenaStudenta", pocetak(smene, z.getSmenaStudentaId()));
+        p.put("trenutnaSmena", pocetak(smene, z.getSmenaId()));
+        return p;
+    }
+
+    private static String pocetak(List<IspitSmena> smene, Long id) {
+        return smene.stream().filter(s -> s.getId().equals(id)).findFirst().map(s -> IspitPravila.hhmm(s.getPocetak())).orElse(null);
     }
 
     /** Otkazan ispit: niko više ne čeka. */

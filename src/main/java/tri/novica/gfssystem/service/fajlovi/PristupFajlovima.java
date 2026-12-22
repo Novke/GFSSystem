@@ -122,16 +122,21 @@ public class PristupFajlovima {
         return fajlovi.pripremaVidljiva(prezentacijaId, grupe) > 0 || fajlovi.zavrsenaZaGrupe(prezentacijaId, grupe) > 0;
     }
 
+    /** Naziv i datum ispita pripreme kako ih student vidi. */
+    public record IspitPripreme(String naziv, LocalDate datum) {
+    }
+
     /**
-     * Datum ispita pripreme na nalogu ({@code T14}): uz tip testa datum zakazanog ispita tog tipa za grupe studenta (najbliži
-     * budući, inače poslednji), inače (i kad ga nema) datum upisan na prezentaciji.
+     * Ispit pripreme na nalogu ({@code T14}): uz tip testa i naziv i datum su iz zakazanog ispita tog tipa za grupe studenta
+     * ({@link FajlPrezentacijeRepository#ZAKAZAN_ISPIT_ID}); bez tipa, ili dok takvog ispita nema, uneti na prezentaciji.
      */
-    public LocalDate datumIspita(long studentId, Prezentacija p) {
-        if (p.getIspitTipTestaId() == null) return p.getIspitDatum();
+    public IspitPripreme ispitPripreme(long studentId, Prezentacija p) {
+        IspitPripreme unet = new IspitPripreme(p.getIspit(), p.getIspitDatum());
+        if (p.getIspitTipTestaId() == null) return unet;
         Set<Long> grupe = grupeZaPredmet(studentId, p.getPredmet().getId());
-        if (grupe.isEmpty()) return p.getIspitDatum();
-        LocalDate d = fajlovi.datumZakazanog(p.getId(), grupe, LocalDate.now(clock));
-        return d != null ? d : p.getIspitDatum();
+        if (grupe.isEmpty()) return unet;
+        return fajlovi.zakazanIspit(p.getId(), grupe, LocalDate.now(clock))
+                .map(z -> new IspitPripreme(z.getNaziv(), z.getDatum())).orElse(unet);
     }
 
     /**

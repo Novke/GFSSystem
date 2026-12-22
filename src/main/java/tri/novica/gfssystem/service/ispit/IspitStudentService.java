@@ -81,7 +81,7 @@ public class IspitStudentService {
         List<IspitStudenta> ishod = new ArrayList<>();
         for (Ispit i : svi) {
             IspitStudent red = moji.get(i.getId());
-            if (red == null && !(i.isPrijava() && kandidati.sme(studentId, i))) continue;
+            if (red == null && !(i.isPrijava() && kandidati.smeDaSePrijavi(studentId, i))) continue;
             boolean napravljen = skupovi.containsKey(i.getId()) && !skupovi.get(i.getId()).prazan();
             ishod.add(dto(i, red, testovi.getOrDefault(i.getId(), List.of()), sm, napravljen, sada));
         }
@@ -118,11 +118,12 @@ public class IspitStudentService {
         return dto(i, r, testovi, sm, false, sada);
     }
 
-    /** Odjava: briše red spiska, dok je prijava otvorena. */
+    /** Odjava: briše red spiska, dok je prijava otvorena; koga je dodao nastavnik, uklanja samo on (409). */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void odjavi(Long studentId, Long ispitId) {
         proveriPrijavu(studentId, ispitId);
         studenti.zaStudentaForUpdate(ispitId, studentId).ifPresent(r -> {
+            if (r.getIzvor() == IzvorNaIspitu.NASTAVNIK) throw conflict(IspitPravila.DODAO_NASTAVNIK);
             studenti.delete(r);
             log.info("Odjava sa ispita: ispit={}, student={}", ispitId, studentId);
         });
@@ -133,7 +134,7 @@ public class IspitStudentService {
         Ispit i = ispiti.findByIdForUpdate(ispitId).orElseThrow(IspitPravila::nema);
         if (i.getNajavljen() == null) throw IspitPravila.nema();
         Optional<IspitStudent> red = studenti.zaStudenta(ispitId, studentId);
-        if (red.isEmpty() && !kandidati.sme(studentId, i)) throw IspitPravila.nema();
+        if (red.isEmpty() && !kandidati.smeDaSePrijavi(studentId, i)) throw IspitPravila.nema();
         boolean napravljen = !napravljeni.ispita(ispitId).prazan();
         if (!IspitPravila.prijavaOtvorena(i, napravljen, LocalDateTime.now(clock))) {
             throw conflict(IspitPravila.PRIJAVA_ZATVORENA);

@@ -8,6 +8,7 @@ import org.springframework.data.repository.query.Param;
 import tri.novica.gfssystem.entity.test.StanjePrimerka;
 import tri.novica.gfssystem.entity.test.TestPrimerak;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -42,6 +43,14 @@ public interface TestPrimerakRepository extends JpaRepository<TestPrimerak, Long
 
     @Query("select p from TestPrimerak p where p.student.id = :studentId and p.testId in :testIds")
     List<TestPrimerak> zaStudentaITestove(@Param("studentId") Long studentId, @Param("testIds") Collection<Long> testIds);
+
+    /** Ima li student nepredat primerak u online testu tog dana čiji je ulaz otvoren ili koji traje. */
+    @Query("""
+            select count(p) > 0 from TestPrimerak p join TestSmena s on s.testId = p.testId join Test t on t.id = p.testId
+            where p.student.id = :studentId and t.datum = :dan and s.ulazOtvoren is not null and s.zatvorena is null
+              and p.stanje in (tri.novica.gfssystem.entity.test.StanjePrimerka.DODELJEN,
+                               tri.novica.gfssystem.entity.test.StanjePrimerka.U_TOKU)""")
+    boolean imaOtvorenTest(@Param("studentId") Long studentId, @Param("dan") LocalDate dan);
 
     @Query("select p from TestPrimerak p where p.student.id = :studentId")
     List<TestPrimerak> zaStudenta(@Param("studentId") Long studentId);

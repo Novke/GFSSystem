@@ -6,9 +6,11 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import tri.novica.gfssystem.entity.fajlovi.FajlPrezentacije;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface FajlPrezentacijeRepository extends JpaRepository<FajlPrezentacije, Long> {
@@ -168,20 +170,31 @@ public interface FajlPrezentacijeRepository extends JpaRepository<FajlPrezentaci
     String PRIPREMA_VIDLJIVA = "(pz.ispit IS NOT NULL AND (pz.ispit_tip_testa_id IS NULL OR EXISTS (SELECT 1 FROM ispiti ii "
             + "JOIN ispit_testovi it ON it.ispit_id = ii.id WHERE " + ZAKAZAN_ISPIT + ")))";
 
-    /** Datum zakazanog ispita pripreme sa tipom: najbliži od {@code :danas}, inače poslednji; {@code NULL} kad ga nema. */
-    String DATUM_ZAKAZANOG = "COALESCE((SELECT MIN(ii.datum) FROM ispiti ii JOIN ispit_testovi it ON it.ispit_id = ii.id WHERE "
-            + ZAKAZAN_ISPIT + " AND ii.datum >= :danas), (SELECT MAX(ii.datum) FROM ispiti ii JOIN ispit_testovi it "
-            + "ON it.ispit_id = ii.id WHERE " + ZAKAZAN_ISPIT + "))";
+    /**
+     * Id zakazanog ispita pripreme sa tipom, iz kog idu i naziv i datum: najbliži od {@code :danas}, pa ispit kome datum još nije
+     * upisan, inače poslednji održan; {@code NULL} kad ga nema.
+     */
+    String ZAKAZAN_ISPIT_ID = "(SELECT ii.id FROM ispiti ii JOIN ispit_testovi it ON it.ispit_id = ii.id WHERE " + ZAKAZAN_ISPIT
+            + " ORDER BY CASE WHEN ii.datum >= :danas THEN 0 WHEN ii.datum IS NULL THEN 1 ELSE 2 END, "
+            + "CASE WHEN ii.datum >= :danas THEN ii.datum END, ii.datum DESC, ii.id LIMIT 1)";
+
+    /** Naziv i datum istog zakazanog ispita. */
+    interface ZakazanIspit {
+        String getNaziv();
+
+        LocalDate getDatum();
+    }
 
     /** Da li se priprema {@code prezentacijaId} vidi grupama {@code grupe} po pravilu b. */
     @Query(value = "SELECT COUNT(*) FROM prezentacije pz WHERE pz.id = :prezentacijaId AND " + PRIPREMA_VIDLJIVA,
             nativeQuery = true)
     long pripremaVidljiva(@Param("prezentacijaId") Long prezentacijaId, @Param("grupe") Collection<Long> grupe);
 
-    /** Datum zakazanog ispita pripreme sa tipom za grupe studenta ({@value #DATUM_ZAKAZANOG}). */
-    @Query(value = "SELECT " + DATUM_ZAKAZANOG + " FROM prezentacije pz WHERE pz.id = :prezentacijaId", nativeQuery = true)
-    java.time.LocalDate datumZakazanog(@Param("prezentacijaId") Long prezentacijaId, @Param("grupe") Collection<Long> grupe,
-                                       @Param("danas") java.time.LocalDate danas);
+    /** Zakazan ispit pripreme sa tipom za grupe studenta ({@link #ZAKAZAN_ISPIT_ID}). */
+    @Query(value = "SELECT zi.naziv AS naziv, zi.datum AS datum FROM prezentacije pz JOIN ispiti zi ON zi.id = " + ZAKAZAN_ISPIT_ID
+            + " WHERE pz.id = :prezentacijaId", nativeQuery = true)
+    Optional<ZakazanIspit> zakazanIspit(@Param("prezentacijaId") Long prezentacijaId, @Param("grupe") Collection<Long> grupe,
+                                        @Param("danas") LocalDate danas);
 
     /** Nastavniku: postoji li za pripremu sa tipom najavljen, neotkazan ispit tog tipa u predmetu (bilo koje grupe). */
     @Query(value = """

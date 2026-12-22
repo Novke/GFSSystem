@@ -139,7 +139,8 @@ public class MejlPoruke {
         uvod.add(switch (p.vrsta()) {
             case ISPIT_NAJAVA -> "Zakazan je ispit „" + p.naziv() + "“ iz predmeta " + p.predmet() + ".";
             case ISPIT_PROMENA -> "Promenjeni su podaci ispita „" + p.naziv() + "“ iz predmeta " + p.predmet() + ".";
-            case ISPIT_SMENA -> "Objavljena je tvoja smena za ispit „" + p.naziv() + "“ iz predmeta " + p.predmet() + ".";
+            case ISPIT_SMENA -> vestOSmeni(p.vest()) + " je tvoja smena za ispit „" + p.naziv() + "“ iz predmeta "
+                    + p.predmet() + ".";
             case ISPIT_OTKAZAN -> "Ispit „" + p.naziv() + "“ iz predmeta " + p.predmet() + " je otkazan.";
             default -> "Ispit „" + p.naziv() + "“ iz predmeta " + p.predmet() + ".";
         });
@@ -158,6 +159,14 @@ public class MejlPoruke {
         MejlSablon.Sadrzaj s = new MejlSablon.Sadrzaj(i == null ? "Zdravo!" : "Zdravo, " + i + "!", uvod, null, posle,
                 logoUrl);
         return new MejlPoruka(za, naslov, MejlSablon.tekst(s), MejlSablon.html(s));
+    }
+
+    private static String vestOSmeni(PorukaIspita.VestOSmeni vest) {
+        return switch (vest) {
+            case OBJAVLJENA -> "Objavljena";
+            case ODREDJENA -> "Određena";
+            case PROMENJENA -> "Promenjena";
+        };
     }
 
     /** Naslov mejla sa fajlom (konstantan: ne nosi ime fajla ni predmet). */
