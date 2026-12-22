@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tri.novica.gfssystem.dto.banka.OdgovorPolja;
 import tri.novica.gfssystem.dto.banka.Polje;
@@ -62,6 +63,11 @@ public class PolaganjeOnlineTesta {
     public static final String NIJE_U_TOKU = "Test nije u toku.";
     public static final String PRVO_FAJL = "Prvo otpremi fajl.";
     public static final String SAMO_RACUNAR = "Test se radi na računaru u učionici.";
+    /** 409 na ulazu dok studentu teče drugi test. */
+    public static String radiDrugiTest(String naziv) {
+        return "Prvo predaj test „" + naziv + "“; dok on traje, drugi test ne može da počne.";
+    }
+
     /** Najviše znakova u jednom tekstualnom ili brojčanom polju. */
     public static final int MAX_TEKST = 200;
     private static final int MAX_POGRESNIH_KODOVA = 10;
@@ -99,13 +105,20 @@ public class PolaganjeOnlineTesta {
             if (s == null || s.getUlazOtvoren() == null || s.getZatvorena() != null) continue;
             rezultat.add(new TestNaNalogu(t.getId(), t.getTipTesta().getNaziv(), t.getPredmet().getNaziv(), t.getDatum(),
                     t.getTrajanjeMin() == null ? 0 : t.getTrajanjeMin(), StanjeTesta.faza(s, p),
-                    s.getUlazniKod() != null && p.getStanje() == StanjePrimerka.DODELJEN, t.isSamoRacunar()));
+                    s.getUlazniKod() != null && p.getStanje() == StanjePrimerka.DODELJEN, t.isSamoRacunar(),
+                    s.getPokrenuta() != null));
         }
         rezultat.sort(Comparator.comparing(TestNaNalogu::datum).thenComparing(TestNaNalogu::testId));
         return rezultat;
     }
 
+    /**
+     * Ulaz u test. Student je u najviše jednom testu: ulazak oslobađa čekaonicu drugog
+     * ({@link OnlineTestService#oslobodiCekaonicu}), a dok mu drugi test teče je 409 ({@link #radiDrugiTest}).
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PolaganjeStudenta ulaz(long studentId, Long uredjajId, Long testId, UlazCmd cmd, String ip) {
+        List<TestPrimerak> ostali = online.zakljucajNepredate(studentId, testId);
         Kontekst k = zakljucaj(studentId, testId);
         TestPrimerak p = k.primerak();
         LocalDateTime sada = LocalDateTime.now(clock);
@@ -128,11 +141,15 @@ public class PolaganjeOnlineTesta {
                     throw new SystemException(POGRESAN_KOD, HttpStatus.FORBIDDEN);
                 }
             }
+            for (TestPrimerak q : ostali) napusti(q, k.test(), sada);
+            // povratak u test čija je čekaonica oslobođena, sa drugog uređaja: nastavnik to vidi kao i svako preuzimanje
+            boolean drugiUredjaj = p.getAktivniUredjajId() != null && !p.getAktivniUredjajId().equals(uredjajId);
             p.setStanje(StanjePrimerka.U_TOKU);
             p.setUsao(sada);
             p.setAktivniUredjajId(uredjajId);
             p.setIp(ip);
             online.dogadjaj(p, "USAO", null, sada);
+            if (drugiUredjaj) online.dogadjaj(p, "PREUZEO", null, sada);
         } else if (!Objects.equals(p.getAktivniUredjajId(), uredjajId)) {
             if (!preuzmi) throw new SystemException(DRUGI_UREDJAJ, HttpStatus.CONFLICT);
             p.setAktivniUredjajId(uredjajId);
@@ -142,6 +159,16 @@ public class PolaganjeOnlineTesta {
         // flush: nasleđenu potvrdu identiteta (PotvrdaIdentiteta, JDBC) računa upit koji mora da vidi novi aktivni uređaj
         primerakRepository.saveAndFlush(p);
         return stanje(k, uredjajId);
+    }
+
+    /** Drugi test studenta pri ulasku u {@code novi}: čekaonica se oslobađa, istekao se zaključava, a dok teče ulaska nema. */
+    private void napusti(TestPrimerak q, Test novi, LocalDateTime sada) {
+        online.oslobodiCekaonicu(q, novi, sada);
+        if (q.getStanje() != StanjePrimerka.U_TOKU) return;
+        Kontekst k = new Kontekst(testRepository.findById(q.getTestId()).orElseThrow(),
+                smenaRepository.findById(q.getSmenaId()).orElseThrow(), q);
+        if (k.smena().getZatvorena() != null || istek(k, sada)) return;
+        throw new SystemException(radiDrugiTest(k.test().getTipTesta().getNaziv()), HttpStatus.CONFLICT);
     }
 
     public PolaganjeStudenta stanje(long studentId, Long uredjajId, Long testId) {

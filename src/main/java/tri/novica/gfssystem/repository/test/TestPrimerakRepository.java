@@ -37,6 +37,20 @@ public interface TestPrimerakRepository extends JpaRepository<TestPrimerak, Long
     @Query("select p from TestPrimerak p where p.testId = :testId and p.student.id = :studentId")
     Optional<TestPrimerak> zaTestIStudentaForUpdate(@Param("testId") Long testId, @Param("studentId") Long studentId);
 
+    /**
+     * Testovi (nezatvorene smene) na kojima student ima primerak koji još nije predao. Samo id-jevi: entitet učitan pre
+     * zaključavanja se posle {@code FOR UPDATE} ne osvežava.
+     */
+    @Query("""
+            select p.testId from TestPrimerak p join TestSmena s on s.id = p.smenaId
+            where p.student.id = :studentId and s.zatvorena is null
+              and p.stanje in (tri.novica.gfssystem.entity.test.StanjePrimerka.DODELJEN,
+                               tri.novica.gfssystem.entity.test.StanjePrimerka.U_TOKU)""")
+    List<Long> nepredatiTestovi(@Param("studentId") Long studentId);
+
+    @Query("select p.student.id from TestPrimerak p where p.id = :id and p.testId = :testId")
+    Optional<Long> studentPrimerka(@Param("id") Long id, @Param("testId") Long testId);
+
     boolean existsByTestIdAndStanje(Long testId, StanjePrimerka stanje);
 
     long countByTestId(Long testId);
