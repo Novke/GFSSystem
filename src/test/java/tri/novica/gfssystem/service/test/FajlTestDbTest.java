@@ -32,6 +32,8 @@ import tri.novica.gfssystem.service.fajltest.FajlZadatakService;
 import tri.novica.gfssystem.service.fajltest.OtpremanjeFajla;
 import tri.novica.gfssystem.service.fajltest.ProbniTest;
 import tri.novica.gfssystem.service.fajltest.docx.DocxCitac;
+import tri.novica.gfssystem.service.fajltest.docx.DocxDatum;
+import tri.novica.gfssystem.service.fajltest.docx.DocxDokument;
 import tri.novica.gfssystem.service.fajltest.docx.DocxPecat;
 import tri.novica.gfssystem.service.uzivo.TokenHash;
 
@@ -109,7 +111,10 @@ class FajlTestDbTest {
         assertEquals(100, u.probaResenja().poeni());
         assertTrue(u.probaPocetnog().poeni() <= 5);
         assertEquals(100, u.zadatak().maxPoena());
-        assertTrue(u.zadatak().zahtevi().stream().allMatch(z -> z.vazeciParametri().size() >= z.parametri().size()));
+        ZahtevZadatka tabela = u.zadatak().zahtevi().get(6);
+        assertEquals(List.of(VrstaProvere.LISTA, VrstaProvere.TABELA, VrstaProvere.TABELA), tabela.delovi().stream().map(ZahtevZadatka.Deo::provera).toList());
+        assertEquals(List.of("zaglavljePodebljano"), tabela.delovi().get(1).stavke());
+        assertEquals(Map.of("redniBroj", 1), tabela.delovi().get(1).parametri(), "važeći parametar i kad definicija ne kaže ništa");
         IzvestajProvere proba = zadaci.proba(zadatak, dokument(ProbniTest.resenje()));
         assertEquals(100, proba.poeni());
         assertEquals(PecatStanje.BEZ_PECATA, proba.pecat());
@@ -182,6 +187,9 @@ class FajlTestDbTest {
         FajlDokument preuzet = fajlPolaganje.pocetni(ana, uA, id);
         assertTrue(preuzet.naziv().matches("[A-Za-z0-9._-]+\\.docx"), preuzet.naziv());
         assertArrayEquals(preuzet.sadrzaj(), fajlPolaganje.pocetni(ana, uA, id).sadrzaj(), "ponovno preuzimanje daje isti fajl");
+        List<String> redovi = DocxCitac.procitaj(preuzet.sadrzaj()).pasusi().stream().map(DocxDokument.Pasus::tekst).toList();
+        assertTrue(redovi.stream().anyMatch(x -> x.matches("Subotica, " + LocalDate.now().getDayOfMonth() + "\\. \\p{L}+ " + LocalDate.now().getYear() + "\\.")), "datum testa na naslovnoj");
+        assertTrue(redovi.stream().noneMatch(x -> x.contains(DocxDatum.OZNAKA)));
         assertEquals(Set.of(pecat(id, ana)), DocxCitac.procitaj(preuzet.sadrzaj()).pecati());
         greska(409, PolaganjeOnlineTesta.DRUGI_UREDJAJ, () -> fajlPolaganje.pocetni(ana, uB, id));
 
@@ -476,7 +484,7 @@ class FajlTestDbTest {
         DefinicijaZadatka d = ProbniTest.definicija();
         List<Zahtev> zahtevi = new ArrayList<>(d.zahtevi());
         Zahtev z = zahtevi.get(0);
-        zahtevi.set(0, new Zahtev(z.rb(), "Nov naziv", z.opis(), z.poeni() * 2, z.zvezdica(), z.provera(), z.parametri()));
+        zahtevi.set(0, new Zahtev(z.rb(), "Nov naziv", z.opis(), z.poeni() * 2, z.zvezdica(), z.provera(), z.parametri(), z.delovi()));
         izmeniZadatak(d, zahtevi);
         PreocenaFajlTesta nova = pregled.oceniPonovo(id, new OceniPonovoCmd(true, true));
         assertTrue(nova.pravilaIzZadatka());

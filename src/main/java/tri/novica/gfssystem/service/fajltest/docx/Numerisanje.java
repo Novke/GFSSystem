@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * {@code word/numbering.xml} i brojači: {@link #sledeci} se zove za svaki pasus redom po dokumentu i vraća broj koji Word crta.
+ * {@code word/numbering.xml} i brojači: {@link #sledeca} se zove za svaki pasus redom po dokumentu i vraća oznaku koju Word crta.
  * Brojač je po ({@code abstractNum}, nivo); povećanje na nivou poništava dublje nivoe.
  */
 final class Numerisanje {
@@ -56,8 +56,11 @@ final class Numerisanje {
         if (nivo != null) nivoi.put(nivo, new Nivo(start == null ? 0 : start, format == null ? "decimal" : format, tekst == null ? "" : tekst, Xml.val(l, "pStyle")));
     }
 
-    /** Prikazan broj pasusa ({@code 2.1}), ili {@code null} bez numerisanja i za nabrajanje bez brojeva. */
-    String sledeci(Element pPr, List<Stilovi.Stil> lanac) {
+    /** Oznaka stavke automatske liste: {@code broj} kako ga Word crta ({@code 2.1}), {@code null} za tačkicu. */
+    record Oznaka(String broj) {}
+
+    /** Oznaka pasusa, ili {@code null} kad pasus nije u listi ili lista ne crta ništa. */
+    Oznaka sledeca(Element pPr, List<Stilovi.Stil> lanac) {
         Element direktno = Xml.dete(pPr, "numPr");
         String numId = Xml.val(direktno, "numId");
         Integer ilvl = Xml.ceo(Xml.val(direktno, "ilvl"));
@@ -84,13 +87,14 @@ final class Numerisanje {
         else b[ilvl] = b[ilvl] == null ? nivo.start() : b[ilvl] + 1;
         for (int i = ilvl + 1; i < NIVOA; i++) b[i] = null;
 
-        if (nivo.format().equals("bullet") || nivo.format().equals("none")) return null;
+        if (nivo.format().equals("bullet")) return new Oznaka(null);
+        if (nivo.format().equals("none")) return null;
         String r = nivo.tekst();
         for (int i = 0; i < NIVOA; i++) {
             Nivo n = nivoi.get(i);
             if (n != null) r = r.replace("%" + (i + 1), zapis(n.format(), b[i] == null ? n.start() : b[i]));
         }
-        return Tekst.prazan(r) ? null : Tekst.sabijen(r);
+        return Tekst.prazan(r) ? null : new Oznaka(Tekst.sabijen(r));
     }
 
     private static int nivoStila(Map<Integer, Nivo> nivoi, List<Stilovi.Stil> lanac) {

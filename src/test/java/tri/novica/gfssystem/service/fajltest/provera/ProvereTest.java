@@ -3,6 +3,8 @@ package tri.novica.gfssystem.service.fajltest.provera;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import tri.novica.gfssystem.dto.fajltest.DeoZahteva;
 import tri.novica.gfssystem.dto.fajltest.Sidra;
 import tri.novica.gfssystem.dto.fajltest.SidroNaslova;
 import tri.novica.gfssystem.dto.fajltest.SidroTeksta;
@@ -24,14 +26,15 @@ import static tri.novica.gfssystem.service.fajltest.docx.GraditeljDocx.*;
 class ProvereTest {
     private static final Sidra SIDRA = new Sidra(List.of(new SidroTeksta("Građevinski fakultet", false), new SidroTeksta("Student:", true)), "Snimanje terena dronom",
             List.of(new SidroNaslova("Uvod", 1, "1"), new SidroNaslova("Dron i kamera", 2, "1.1"), new SidroNaslova("Zaključak", 1, "2"),
-                    new SidroNaslova("Literatura", 1, null)), 1, 1, "Slika", "Tabela");
+                    new SidroNaslova("Literatura", 1, null)),
+            List.of(new SidroTeksta("proveriti baterije", false), new SidroTeksta("izmeriti tačke", false)), 1, 1, "Slika", "Tabela");
     private static final String CENTAR = jc("center");
     private static final String TNR = "<w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\"/><w:sz w:val=\"24\"/>";
     private static final String DOBAR_PASUS = "<w:spacing w:line=\"360\" w:lineRule=\"auto\"/>" + jc("both");
     private static final String REC = "Dron leti po zadatoj putanji.";
 
     private static Map<String, StavkaNalaza> stavke(VrstaProvere vrsta, GraditeljDocx g, DocxDokument pocetni) {
-        ZahtevNalaza z = Pregledac.pregledaj(g.procitaj(), pocetni, SIDRA, List.of(new Zahtev(1, "Z", "O", 10.0, false, vrsta, Map.of())), "test").getFirst();
+        ZahtevNalaza z = Pregledac.pregledaj(g.procitaj(), pocetni, SIDRA, List.of(new Zahtev(1, "Z", "O", 10.0, false, vrsta, Map.of(), null)), "test").getFirst();
         assertThat(z.stanje()).isEqualTo(StanjeZahteva.OCENJENO);
         return z.stavke().stream().collect(java.util.stream.Collectors.toMap(StavkaNalaza::kljuc, s -> s));
     }
@@ -91,20 +94,22 @@ class ProvereTest {
 
     // ---------------------------------------------------------------- CISCENJE
 
+    /** Oduzima se deo mane koji je ostao, prema onome koliko je bilo u početnom fajlu. */
     @ParameterizedTest
-    @CsvSource({"0,1", "1,0.5", "2,0.5", "3,0"})
+    @CsvSource({"0,1", "1,0.9", "5,0.5", "10,0", "14,0"})
     void prazniPasusi(int praznih, double udeo) {
-        GraditeljDocx g = new GraditeljDocx().p("").p("Uvod").p(REC);
-        for (int i = 0; i < praznih; i++) g.p("");
-        assertThat(udeo(VrstaProvere.CISCENJE, g.p(REC), "prazniPasusi")).isEqualTo(udeo);
+        GraditeljDocx pocetni = new GraditeljDocx().p("Uvod"), g = new GraditeljDocx().p("").p("Uvod").p(REC);
+        for (int i = 0; i < 10; i++) pocetni.p("").p(REC);
+        for (int i = 0; i < praznih; i++) g.p("").p(REC);
+        assertThat(stavke(VrstaProvere.CISCENJE, g, pocetni.procitaj()).get("prazniPasusi").udeo()).isEqualTo(udeo);
     }
 
     @ParameterizedTest
     @CsvSource({"0,1", "1,0.5", "2,0"})
     void razmaciNaPocetku(int uvlaka, double udeo) {
-        GraditeljDocx g = new GraditeljDocx().p("Uvod").p(REC);
+        GraditeljDocx pocetni = new GraditeljDocx().p("Uvod").p("  " + REC).p("  " + REC), g = new GraditeljDocx().p("Uvod").p(REC);
         for (int i = 0; i < uvlaka; i++) g.p("  " + REC);
-        assertThat(udeo(VrstaProvere.CISCENJE, g, "razmaciNaPocetku")).isEqualTo(udeo);
+        assertThat(stavke(VrstaProvere.CISCENJE, g, pocetni.procitaj()).get("razmaciNaPocetku").udeo()).isEqualTo(udeo);
     }
 
     @Test
@@ -197,7 +202,8 @@ class ProvereTest {
 
     @Test
     void sadrzaj() {
-        GraditeljDocx pun = new GraditeljDocx().p("Student: Ana").dodaj(NOVA_STRANA).p("Sadržaj").dodaj(sadrzaj(STAVKE)).dodaj(NOVA_STRANA);
+        GraditeljDocx pun = new GraditeljDocx().p("Student: Ana").dodaj(NOVA_STRANA).p("Sadržaj")
+                .dodaj(redovi("Uvod\t1", "Dron i kamera\t1", "Zaključak\t2", "Literatura\t3")).dodaj(NOVA_STRANA);
         assertThat(stavke(VrstaProvere.SADRZAJ, dobriNaslovi(pun)).values()).extracting(StavkaNalaza::udeo).containsOnly(1.0);
 
         GraditeljDocx delimican = new GraditeljDocx().p("Student: Ana").dodaj(NOVA_STRANA).dodaj(sadrzaj(run("", "Uvod\t1 Dron i kamera\t1 Zaključak\t2")));
@@ -210,6 +216,40 @@ class ProvereTest {
         assertThat(uTelu.get("polje").udeo()).isEqualTo(0.5);
         assertThat(uTelu.get("mesto").udeo()).isZero();
         assertThat(uTelu.get("osvezen").udeo()).isZero();
+    }
+
+    private static double osvezen(GraditeljDocx g) {
+        return udeo(VrstaProvere.SADRZAJ, g, "osvezen");
+    }
+
+    private static String redovi(String... stavke) {
+        return pasusSa(stil("TOC1"), pocetakPolja(" TOC \\o \"1-3\" ") + run("", stavke[0])) + java.util.Arrays.stream(stavke).skip(1)
+                .map(s -> pasusSa(stil("TOC1"), run("", s))).collect(java.util.stream.Collectors.joining()) + pasusSa("", KRAJ_POLJA);
+    }
+
+    private static GraditeljDocx numerisaniNaslovi(GraditeljDocx g) {
+        return g.numerisanje(NIVOI).p(stil("Naslov1") + num(0), "Uvod").p(stil("Naslov2") + num(1), "Dron i kamera").p(stil("Naslov1") + num(0), "Zaključak").p(stil("Naslov1"), "Literatura");
+    }
+
+    @Test
+    void sadrzajKojiNijeOsvezenPosleNumerisanjaNosiPola() {
+        assertThat(osvezen(numerisaniNaslovi(new GraditeljDocx().dodaj(redovi("1.\tUvod\t1", "1.1.\tDron i kamera\t1", "2.\tZaključak\t2", "Literatura\t3"))))).isEqualTo(1);
+        StavkaNalaza s = stavke(VrstaProvere.SADRZAJ, numerisaniNaslovi(new GraditeljDocx().dodaj(redovi("Uvod\t1", "Dron i kamera\t1", "Zaključak\t2", "Literatura\t3")))).get("osvezen");
+        assertThat(s.udeo()).isEqualTo(0.5);
+        assertThat(s.nadjeno()).isEqualTo("Svi naslovi su u sadržaju, ali nije osvežen posle poslednjih izmena: broj ili tekst naslova nije isti kao u radu"
+                + " („Uvod”, „Dron i kamera”, „Zaključak”).");
+        assertThat(osvezen(numerisaniNaslovi(new GraditeljDocx().dodaj(redovi("1.\tUvod\t1", "1.1.\tDron i kamera\t1", "3.\tZaključak\t2", "Literatura\t3"))))).isEqualTo(0.75);
+    }
+
+    @Test
+    void sadrzajSaStaromStranomUvodaNosiPola() {
+        for (int strana : new int[]{1, 3}) {
+            GraditeljDocx g = dobriNaslovi(new GraditeljDocx().dodaj(redovi("Uvod\t" + strana, "Dron i kamera\t1", "Zaključak\t2", "Literatura\t3")).p(sekcija(""), ""))
+                    .poslednjaSekcija(sekcija("<w:pgNumType w:start=\"1\"/>"));
+            assertThat(osvezen(g)).isEqualTo(strana == 1 ? 1 : 0.5);
+        }
+        // Bez zadatog početka brojanja strana se ne zna, pa se ni ne ocenjuje.
+        assertThat(osvezen(dobriNaslovi(new GraditeljDocx().dodaj(redovi("Uvod\t3", "Dron i kamera\t3", "Zaključak\t4", "Literatura\t5")).p(sekcija(""), "")))).isEqualTo(1);
     }
 
     @Test
@@ -268,6 +308,19 @@ class ProvereTest {
     }
 
     @Test
+    void natpisPogresneVrsteIliUStiluNaslovaNosiManje() {
+        String naslovniNatpis = natpis("Tabela", 1, "Dronovi").replace(stil("Caption"), stil("Naslov1"));
+        StavkaNalaza stil = stavke(VrstaProvere.TABELA, new GraditeljDocx().p("Uvod").dodaj(naslovniNatpis).dodaj(tabela("", ""))).get("natpis");
+        assertThat(stil.udeo()).isEqualTo(0.85);
+        assertThat(stil.nadjeno()).isEqualTo("Iznad tabele stoji automatski natpis. Natpis je u stilu naslova (Heading 1), pa ulazi u sadržaj i numerisanje naslova.");
+        StavkaNalaza oznaka = stavke(VrstaProvere.TABELA, new GraditeljDocx().p("Uvod").dodaj(natpis("Figure", 1, "Dronovi")).dodaj(tabela("", ""))).get("natpis");
+        assertThat(oznaka.udeo()).isEqualTo(0.5);
+        assertThat(oznaka.nadjeno()).contains("Oznaka natpisa je „Figure”, a to je oznaka za sliku.");
+        assertThat(udeo(VrstaProvere.SLIKE, saSlikom(200_000, true, CENTAR).dodaj(natpis("Table", 1, "Dron")), "natpis")).isEqualTo(0.5);
+        assertThat(udeo(VrstaProvere.SLIKE, saSlikom(200_000, true, CENTAR).dodaj(natpis("Figure", 1, "Dron")), "natpis")).isEqualTo(1);
+    }
+
+    @Test
     void natpisSlikePredTabelomNijeNatpisTabele() {
         assertThat(udeo(VrstaProvere.TABELA, new GraditeljDocx().png("rIdA", 200, 100).p("Uvod").dodaj(pasusSa("", slika("rIdA", 200, 100, true)))
                 .dodaj(natpis("Slika", 1, "Dron")).dodaj(tabela("", "")), "natpis")).isZero();
@@ -291,6 +344,14 @@ class ProvereTest {
         assertThat(losa.get("natpis").udeo()).isEqualTo(0.25);
         assertThat(losa.get("bezRucnog").udeo()).isZero();
         assertThat(stavke(VrstaProvere.SLIKE, new GraditeljDocx().p("Uvod")).values()).extracting(StavkaNalaza::udeo).containsOnly(0.0);
+    }
+
+    @Test
+    void slikaSirokaKolikoTekstVaziKaoCentrirana() {
+        // Tekst je širok 9072 dvadesetine tačke = 5.760.720 EMU.
+        for (int[] x : new int[][]{{5_760_720, 1}, {5_700_000, 1}, {5_040_000, 0}, {6_200_000, 1}})
+            assertThat(udeo(VrstaProvere.SLIKE, new GraditeljDocx().png("rIdA", 200, 100).p("Uvod").dodaj(pasusSa("", slika("rIdA", x[0], x[0] / 2, true))), "centrirana")).isEqualTo(x[1]);
+        assertThat(udeo(VrstaProvere.SLIKE, new GraditeljDocx().png("rIdA", 200, 100).p("Uvod").dodaj(pasusSa("", slika("rIdA", 5_760_720, 2_880_360, false))), "centrirana")).isZero();
     }
 
     @Test
@@ -327,9 +388,9 @@ class ProvereTest {
                 .values()).extracting(StavkaNalaza::udeo).containsOnly(1.0);
         Map<String, StavkaNalaza> pola = stavke(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx().numerisanje(NIVOI).p(num(0), "Uvod").p(num(0), "Dron i kamera").p(num(0), "Zaključak")
                 .p(num(0), "Literatura"));
-        assertThat(pola.get("nivo1").udeo()).isEqualTo(0.5);
-        assertThat(pola.get("nivo2").udeo()).isZero();
-        assertThat(pola.get("nivo2").nadjeno()).isEqualTo("„Dron i kamera” prikazuje 2., traži se 1.1.");
+        assertThat(pola.get("automatski").udeo()).isEqualTo(1);
+        assertThat(pola.get("poNivoima").udeo()).isEqualTo(0.667);
+        assertThat(pola.get("poNivoima").nadjeno()).isEqualTo("„Dron i kamera” prikazuje 2., a po redu je 1.1.");
         assertThat(pola.get("bezBroja").udeo()).isZero();
         assertThat(stavke(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx().p("1 Uvod").p("1.1 Dron i kamera").p("2 Zaključak").p("Literatura")).values())
                 .extracting(StavkaNalaza::udeo).containsOnly(0.0);
@@ -339,33 +400,49 @@ class ProvereTest {
     void numeracijaPomerenaZbogNaslovaSadrzaja() {
         Map<String, StavkaNalaza> s = stavke(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx().numerisanje(NIVOI).p("Student: Ana").p(num(0), "Contents")
                 .p(num(0), "Uvod").p(num(1), "Dron i kamera").p(num(0), "Zaključak").p("Literatura"));
-        assertThat(s.get("nivo1").udeo()).isEqualTo(0.5);
-        assertThat(s.get("nivo2").udeo()).isEqualTo(0.5);
+        assertThat(s.get("automatski").udeo()).isEqualTo(1);
+        assertThat(s.get("poNivoima").udeo()).isEqualTo(0.5);
         assertThat(s.get("bezBroja").udeo()).isEqualTo(1);
-        assertThat(s.get("nivo1").nadjeno()).isEqualTo("Brojevi su pomereni za 1: ispred naslova „Uvod” numerisan je i pasus „Contents” (prikazuje 1). "
+        assertThat(s.get("poNivoima").nadjeno()).isEqualTo("Brojevi su pomereni za 1: ispred naslova „Uvod” numerisan je i pasus „Contents” (prikazuje 1). "
                 + "Skini broj sa njega, kao sa naslova „Literatura”.");
         // Pomeranje bez uzroka ispred: niz ne počinje od 1.
         Map<String, StavkaNalaza> start = stavke(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx()
                 .numerisanje(NIVOI.replaceFirst("w:start w:val=\"1\"", "w:start w:val=\"3\"")).p(num(0), "Uvod").p(num(1), "Dron i kamera").p(num(0), "Zaključak"));
-        assertThat(start.get("nivo1").udeo()).isEqualTo(0.5);
-        assertThat(start.get("nivo1").nadjeno()).startsWith("Brojevi su pomereni za 2: numerisanje ne počinje od 1");
+        assertThat(start.get("poNivoima").udeo()).isEqualTo(0.5);
+        assertThat(start.get("poNivoima").nadjeno()).startsWith("Brojevi su pomereni za 2: numerisanje ne počinje od 1");
     }
 
     @Test
-    void delimicnoPomerenaNumeracijaNijePomeranje() {
+    void jedanPogresanBrojNePovlaciOstale() {
         // Numerisan pasus posle Uvoda pomera samo Zaključak.
         Map<String, StavkaNalaza> neki = stavke(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx().numerisanje(NIVOI).p(num(0), "Uvod").p(num(1), "Dron i kamera")
                 .p(num(0), "Višak").p(num(0), "Zaključak").p("Literatura"));
-        assertThat(neki.get("nivo1").udeo()).isEqualTo(0.5);
-        assertThat(neki.get("nivo1").nadjeno()).isEqualTo("„Zaključak” prikazuje 3., traži se 2.");
-        assertThat(neki.get("nivo2").udeo()).isEqualTo(1);
-        // Nejednak pomeraj (1 pa 2) i pogrešan nivo 2 uz jednak pomeraj ostaju po starom.
-        Map<String, StavkaNalaza> nejednak = stavke(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx().numerisanje(NIVOI).p(num(0), "Contents").p(num(0), "Uvod")
+        assertThat(neki.get("automatski").udeo()).isEqualTo(1);
+        assertThat(neki.get("poNivoima").udeo()).isEqualTo(0.667);
+        assertThat(neki.get("poNivoima").nadjeno()).isEqualTo("„Zaključak” prikazuje 3., a po redu je 2.");
+        Map<String, StavkaNalaza> uzPomeraj = stavke(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx().numerisanje(NIVOI).p(num(0), "Contents").p(num(0), "Uvod")
                 .p(num(1), "Dron i kamera").p(num(0), "Višak").p(num(0), "Zaključak").p("Literatura"));
-        assertThat(nejednak.values()).extracting(StavkaNalaza::udeo).containsOnly(0.0);
-        Map<String, StavkaNalaza> nivo2 = stavke(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx().numerisanje(NIVOI).p(num(0), "Contents").p(num(0), "Uvod")
-                .p(num(1), "Višak").p(num(1), "Dron i kamera").p(num(0), "Zaključak").p("Literatura"));
-        assertThat(nivo2.values()).extracting(StavkaNalaza::udeo).containsOnly(0.0);
+        assertThat(uzPomeraj.get("poNivoima").udeo()).isEqualTo(0.333);
+    }
+
+    /** Pogrešan nivo se oduzima samo u {@code NASLOVI}: brojevi prate podelu koju je student napravio. */
+    @Test
+    void pogresanNivoNaslovaNeKaznjavaNumeraciju() {
+        GraditeljDocx g = new GraditeljDocx().numerisanje(NIVOI).p(stil("Naslov1") + num(0), "Uvod").p(stil("Naslov1") + num(0), "Dron i kamera")
+                .p(stil("Naslov2") + num(1), "Zaključak").p(stil("Naslov1"), "Literatura");
+        assertThat(stavke(VrstaProvere.NUMERACIJA_NASLOVA, g).values()).extracting(StavkaNalaza::udeo).containsOnly(1.0);
+        assertThat(udeo(VrstaProvere.NASLOVI, g, "stil")).isEqualTo(0.75);
+    }
+
+    @Test
+    void naslovBezBrojaOduzimaSrazmerno() {
+        Map<String, StavkaNalaza> s = stavke(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx().numerisanje(NIVOI).p(num(0), "Uvod").p("Dron i kamera").p(num(0), "Zaključak").p("Literatura"));
+        assertThat(s.get("automatski").udeo()).isEqualTo(0.667);
+        assertThat(s.get("automatski").nadjeno()).isEqualTo("Automatski broj ima 2 od 3 naslova; nemaju ga: „Dron i kamera”.");
+        assertThat(s.get("poNivoima").udeo()).isEqualTo(0.667);
+        assertThat(s.get("bezBroja").udeo()).isEqualTo(1);
+        // Jedan od tri: Literatura nije namerno ostala bez broja.
+        assertThat(udeo(VrstaProvere.NUMERACIJA_NASLOVA, new GraditeljDocx().numerisanje(NIVOI).p(num(0), "Uvod").p("Dron i kamera").p("Zaključak").p("Literatura"), "bezBroja")).isZero();
     }
 
     // ---------------------------------------------------------------- SPISAK_SLIKA
@@ -384,6 +461,65 @@ class ProvereTest {
         assertThat(s.get("mesto").udeo()).isZero();
         assertThat(s.get("osvezen").udeo()).isEqualTo(0.5);
         assertThat(stavke(VrstaProvere.SPISAK_SLIKA, dobriNaslovi(new GraditeljDocx())).values()).extracting(StavkaNalaza::udeo).containsOnly(0.0);
+    }
+
+    @Test
+    void spisakTabelaIPoljeSamoJedneVrste() {
+        String tabele = pasusSa("", polje(" TOC \\h \\z \\c \"Table\" ", run("", "Table 1. Letovi\t1")));
+        GraditeljDocx g = dobriNaslovi(new GraditeljDocx().p("Student: Ana").dodaj(sadrzaj(STAVKE)).dodaj(tabele)).dodaj(natpis("Slika", 1, "Dron")).dodaj(natpis("Table", 1, "Letovi"));
+        assertThat(stavke(VrstaProvere.SPISAK_TABELA, g).values()).extracting(StavkaNalaza::udeo).containsOnly(1.0);
+        Map<String, StavkaNalaza> slike = stavke(VrstaProvere.SPISAK_SLIKA, g);
+        assertThat(slike.values()).extracting(StavkaNalaza::udeo).containsOnly(0.0);
+        assertThat(slike.get("polje").nadjeno()).isEqualTo("Nema automatskog spiska slika.");
+    }
+
+    // ---------------------------------------------------------------- LISTA
+
+    @Test
+    void lista() {
+        GraditeljDocx puna = new GraditeljDocx().numerisanje(NIVOI).p("Uvod").p(num(0), "proveriti baterije").p(num(0), "izmeriti tačke");
+        assertThat(stavke(VrstaProvere.LISTA, puna).values()).extracting(StavkaNalaza::udeo).containsOnly(1.0);
+        GraditeljDocx tackice = new GraditeljDocx().numerisanje(NIVOI.replace("\"decimal\"", "\"bullet\"")).p("Uvod").p(num(0), "proveriti baterije").p(num(0), "izmeriti tačke");
+        assertThat(stavke(VrstaProvere.LISTA, tackice).values()).extracting(StavkaNalaza::udeo).containsOnly(1.0);
+        Map<String, StavkaNalaza> dupli = stavke(VrstaProvere.LISTA, new GraditeljDocx().numerisanje(NIVOI).p("Uvod").p(num(0), "1) proveriti baterije").p(num(0), "izmeriti tačke"));
+        assertThat(dupli.get("automatska").udeo()).isEqualTo(1);
+        assertThat(dupli.get("bezRucnih").udeo()).isEqualTo(0.5);
+        Map<String, StavkaNalaza> pola = stavke(VrstaProvere.LISTA, new GraditeljDocx().numerisanje(NIVOI).p("Uvod").p(num(0), "proveriti baterije").p("2) izmeriti tačke"));
+        assertThat(pola.values()).extracting(StavkaNalaza::udeo).containsOnly(0.5);
+        assertThat(stavke(VrstaProvere.LISTA, new GraditeljDocx().p("Uvod").p("1) proveriti baterije").p("2) izmeriti tačke")).values())
+                .extracting(StavkaNalaza::udeo).containsOnly(0.0);
+        assertThat(stavke(VrstaProvere.LISTA, new GraditeljDocx().p("Uvod")).values()).extracting(StavkaNalaza::udeo).containsOnly(0.0);
+    }
+
+    // ---------------------------------------------------------------- zahtev iz delova
+
+    private static ZahtevNalaza izDelova(GraditeljDocx g, DeoZahteva... delovi) {
+        return Pregledac.pregledaj(g.procitaj(), new GraditeljDocx().p("Uvod").procitaj(), SIDRA, List.of(new Zahtev(1, "Z", "O", 10.0, false, null, null, List.of(delovi))), "test").getFirst();
+    }
+
+    @Test
+    void zahtevIzDelovaSabiraPoTezini() {
+        GraditeljDocx g = new GraditeljDocx().numerisanje(NIVOI).p("Uvod").p(num(0), "proveriti baterije").p(num(0), "izmeriti tačke").dodaj(tabela(CENTAR, ""));
+        ZahtevNalaza z = izDelova(g, new DeoZahteva(VrstaProvere.LISTA, 50.0, null, null), new DeoZahteva(VrstaProvere.TABELA, 25.0, null, List.of("zaglavljePodebljano")),
+                new DeoZahteva(VrstaProvere.TABELA, 25.0, null, List.of("centrirana")));
+        assertThat(z.stavke()).extracting(StavkaNalaza::kljuc).containsExactly("1.automatska", "1.bezRucnih", "2.zaglavljePodebljano", "3.centrirana");
+        assertThat(z.stavke()).extracting(StavkaNalaza::tezina).containsExactly(30.0, 20.0, 25.0, 25.0);
+        assertThat(z.udeo()).isEqualTo(0.875);
+        assertThat(z.poeni()).isEqualTo(8.75);
+    }
+
+    @Test
+    void samoJedanSpisakNosiPolaDelaZaSpiskove() {
+        GraditeljDocx g = dobriNaslovi(new GraditeljDocx().p("Student: Ana").dodaj(sadrzaj(STAVKE)).dodaj(spisak("Slika 1. Dron\t1"))).dodaj(natpis("Slika", 1, "Dron")).dodaj(natpis("Tabela", 1, "Letovi"));
+        assertThat(izDelova(g, new DeoZahteva(VrstaProvere.SPISAK_SLIKA, 25.0, null, null), new DeoZahteva(VrstaProvere.SPISAK_TABELA, 25.0, null, null)).poeni()).isEqualTo(5);
+    }
+
+    /** Uvoz odbija nepoznatu stavku po {@code kljucevi()}, pa taj spisak mora da bude isti kao ono što provera zaista vraća. */
+    @ParameterizedTest
+    @EnumSource(VrstaProvere.class)
+    void kljuceviSuStavkeKojeProveraVraca(VrstaProvere vrsta) {
+        assertThat(stavke(vrsta, dobriNaslovi(new GraditeljDocx())).keySet())
+                .containsExactlyInAnyOrderElementsOf(Pregledac.stavke(new DeoZahteva(vrsta, 1.0, null, null)));
     }
 
     // ---------------------------------------------------------------- udeo zahteva i greška provere
@@ -412,8 +548,8 @@ class ProvereTest {
     void greskaJedneProvereNeDiraOstale() {
         DocxDokument d = dobriNaslovi(new GraditeljDocx()).procitaj();
         Map<String, Object> los = Map.of("najvisePraznih", "nije broj");
-        List<ZahtevNalaza> r = Pregledac.pregledaj(d, d, SIDRA, List.of(new Zahtev(1, "A", "O", 10.0, false, VrstaProvere.CISCENJE, los),
-                new Zahtev(2, "B", "O", 10.0, false, VrstaProvere.NASLOVI, null)), "test");
+        List<ZahtevNalaza> r = Pregledac.pregledaj(d, d, SIDRA, List.of(new Zahtev(1, "A", "O", 10.0, false, VrstaProvere.CISCENJE, los, null),
+                new Zahtev(2, "B", "O", 10.0, false, VrstaProvere.NASLOVI, null, null)), "test");
         assertThat(r).extracting(ZahtevNalaza::stanje).containsExactly(StanjeZahteva.GRESKA_PROVERE, StanjeZahteva.OCENJENO);
         assertThat(r.getFirst().poeni()).isNull();
         assertThat(r.getLast().poeni()).isEqualTo(10);

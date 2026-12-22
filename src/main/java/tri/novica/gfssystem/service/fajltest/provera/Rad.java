@@ -65,6 +65,16 @@ final class Rad {
         return NATPIS_SA_ZNAKOM.matcher(t).matches() || t.length() <= 100 && !t.endsWith(".");
     }
 
+    /** Telo rada stoji na početku svoje sekcije i na novoj strani. */
+    boolean novaSekcija() {
+        if (!teloNadjeno) return false;
+        Blok pocetak = dokument.blokovi().get(telo);
+        int sekcija = Math.min(pocetak.sekcija(), dokument.sekcije().size() - 1);
+        if (sekcija == 0 || !dokument.sekcije().get(sekcija).novaStrana() && !(pocetak instanceof Pasus p && p.prelomPre())) return false;
+        return dokument.blokovi().stream().filter(b -> b.sekcija() == pocetak.sekcija() && !(b instanceof Pasus p && !p.imaTekst() && p.slike().isEmpty()))
+                .findFirst().orElse(null) == pocetak;
+    }
+
     boolean uTelu(Blok b) {
         return b.rb() >= telo;
     }
@@ -113,9 +123,9 @@ final class Rad {
         return prednost(dokument.polja().stream().filter(Polje::sadrzaj).toList());
     }
 
-    /** Polje spiska slika (ne i spiska tabela). */
-    Polje spisakSlika() {
-        return prednost(dokument.polja().stream().filter(p -> p.spisak() && !oznakaTabele(oznakaSpiska(p.instrukcija()))).toList());
+    /** Polje spiska tabela ili spiska slika (svaka oznaka koja nije tabela). */
+    Polje spisak(boolean tabele) {
+        return prednost(dokument.polja().stream().filter(p -> p.spisak() && oznakaTabele(oznakaSpiska(p.instrukcija())) == tabele).toList());
     }
 
     private Polje prednost(List<Polje> polja) {
@@ -130,13 +140,35 @@ final class Rad {
         return oznaka != null && (oznaka.equalsIgnoreCase(sidra.oznakaTabele()) || oznaka.equalsIgnoreCase("Table") || oznaka.equalsIgnoreCase("Tabela"));
     }
 
+    private boolean oznakaSlike(String oznaka) {
+        return oznaka != null && (oznaka.equalsIgnoreCase(sidra.oznakaSlike()) || oznaka.equalsIgnoreCase("Figure") || oznaka.equalsIgnoreCase("Slika"));
+    }
+
+    /**
+     * Koliko nosi automatski natpis: oznaka druge vrste ({@code Table} ispod slike) ruši njegov spisak, a naslovni stil ga ubacuje u sadržaj.
+     * Oba se oduzimaju samo ovde, ne i u naslovima, sadržaju i numerisanju.
+     */
+    double udeoNatpisa(Pasus natpis, boolean tabela) {
+        return (drugaVrsta(natpis, tabela) ? 0.5 : 1) * (natpis.naslovniNivo() != null ? 0.85 : 1);
+    }
+
+    /** Rečenice o manama natpisa, sa razmakom ispred; prazno kad ih nema. */
+    String maneNatpisa(Pasus natpis, boolean tabela) {
+        return (drugaVrsta(natpis, tabela) ? " Oznaka natpisa je „" + natpis.natpisOznaka() + "”, a to je oznaka za " + (tabela ? "sliku." : "tabelu.") : "")
+                + (natpis.naslovniNivo() != null ? " Natpis je u stilu naslova (Heading " + natpis.naslovniNivo() + "), pa ulazi u sadržaj i numerisanje naslova." : "");
+    }
+
+    private boolean drugaVrsta(Pasus natpis, boolean tabela) {
+        return tabela ? oznakaSlike(natpis.natpisOznaka()) : oznakaTabele(natpis.natpisOznaka());
+    }
+
     private static String oznakaSpiska(String instrukcija) {
         var m = Pattern.compile("\\\\c\\s+\"?([^\"\\\\]+?)\"?(\\s*\\\\|\\s*$)", Pattern.CASE_INSENSITIVE).matcher(instrukcija);
         return m.find() ? m.group(1).strip() : null;
     }
 
-    /** Natpisi slika tela rada, iz {@code Insert Caption}. */
-    List<Pasus> natpisiSlika() {
-        return dokument.pasusi().stream().filter(p -> uTelu(p) && p.natpisOznaka() != null && !oznakaTabele(p.natpisOznaka())).toList();
+    /** Automatski natpisi tabela ili slika u telu rada. */
+    List<Pasus> natpisi(boolean tabele) {
+        return dokument.pasusi().stream().filter(p -> uTelu(p) && p.natpisOznaka() != null && oznakaTabele(p.natpisOznaka()) == tabele).toList();
     }
 }

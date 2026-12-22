@@ -35,6 +35,11 @@ final class ProveraStraneITeksta implements Provera {
     }
 
     @Override
+    public List<String> kljucevi() {
+        return List.of("margine", "font", "velicina", "prored", "poravnanje");
+    }
+
+    @Override
     public List<StavkaNalaza> proveri(Ulaz u) {
         String font = u.tekst("font"), poravnanje = PORAVNANJA.getOrDefault(u.tekst("poravnanje"), "both");
         double pt = u.broj("velicinaPt"), prored = u.broj("prored");

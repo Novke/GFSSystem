@@ -35,6 +35,11 @@ final class ProveraSlika implements Provera {
     private record NadjenaSlika(Pasus pasus, Slika slika) {}
 
     @Override
+    public List<String> kljucevi() {
+        return List.of("uRedu", "centrirana", "neiskrivljena", "natpis", "bezRucnog");
+    }
+
+    @Override
     public List<StavkaNalaza> proveri(Ulaz u) {
         Rad rad = u.rad();
         List<NadjenaSlika> slike = rad.dokument.pasusi().stream().filter(rad::uTelu)
@@ -46,8 +51,8 @@ final class ProveraSlika implements Provera {
             String ime = "Slika po redu " + ++rb;
             Pasus p = x.pasus();
             Slika s = x.slika();
-            uRedu.dodaj(s.uRedu() ? 1 : 0, ime + " nije In Line with Text.");
-            centrirana.dodaj(s.uRedu() && p.centriran() ? 1 : 0, ime + (s.uRedu() ? " nije centrirana." : " je plutajuća, pa centriranje pasusa ne važi."));
+            uRedu.dodaj(s.uRedu() ? 1 : 0, ime + " nije u redu sa tekstom.");
+            centrirana.dodaj(s.uRedu() && (p.centriran() || celaSirina(rad, x)) ? 1 : 0, ime + (s.uRedu() ? " nije centrirana." : " je plutajuća, pa centriranje pasusa ne važi."));
             double odstupanje = s.prirodniOdnos() == null || s.odnos() == 0 ? 0 : s.odnos() / s.prirodniOdnos() - 1;
             odnos.dodaj(Math.abs(odstupanje) <= u.broj("tolerancijaOdnosa") + 1e-9 ? 1 : 0,
                     ime + " je iskrivljena: " + (odstupanje > 0 ? "razvučena u širinu" : "razvučena u visinu") + " za " + Opis.procenat(Math.abs(odstupanje)) + ".");
@@ -67,15 +72,21 @@ final class ProveraSlika implements Provera {
                 rucni.stavka("bezRucnog", "Ručni natpis je obrisan", 10, ukupno, "Nema ručno otkucanih natpisa."));
     }
 
+    /** Slika široka bar koliko i tekst (± 2 %, kao tabela) nema gde da se centrira. */
+    private static boolean celaSirina(Rad rad, NadjenaSlika x) {
+        Integer tekst = rad.dokument.sekcije().get(Math.min(x.pasus().sekcija(), rad.dokument.sekcije().size() - 1)).sirinaTeksta();
+        return x.slika().sirina() != null && tekst != null && x.slika().sirina() >= 0.98 * tekst;
+    }
+
     /** Vraća da li slika ima automatski natpis, ispod ili iznad. */
     private static boolean natpis(Rad rad, Pasus p, String ime, Zbir z) {
         Pasus ispod = p.natpisOznaka() != null ? p : rad.susedniPasus(p.rb(), 1), iznad = rad.susedniPasus(p.rb(), -1);
         // „Tabela 1” odmah pred tabelom pripada tabeli, ne slici iznad nje.
         if (ispod != null && rad.oznakaTabele(ispod.natpisOznaka()) && rad.sused(ispod.rb(), 1) instanceof Tabela) ispod = null;
         if (ispod != null && ispod.natpisOznaka() != null) {
-            z.dodaj(1, null);
+            z.dodaj(rad.udeoNatpisa(ispod, false), ime + " ima automatski natpis." + rad.maneNatpisa(ispod, false));
             String oznaka = ProveraTabele.drugaOznaka(ispod, rad.sidra.oznakaSlike());
-            if (!oznaka.isEmpty()) z.mane.add(ime + " ima natpis." + oznaka);
+            if (rad.maneNatpisa(ispod, false).isEmpty() && !oznaka.isEmpty()) z.mane.add(ime + " ima natpis." + oznaka);
             return true;
         }
         if (iznad != null && iznad.natpisOznaka() != null && !natpisDrugeSlike(rad, iznad)) {
@@ -83,7 +94,7 @@ final class ProveraSlika implements Provera {
             return true;
         }
         if (ispod != null && Rad.rucniNatpis(ispod) || iznad != null && Rad.rucniNatpis(iznad))
-            z.dodaj(0.25, ime + " ima natpis otkucan ručno, ne iz Insert Caption.");
+            z.dodaj(0.25, ime + " ima natpis otkucan ručno, nije automatski.");
         else z.dodaj(0, ime + " nema natpis.");
         return false;
     }

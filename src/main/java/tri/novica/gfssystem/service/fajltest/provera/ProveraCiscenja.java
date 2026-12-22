@@ -10,7 +10,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Prazni pasusi i razmaci na početku pasusa u telu rada. Mana koje nije bilo u početnom fajlu se ne ocenjuje. */
+/**
+ * Prazni pasusi i razmaci na početku pasusa u telu rada: udeo je deo onoga što je u početnom fajlu trebalo očistiti. Mana koje u početnom
+ * fajlu nije bilo ne ocenjuje se; kad nije bilo nijedne, važe stalni pragovi.
+ */
 final class ProveraCiscenja implements Provera {
     @Override
     public Map<String, Object> podrazumevani() {
@@ -21,21 +24,36 @@ final class ProveraCiscenja implements Provera {
     }
 
     @Override
+    public List<String> kljucevi() {
+        return List.of("prazniPasusi", "razmaciNaPocetku");
+    }
+
+    @Override
     public List<StavkaNalaza> proveri(Ulaz u) {
-        boolean prazni = prazni(u.osnovica()) > 0, uvlake = !uvlake(u.osnovica()).isEmpty();
+        int praznihPre = prazni(u.osnovica()), uvlakaPre = uvlake(u.osnovica()).size();
+        boolean prazni = praznihPre > 0, uvlake = uvlakaPre > 0;
         List<StavkaNalaza> r = new ArrayList<>();
         if (prazni || !uvlake) {
-            int n = prazni(u.rad()), visak = n - (int) u.broj("najvisePraznih");
-            r.add(Opis.stavka("prazniPasusi", "Nema praznih redova", 50, visak <= 0 ? 1 : visak <= 2 ? 0.5 : 0,
-                    n == 0 ? "U radu nema praznih redova." : "Praznih redova u radu: " + n + " (navedeni su pasusi iza kojih stoje).", ispredPraznih(u.rad())));
+            int n = prazni(u.rad()), dozvoljeno = (int) u.broj("najvisePraznih");
+            r.add(Opis.stavka("prazniPasusi", "Nema praznih redova", 50, ocisceno(n - dozvoljeno, praznihPre - dozvoljeno, 2),
+                    n == 0 ? "U radu nema praznih redova." : "Praznih redova u radu: " + n + preBilo(praznihPre) + ". Navedeni su pasusi iza kojih stoje.", ispredPraznih(u.rad())));
         }
         if (uvlake || !prazni) {
             List<Pasus> lose = uvlake(u.rad());
-            int visak = lose.size() - (int) u.broj("najviseUvlaka");
-            r.add(Opis.stavka("razmaciNaPocetku", "Nema razmaka na početku pasusa", 50, visak <= 0 ? 1 : visak == 1 ? 0.5 : 0,
-                    lose.isEmpty() ? "Nijedan pasus ne počinje razmakom." : "Pasusa koji počinju razmakom ili tabulatorom: " + lose.size() + ".", lose));
+            int dozvoljeno = (int) u.broj("najviseUvlaka");
+            r.add(Opis.stavka("razmaciNaPocetku", "Nema razmaka na početku pasusa", 50, ocisceno(lose.size() - dozvoljeno, uvlakaPre - dozvoljeno, 1),
+                    lose.isEmpty() ? "Nijedan pasus ne počinje razmakom." : "Pasusa koji počinju razmakom ili tabulatorom: " + lose.size() + preBilo(uvlakaPre) + ".", lose));
         }
         return r;
+    }
+
+    /** @param pola kad u početnom fajlu te mane nije bilo: najviše ovoliko novih nosi pola */
+    private static double ocisceno(int visak, int pre, int pola) {
+        return visak <= 0 ? 1 : pre > 0 ? Math.max(0, 1 - (double) visak / pre) : visak <= pola ? 0.5 : 0;
+    }
+
+    private static String preBilo(int pre) {
+        return pre > 0 ? ", a u početnom fajlu ih je bilo " + pre : "";
     }
 
     private static int prazni(Rad rad) {

@@ -16,6 +16,11 @@ final class ProveraNaslova implements Provera {
     private static final Set<String> CRNA = Set.of("auto", "000000", "tema:text1", "tema:dark1");
 
     @Override
+    public List<String> kljucevi() {
+        return List.of("stil", "crni", "bezBrojaIVelikih");
+    }
+
+    @Override
     public List<StavkaNalaza> proveri(Ulaz u) {
         double stil = 0, crni = 0, cisti = 0;
         List<String> loseStil = new ArrayList<>(), loseBoja = new ArrayList<>(), loseTekst = new ArrayList<>(), nema = new ArrayList<>(), nisu = new ArrayList<>();
@@ -46,9 +51,9 @@ final class ProveraNaslova implements Provera {
         String zaNema = nema.isEmpty() ? "" : " " + String.join(" ", nema);
         boolean ima = nisu.size() + nema.size() < broj, svi = nisu.isEmpty() && nema.isEmpty();
         return List.of(
-                Opis.stavka("stil", "Stilovi Heading 1 i Heading 2", 50, stil / broj, recenica(loseStil, nema.size() < broj, nema.isEmpty(), "Svi naslovi imaju pravi stil.", "") + zaNema),
-                Opis.stavka("crni", "Naslovi su crni", 25, crni / broj, spoj(recenica(loseBoja, ima, svi, "Svi naslovi su crni.", "Nisu crni: "), nisuNaslovi(nisu, "boja")) + zaNema),
-                Opis.stavka("bezBrojaIVelikih", "Bez ručnog broja i VELIKIH slova", 25, cisti / broj,
+                Opis.stavka("stil", "Stilovi Heading 1 i Heading 2", 60, stil / broj, recenica(loseStil, nema.size() < broj, nema.isEmpty(), "Svi naslovi imaju pravi stil.", "") + zaNema),
+                Opis.stavka("crni", "Svi naslovi su crni", 10, crni / broj, spoj(recenica(loseBoja, ima, svi, "Svi naslovi su crni.", "Nisu crni: "), nisuNaslovi(nisu, "boja")) + zaNema),
+                Opis.stavka("bezBrojaIVelikih", "Bez ručnog broja i VELIKIH slova", 30, cisti / broj,
                         spoj(recenica(loseTekst, ima, svi, "Nijedan naslov nema otkucan broj ni sva velika slova.", ""), nisuNaslovi(nisu, "tekst")) + zaNema));
     }
 
