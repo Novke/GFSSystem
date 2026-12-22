@@ -57,12 +57,22 @@ class ProvereTest {
         Map<String, StavkaNalaza> pola = stavke(VrstaProvere.STRANA_I_TEKST, new GraditeljDocx().p("Uvod").dodaj(tekst(DOBAR_PASUS, TNR)).dodaj(tekst("", ""))
                 .poslednjaSekcija(sekcija("", 1417, 1417, 1417, 1798)));
         assertThat(pola.get("margine").udeo()).isEqualTo(0.75);
-        assertThat(pola.get("margine").nadjeno()).isEqualTo("Nije 2,5 cm: leva 3,17 cm; ostale su dobre.");
+        assertThat(pola.get("margine").nadjeno()).isEqualTo("Nije 2,5 cm (1\"): leva 3,17 cm (1,25\"); ostale su dobre.");
         assertThat(List.of("font", "velicina", "prored", "poravnanje")).allSatisfy(k -> assertThat(pola.get(k).udeo()).isEqualTo(0.5));
         assertThat(pola.get("font").nadjeno()).isEqualTo("50 % teksta ima Times New Roman; u ostatku je: Calibri.");
         assertThat(pola.get("velicina").primeri()).containsExactly(REC);
         Map<String, StavkaNalaza> nista = stavke(VrstaProvere.STRANA_I_TEKST, new GraditeljDocx().p("Uvod").p(REC));
         assertThat(List.of("font", "velicina", "prored", "poravnanje")).allSatisfy(k -> assertThat(nista.get(k).udeo()).isZero());
+    }
+
+    /** Word u učionici prikazuje inče: jedan inč (2,54 cm) je tražena margina, i nalaz ga tako i piše. */
+    @Test
+    void margineOdJednogIncaSuDobre() {
+        StavkaNalaza s = stavke(VrstaProvere.STRANA_I_TEKST, new GraditeljDocx().p("Uvod").dodaj(tekst(DOBAR_PASUS, TNR))
+                .poslednjaSekcija(sekcija("", 1440, 1440, 1440, 1440))).get("margine");
+        assertThat(s.udeo()).isEqualTo(1);
+        assertThat(s.naziv()).isEqualTo("Margine 2,5 cm (1\") sa sve četiri strane");
+        assertThat(s.nadjeno()).isEqualTo("Sve četiri margine su 2,5 cm (1\").");
     }
 
     @Test

@@ -60,11 +60,16 @@ final class ProveraStraneITeksta implements Provera {
         List<String> lose = new ArrayList<>();
         strane.forEach((ime, mera) -> u.rad().dokument.sekcije().stream().map(mera)
                 .map(x -> x == null ? 0 : Math.abs(x) / TACAKA_U_CM).filter(cm -> Math.abs(cm - trazeno) > tolerancija).findFirst()
-                .ifPresent(cm -> lose.add(ime + " " + Opis.broj(cm, 2) + " cm")));
-        String cilj = Opis.kratko(trazeno) + " cm";
+                .ifPresent(cm -> lose.add(ime + " " + Opis.broj(cm, 2) + " cm" + inci(cm))));
+        String cilj = Opis.kratko(trazeno) + " cm" + inci(trazeno);
         String nadjeno = lose.isEmpty() ? "Sve četiri margine su " + cilj + "."
                 : "Nije " + cilj + ": " + Opis.nabroj(lose) + (lose.size() < 4 ? "; ostale su dobre." : ".");
         return Opis.stavka("margine", "Margine " + cilj + " sa sve četiri strane", 20, (4 - lose.size()) / 4.0, nadjeno);
+    }
+
+    /** Ista mera u inčima, zaokružena na 0,05: Word u učionici margine prikazuje u inčima. */
+    private static String inci(double cm) {
+        return " (" + Opis.kratko(Math.round(cm / 2.54 * 20) / 20.0) + "\")";
     }
 
     private record Komad(Pasus pasus, Run run, int znakova) {}

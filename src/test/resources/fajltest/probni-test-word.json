@@ -29,7 +29,7 @@
   },
   "zahtevi": [
     {"rb": 1, "naziv": "Strana i tekst", "poeni": 10, "zvezdica": false, "provera": "STRANA_I_TEKST", "parametri": {},
-     "opis": "Margine 2,5 cm sa sve četiri strane; ceo tekst Times New Roman 12, prored 1,5, poravnat obostrano."},
+     "opis": "Margine 2,5 cm (1\") sa sve četiri strane; ceo tekst Times New Roman 12, prored 1,5, poravnat obostrano."},
     {"rb": 2, "naziv": "Čišćenje", "poeni": 10, "zvezdica": false, "provera": "CISCENJE", "parametri": {},
      "opis": "Nema praznog reda između pasusa ni razmaka na početku pasusa."},
     {"rb": 3, "naziv": "Naslovna strana", "poeni": 10, "zvezdica": false, "provera": "NASLOVNA", "parametri": {},
