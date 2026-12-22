@@ -21,6 +21,7 @@ import tri.novica.gfssystem.dto.ispit.*;
 import tri.novica.gfssystem.dto.ispit.SacuvajIspitCmd.SmenaIspitaCmd;
 import tri.novica.gfssystem.dto.ispit.SacuvajIspitCmd.TestIspitaCmd;
 import tri.novica.gfssystem.dto.portal.PrezentacijaStudenta;
+import tri.novica.gfssystem.dto.test.online.NoviOnlineTestCmd;
 import tri.novica.gfssystem.dto.test.online.SablonCmd;
 import tri.novica.gfssystem.dto.test.online.StanjeOnline;
 import tri.novica.gfssystem.dto.test.online.StavkaSablonaCmd;
@@ -580,6 +581,23 @@ class IspitTokIT {
         assertTrue(zahtevi.ulaz(pera).isEmpty(), "piše svoj test (U_TOKU)");
         polaganje.predaj(pera, racunar, test);
         assertTrue(zahtevi.ulaz(pera).isEmpty(), "predao, a test još traje: vidi rezultat, ne čekanje");
+        assertTrue(moji(mladji).isEmpty());
+    }
+
+    /** Test koji studentu teče ima prednost nad čekanjem smene i kad mu je datum drugi; samo otvoren test drugog dana nema. */
+    @Test
+    void testUTokuDrugogDatumaNeCekaSmenu() {
+        long pera = student("Pera", starijaGrupa, false);
+        long mladji = pripremljen();
+        long test = online.kreiraj(new NoviOnlineTestCmd(sablonZadaci, starijaGrupa, tipZadaci, DAN.minusDays(13), 45, null, null,
+                List.of(pera), null, null, null, null)).testId();
+        otvori(mladji, smena(mladji, 0), 10, 0);
+        online.otvoriUlaz(test, null);
+        Long racunar = uredjaj(pera, "RACUNAR", UUID.randomUUID().toString());
+        polaganje.ulaz(pera, racunar, test, new UlazCmd(null, false), "1.1.1.1");
+        assertTrue(zahtevi.ulaz(pera).isPresent(), "u čekaonici starog testa: čeka smenu");
+        online.pokreni(test);
+        assertTrue(zahtevi.ulaz(pera).isEmpty(), "test mu teče");
         assertTrue(moji(mladji).isEmpty());
     }
 

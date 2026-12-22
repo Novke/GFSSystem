@@ -44,7 +44,7 @@ public class StudentskaPrijava {
      * LTI uređaj ima kraće trajanje ({@link #trajanje}).
      */
     public static final Duration TRAJANJE = Duration.ofDays(365);
-    static final Duration PRODUZENJE_NAJCESCE = Duration.ofMinutes(10);
+    public static final Duration PRODUZENJE_NAJCESCE = Duration.ofMinutes(10);
 
     private final StudentskiUredjajRepository uredjaji;
     private final PushPretplataRepository pretplate;

@@ -113,11 +113,20 @@ publishes. A paper test is unchanged (`nacin = PAPIR`), and publishing works for
     publish with `tacni`. `PolaganjeStudenta` carries `potvrdaIdentiteta`, `identitetPotvrdjen`, `rezultatDostupan`, `sledeci`; the subject list adds an
     unpublished allowed result as `privremeno: true, racunaSe: false`.
   - **Two tests in a row (24.14):** `OnlineTestService.zavrsi` does not shorten the RACUNAR session of a student who still has a DODELJEN/U_TOKU primerak
-    on another ONLINE test of the same day whose smena is not closed; `PolaganjeStudenta.sledeci` (PREDATO only) is such a test with
+    on another ONLINE test whose smena is not closed: of the same day, or of **any** day when its entry is open (22.12.2026: closing an old test
+    logged out a student in the middle of another one); `PolaganjeStudenta.sledeci` (PREDATO only) is such a test with
     `ulazOtvoren`: first one the student already entered (U_TOKU, also from another device), then one with an open ulaz, then the rest,
     smallest id among equals (9.12.2026: a never-opened test with a smaller id used to hide the open one behind „Sledi: … Sačekaj“).
     `stanje` of a U_TOKU primerak from another device stays 409 `Test je otvoren na drugom uređaju.`; every new computer login is a new
     device, so the front offers „Nastavi na ovom računaru“ (`ulaz` with `preuzmi`, event PREUZEO) even when the first read is that 409.
+- **One test at a time (22.12.2026, branch `feature/izbor-testa`, no migration):** a student is in at most one test, on any device.
+  - `PolaganjeOnlineTesta.ulaz` locks all his unsubmitted primerci in open smene **in test-id order** (`OnlineTestService.zakljucajNepredate`; the same
+    order in `vrati` and `identitet`, otherwise two parallel entries deadlock), then: another test already running for him -> 409 `Prvo predaj test
+    „X“; dok on traje, drugi test ne može da počne.`; another waiting room (U_TOKU before "Pokreni") -> freed (`oslobodiCekaonicu`: DODELJEN,
+    `usao` null, event `PRESAO`), so its time runs only from the next entry. `StanjeTesta.rok` is unchanged.
+  - `ulaz` and `vrati` are READ_COMMITTED: the state is read after the locks.
+  - `TestNaNalogu.pokrenut` (additive): "Pokreni" was pressed; with `faza` ULAZ it means the student can start right away. `StudentKonzole.biraTest`
+    (additive): not entered, but signed in on a computer used in the last 11 min and in no test, so he is on the choice screen.
 - **Tests:** `BodovanjeZadatkaTest`, `IzvlacenjeTestaTest` (pure), `OnlineTestDbTest` (flow to publish, JSON keys, two devices, expiry with
   tolerance, parallel double submit, key correction vs manual points, bank 409, computer login; dorada: samo računar, identity and result before
   publish with JSON keys, teacher computer login 404/409/success, two tests in a row and identity inheritance only on the same device and day; its

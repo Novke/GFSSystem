@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tri.novica.gfssystem.dto.fajltest.FajlStudentaKonzole;
 import tri.novica.gfssystem.dto.test.online.*;
@@ -25,6 +26,7 @@ import tri.novica.gfssystem.repository.test.*;
 import tri.novica.gfssystem.service.fajltest.BrisanjeFajlova;
 import tri.novica.gfssystem.service.fajltest.FajlTestPrikaz;
 import tri.novica.gfssystem.service.prijava.PrijavaRacunaraService;
+import tri.novica.gfssystem.service.prijava.StudentskaPrijava;
 import tri.novica.gfssystem.service.banka.KandidatiZadatka.StabloPredavanja;
 import tri.novica.gfssystem.service.test.IzvlacenjeTesta.Kandidat;
 import tri.novica.gfssystem.service.test.IzvlacenjeTesta.Mesto;
@@ -44,8 +46,10 @@ import java.util.stream.Collectors;
  * (ulaz, pokretanje, završetak, produženje, vraćanje, poništavanje) i konzola.
  * <p>
  * <b>Ključevi:</b> svaka izmena prvo zaključa red testa ({@code TestRepository.findByIdForUpdate}), pa primerke po id-ju,
- * pa varijante (izvlačenje); studentske izmene zaključavaju samo red primerka, pa ciklusa nema. Vreme ide kroz
- * {@link Clock}, slučajnost kroz {@link Random} bean (seme testa za prvo izvlačenje).
+ * pa varijante (izvlačenje); studentske izmene zaključavaju samo red primerka. Ko dira primerke jednog studenta na više
+ * testova (ulaz studenta, „Vrati“, potvrda indeksa) zaključava ih pre svega ostalog, redom po id-ju testa
+ * ({@link #zakljucajNepredate}), pa ciklusa nema. Vreme ide kroz {@link Clock}, slučajnost kroz {@link Random} bean (seme testa
+ * za prvo izvlačenje).
  * <p>
  * <b>Istek:</b> vreme za rad je individualno: rok primerka je {@code max(usao, pokrenuta) + trajanje + produženje +
  * nadoknada zastoja} ({@link StanjeTesta#rok}). Primerak čiji je rok + 10 s prošao zaključava se sa onim što je sačuvano
@@ -668,8 +672,12 @@ public class OnlineTestService {
         return konzola(test, smena);
     }
 
+    /** Vraća predat primerak u rad; čekaonica drugog testa u koju je student u međuvremenu ušao se oslobađa. */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public KonzolaTesta vrati(Long testId, Long primerakId) {
         Test test = zakljucaj(testId);
+        List<TestPrimerak> ostali = primerakRepository.studentPrimerka(primerakId, test.getId())
+                .map(s -> zakljucajNepredate(s, test.getId())).orElse(List.of());
         TestSmena smena = smena(test);
         obradiIstek(test, smena);
         if (smena.getZatvorena() != null) throw conflict("Smena je zatvorena.");
@@ -681,8 +689,45 @@ public class OnlineTestService {
         p.setPoeni(null);
         primerakRepository.save(p);
         ocenjivanje.obrisiPolaganje(test, p);
-        dogadjaj(p, "VRACEN", null, LocalDateTime.now(clock));
+        LocalDateTime sada = LocalDateTime.now(clock);
+        dogadjaj(p, "VRACEN", null, sada);
+        ostali.forEach(q -> oslobodiCekaonicu(q, test, sada));
         return konzola(test, smena);
+    }
+
+    // ================================================================ student je u najviše jednom testu
+
+    /**
+     * Zaključava primerak studenta na ovom testu i sve njegove nepredate primerke na testovima sa nezatvorenom smenom, jedan po
+     * jedan, redom po id-ju testa; vraća ostale. Dva istovremena ulaza istog studenta u različite testove tako idu jedan za
+     * drugim. Transakcija pozivaoca je {@code READ_COMMITTED}: smene se čitaju posle ključeva i vide „Pokreni“ koje je
+     * potvrđeno dok se čekalo.
+     */
+    List<TestPrimerak> zakljucajNepredate(Long studentId, Long testId) {
+        SortedSet<Long> testovi = new TreeSet<>(primerakRepository.nepredatiTestovi(studentId));
+        testovi.add(testId);
+        List<TestPrimerak> ostali = new ArrayList<>();
+        for (Long id : testovi) {
+            primerakRepository.zaTestIStudentaForUpdate(id, studentId).filter(p -> !p.getTestId().equals(testId)).ifPresent(ostali::add);
+        }
+        return ostali;
+    }
+
+    /**
+     * Primerak u čekaonici (ušao, smena nije pokrenuta) se vraća u DODELJEN jer je student u drugom testu: na „Pokreni“ mu sat ne
+     * kreće, a kad ponovo uđe ima puno vreme od tog ulaska ({@link StanjeTesta#kasnjenje}). Uređaj i potvrda indeksa ostaju: isti
+     * student je za istim računarom, pa potvrda i dalje važi i nasleđuje se ({@link PotvrdaIdentiteta}). Ostala stanja se ne diraju.
+     */
+    void oslobodiCekaonicu(TestPrimerak p, Test zbog, LocalDateTime sada) {
+        if (p.getStanje() != StanjePrimerka.U_TOKU) return;
+        TestSmena smena = smenaRepository.findById(p.getSmenaId()).orElseThrow();
+        if (smena.getPokrenuta() != null || smena.getZatvorena() != null) return;
+        p.setStanje(StanjePrimerka.DODELJEN);
+        p.setUsao(null);
+        p.setIp(null);
+        primerakRepository.save(p);
+        dogadjaj(p, "PRESAO", zbog.getTipTesta().getNaziv(), sada);
+        log.info("Online test: čekaonica oslobođena, test={}, primerak={}, zbog testa={}", p.getTestId(), p.getId(), zbog.getId());
     }
 
     public KonzolaTesta ponisti(Long testId, Long primerakId, NapomenaCmd cmd) {
@@ -787,7 +832,7 @@ public class OnlineTestService {
         smena.setZatvorena(sada);
         smenaRepository.save(smena);
         List<Long> studenti = new ArrayList<>(primerci.stream().map(p -> p.getStudent().getId()).toList());
-        // sesija računara preživi prvi test kad istog dana sledi drugi (spec 24.14 tačka 1)
+        // sesija računara preživi ovaj test dok studenta čeka ili mu teče drugi
         studenti.removeAll(cekajuDrugiTest(test, studenti));
         if (!studenti.isEmpty()) {
             uredjajRepository.skratiVazenje(studenti, NacinPrijave.RACUNAR, sada.plusMinutes(5));
@@ -796,16 +841,18 @@ public class OnlineTestService {
     }
 
     /**
-     * Studenti koji istog dana imaju još jedan online test koji nije završen (smena nije zatvorena) i na kome još nisu
-     * predali: njihova sesija računara se pri zatvaranju ovog testa ne skraćuje (spec 24.14 tačka 1).
+     * Studenti koji imaju još jedan nepredat online test sa nezatvorenom smenom: istog dana (spec 24.14 tačka 1, i kad ulaz još
+     * nije otvoren) ili bilo kog datuma sa otvorenim ulazom (22.12.2026: završen stari test je gasio računar usred novog).
+     * Njihova sesija računara se pri zatvaranju ovog testa ne skraćuje.
      */
     Set<Long> cekajuDrugiTest(Test test, Collection<Long> studenti) {
-        if (studenti.isEmpty() || test.getDatum() == null) return Set.of();
+        if (studenti.isEmpty()) return Set.of();
         return new HashSet<>(jdbc.queryForList("""
                 SELECT DISTINCT q.student_id FROM test_primerci q
-                  JOIN testovi t ON t.id = q.test_id AND t.nacin = 'ONLINE' AND t.datum = :datum AND t.id <> :test
+                  JOIN testovi t ON t.id = q.test_id AND t.nacin = 'ONLINE' AND t.id <> :test
                   JOIN test_smene sm ON sm.id = q.smena_id AND sm.zatvorena IS NULL
-                WHERE q.student_id IN (:studenti) AND q.stanje IN ('DODELJEN', 'U_TOKU')""",
+                WHERE q.student_id IN (:studenti) AND q.stanje IN ('DODELJEN', 'U_TOKU')
+                  AND (t.datum = :datum OR sm.ulaz_otvoren IS NOT NULL)""",
                 new MapSqlParameterSource("datum", test.getDatum()).addValue("test", test.getId())
                         .addValue("studenti", studenti), Long.class));
     }
@@ -825,6 +872,10 @@ public class OnlineTestService {
         String napomena = cmd.napomena() == null || cmd.napomena().isBlank() ? null : cmd.napomena().strip();
         if (napomena != null && napomena.length() > 200) throw bad("Napomena je predugačka.");
         Test test = zakljucaj(testId);
+        // primerci istog studenta pre ostalih primeraka testa (istek): isti red ključeva kao ulaz studenta
+        SortedMap<Long, Long> njegovi = potvrda.povezani(primerakId);
+        njegovi.put(test.getId(), primerakId);
+        njegovi.values().forEach(primerakRepository::findByIdForUpdate);
         TestSmena smena = smena(test);
         obradiIstek(test, smena);
         if (Boolean.TRUE.equals(test.getPregledan())) throw conflict("Evidentiranje je završeno.");
@@ -907,10 +958,10 @@ public class OnlineTestService {
         return online(test);
     }
 
-    /** Povezani primerci (isti student, drugi online test istog dana, isti računar) pod ključem, redom po id-ju. */
+    /** Povezani primerci (isti student, drugi online test istog dana, isti računar) pod ključem, redom po id-ju testa. */
     private List<TestPrimerak> zakljucajPovezane(TestPrimerak p) {
         List<TestPrimerak> l = new ArrayList<>();
-        for (Long id : potvrda.povezani(p)) primerakRepository.findByIdForUpdate(id).ifPresent(l::add);
+        for (Long id : potvrda.povezani(p.getId()).values()) primerakRepository.findByIdForUpdate(id).ifPresent(l::add);
         return l;
     }
 
@@ -1065,6 +1116,7 @@ public class OnlineTestService {
         Set<Long> racunari = uredjaji.isEmpty() ? Set.of() : uredjajRepository.findAllById(uredjaji).stream()
                 .filter(u -> u.getNacin() == NacinPrijave.RACUNAR).map(StudentskiUredjaj::getId).collect(Collectors.toSet());
         Set<Long> drugaMreza = drugaMreza(primerci);
+        Set<Long> biraju = birajuTest(smena, primerci);
         Map<Long, LocalDateTime> potvrdjeni = potvrda.vremena(primerci);
         Map<Long, FajlStudentaKonzole> fajl = fajlPrikaz.konzola(test, primerci);
         int cekajuPotvrdu = 0;
@@ -1101,15 +1153,36 @@ public class OnlineTestService {
             }
             studenti.add(new StudentKonzole(p.getId(), s.getId(), s.getIme(), s.getPrezime(), s.getIndeks(), p.getGrupaTesta(),
                     StanjeTesta.konzola(smena, p), popunjeno, ukupno, StanjeTesta.ms(rok, clock),
-                    p.getProduzenjeMin(), p.getPredato(), p.getAktivniUredjajId() != null && racunari.contains(p.getAktivniUredjajId()),
+                    p.getProduzenjeMin(), p.getPredato(), p.getStanje() != StanjePrimerka.DODELJEN && racunari.contains(p.getAktivniUredjajId()),
                     promena, napustanja, (int) (ms / 1000), drugaMreza.contains(p.getId()), p.isPrepisivao(), p.getPoeni(),
                     potvrdjeni.get(p.getId()), test.isFajl() ? null : napoljuOdMs(p.getStanje(), d, clock),
-                    fajl.get(p.getId())));
+                    fajl.get(p.getId()), p.getStanje() == StanjePrimerka.DODELJEN && biraju.contains(s.getId())));
         }
         return new KonzolaTesta(test.getId(), StanjeTesta.stanje(smena), smenaDto(smena), clock.millis(),
                 test.getMaxPoena() == null ? 0 : test.getMaxPoena(), usli, predalo, primerci.size(), List.copyOf(studenti),
                 test.isPotvrdaIdentiteta(), cekajuPotvrdu, test.getTrajanjeMin() == null ? 0 : test.getTrajanjeMin(),
                 StanjeTesta.ms(najkasniji, clock), fajlPrikaz.test(test));
+    }
+
+    /**
+     * Studenti testa koji su na računaru u učionici, a nisu ni u jednom testu: strana izbora čeka „Pokreni“ i u test ne ulazi
+     * sama kad ih je više. Računar je važeća prijava RACUNAR korišćena u poslednjih {@link StudentskaPrijava#PRODUZENJE_NAJCESCE}
+     * (toliko retko se {@code poslednji_ulaz} upisuje; minut je zazor), pa napušten računar ispada sam.
+     */
+    private Set<Long> birajuTest(TestSmena smena, List<TestPrimerak> primerci) {
+        if (smena.getUlazOtvoren() == null || smena.getZatvorena() != null) return Set.of();
+        List<Long> neusli = primerci.stream().filter(p -> p.getStanje() == StanjePrimerka.DODELJEN)
+                .map(p -> p.getStudent().getId()).toList();
+        if (neusli.isEmpty()) return Set.of();
+        LocalDateTime sada = LocalDateTime.now(clock);
+        return new HashSet<>(jdbc.queryForList("""
+                SELECT DISTINCT u.student_id FROM studentski_uredjaji u
+                WHERE u.student_id IN (:studenti) AND u.nacin = 'RACUNAR' AND u.opozvan IS NULL AND u.istice > :sada
+                  AND u.poslednji_ulaz > :od
+                  AND NOT EXISTS (SELECT 1 FROM test_primerci q JOIN test_smene sm ON sm.id = q.smena_id AND sm.zatvorena IS NULL
+                                  WHERE q.student_id = u.student_id AND q.stanje = 'U_TOKU')""",
+                new MapSqlParameterSource("studenti", neusli).addValue("sada", sada)
+                        .addValue("od", sada.minus(StudentskaPrijava.PRODUZENJE_NAJCESCE).minusMinutes(1)), Long.class));
     }
 
     /**
