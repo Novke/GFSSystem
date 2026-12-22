@@ -59,7 +59,8 @@ class TestPragProlazaTest {
                 .setMatchingStrategy(MatchingStrategies.STRICT);
         service = new TestService(testRepository, tipTestaRepository, predmetRepository, grupaRepository,
                 studentRepository, polaganjeRepository, mapper, new TestPP(),
-                org.mockito.Mockito.mock(tri.novica.gfssystem.service.test.OnlineTestPravila.class));
+                org.mockito.Mockito.mock(tri.novica.gfssystem.service.test.OnlineTestPravila.class),
+                org.mockito.Mockito.mock(tri.novica.gfssystem.service.fajltest.BrisanjeFajlova.class));
 
         Predmet predmet = new Predmet();
         predmet.setId(1L);

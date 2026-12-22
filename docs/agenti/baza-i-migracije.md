@@ -1,5 +1,5 @@
 # Baza, Flyway migracije, build i CI
-Pročitaj kad: dodaješ ili proveravaš Flyway migraciju (V1–V38, sledeća V39), pokrećeš lokalni test MySQL/Docker ili proveravaš CI i `flyway-provera.sh`.
+Pročitaj kad: dodaješ ili proveravaš Flyway migraciju (V1–V39, sledeća V40), pokrećeš lokalni test MySQL/Docker ili proveravaš CI i `flyway-provera.sh`.
 
 ## Build & Run
 
@@ -106,7 +106,10 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   `ispit_studenti`, `ispit_student_testovi`, `ispit_zahtevi`; nullable `testovi.ispit_smena_id`/`ispit_test_id` and
   `prezentacije.ispit_tip_testa_id`; `podesavanja_studenta.push_ispiti` NOT NULL DEFAULT 1. Additive, but a rollback must delete the bell rows of
   the new kinds (`ULAZ_VAN_SMENE`, `ISPIT_*`), which an older image cannot read. See `docs/agenti/zakazivanje-ispita.md`.
-  **Next free version: `V39`** (`feature/ucionica-racunari`, `T20`, renumbers its migration to V39 or later at its merge).
+  `V39` = test with a file (`V39__test_sa_fajlom.sql`, branch `feature/word-test`): tables `fajl_zadaci`, `test_fajl_definicije`, `test_predati_fajlovi`,
+  `test_primerak_zahtevi`, `test_zalbe` and columns on `testovi` and `test_primerci`; additive, an older image starts but shows such a test as an online test
+  without tasks. See `docs/agenti/test-sa-fajlom.md`.
+  **Next free version: `V40`** (`feature/ucionica-racunari`, `T20`, renumbers its migration to V40 or later at its merge).
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose

@@ -155,6 +155,11 @@ public final class PristupMatrica {
             new Pravilo(POST, "/public/nalog/testovi/{testId}/predaj"),
             new Pravilo(POST, "/public/nalog/testovi/{testId}/dogadjaj"),
             new Pravilo(GET, "/public/nalog/testovi/{testId}/rezultat"),
+            // test sa fajlom: preuzimanje opečaćenog fajla, otpremanje, svoj predati fajl, žalba na zahtev
+            new Pravilo(GET, "/public/nalog/testovi/{testId}/fajl/pocetni"),
+            new Pravilo(POST, "/public/nalog/testovi/{testId}/fajl"),
+            new Pravilo(GET, "/public/nalog/testovi/{testId}/fajl/predati/{fajlId}"),
+            new Pravilo(POST, "/public/nalog/testovi/{testId}/fajl/zahtevi/{rb}/zalba"),
             new Pravilo(GET, "/public/nalog/predmeti/{id}/testovi"),
             // telefon prijavljen kodom odobrava računar (zahtev je ANONIMNO, zato je izuzet)
             new Pravilo(GET, "/public/nalog/racunar/{token}", "/public/nalog/racunar/zahtev"),
@@ -211,6 +216,11 @@ public final class PristupMatrica {
             new Pravilo(POST, "/public/nalog/testovi/{testId}/predaj"),
             new Pravilo(POST, "/public/nalog/testovi/{testId}/dogadjaj"),
             new Pravilo(GET, "/public/nalog/testovi/{testId}/rezultat"),
+            // test sa fajlom: preuzimanje opečaćenog fajla, otpremanje, svoj predati fajl, žalba na zahtev
+            new Pravilo(GET, "/public/nalog/testovi/{testId}/fajl/pocetni"),
+            new Pravilo(POST, "/public/nalog/testovi/{testId}/fajl"),
+            new Pravilo(GET, "/public/nalog/testovi/{testId}/fajl/predati/{fajlId}"),
+            new Pravilo(POST, "/public/nalog/testovi/{testId}/fajl/zahtevi/{rb}/zalba"),
             // kartica „ostali testovi danas“ na ekranu rezultata: samo dozvoljeni rezultati testova predmeta (poeni, bez
             // zadataka i materijala); predmet testa nosi sam rezultat ({@code predmetId}), pa GET /predmeti ne treba
             new Pravilo(GET, "/public/nalog/predmeti/{id}/testovi"),

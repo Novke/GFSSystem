@@ -52,6 +52,9 @@ public class Test {
     /** Šablon iz kog je test napravljen (FK SET NULL: brisanje šablona ostavlja prepis stavki na testu). */
     @Column(name = "sablon_id")
     private Long sablonId;
+    /** Zadatak testa sa fajlom (test iz Worda); {@code null} = običan online test ili papir. */
+    @Column(name = "fajl_zadatak_id")
+    private Long fajlZadatakId;
     @Enumerated(EnumType.STRING) @JdbcTypeCode(SqlTypes.VARCHAR) @Column(length = 20)
     private RezimTesta rezim;
     private Integer trajanjeMin;
@@ -83,6 +86,11 @@ public class Test {
 
     public boolean isOnline() {
         return nacin == NacinTesta.ONLINE;
+    }
+
+    /** Test sa fajlom: online test bez zadataka iz banke, student predaje {@code .docx}. */
+    public boolean isFajl() {
+        return fajlZadatakId != null;
     }
 
     @Override

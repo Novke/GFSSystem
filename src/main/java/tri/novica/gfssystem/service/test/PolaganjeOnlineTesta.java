@@ -20,11 +20,13 @@ import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.repository.KoeficijentiOcenjivanjaRepository;
 import tri.novica.gfssystem.repository.PolaganjeRepository;
 import tri.novica.gfssystem.repository.TestRepository;
+import tri.novica.gfssystem.repository.fajltest.PredatiFajlRepository;
 import tri.novica.gfssystem.repository.prijava.StudentskiUredjajRepository;
 import tri.novica.gfssystem.repository.test.TestDogadjajRepository;
 import tri.novica.gfssystem.repository.test.TestPrimerakRepository;
 import tri.novica.gfssystem.repository.test.TestPrimerakZadatakRepository;
 import tri.novica.gfssystem.repository.test.TestSmenaRepository;
+import tri.novica.gfssystem.service.fajltest.FajlTestPrikaz;
 import tri.novica.gfssystem.service.portal.KontekstStudenta;
 import tri.novica.gfssystem.service.prijava.PokusajiServis;
 import tri.novica.gfssystem.utility.Prolaz;
@@ -58,6 +60,7 @@ public class PolaganjeOnlineTesta {
     public static final String ISTEKLO = "Vreme je isteklo.";
     public static final String PREDAT = "Test je predat.";
     public static final String NIJE_U_TOKU = "Test nije u toku.";
+    public static final String PRVO_FAJL = "Prvo otpremi fajl.";
     public static final String SAMO_RACUNAR = "Test se radi na računaru u učionici.";
     /** Najviše znakova u jednom tekstualnom ili brojčanom polju. */
     public static final int MAX_TEKST = 200;
@@ -79,6 +82,8 @@ public class PolaganjeOnlineTesta {
     private final PotvrdaIdentiteta potvrda;
     private final NamedParameterJdbcTemplate jdbc;
     private final NadoknadaZastoja nadoknada;
+    private final FajlTestPrikaz fajlPrikaz;
+    private final PredatiFajlRepository predatiFajlRepository;
     private final Clock clock;
 
     // ---------------------------------------------------------------- spisak i stanje
@@ -187,6 +192,9 @@ public class PolaganjeOnlineTesta {
             throw new SystemException(NIJE_U_TOKU, HttpStatus.CONFLICT);
         }
         if (!Objects.equals(p.getAktivniUredjajId(), uredjajId)) throw new SystemException(DRUGI_UREDJAJ, HttpStatus.CONFLICT);
+        if (k.test().isFajl() && predatiFajlRepository.vazeci(p.getId()).isEmpty()) {
+            throw new SystemException(PRVO_FAJL, HttpStatus.CONFLICT);
+        }
         online.predaj(k.test(), p, NacinPredaje.STUDENT, sada, ocenjivanje.ispravke(k.test().getId()));
         log.info("Online test predat: test={}, primerak={}", k.test().getId(), p.getId());
         return stanje(k, uredjajId);
@@ -201,6 +209,8 @@ public class PolaganjeOnlineTesta {
             throw OnlineTestService.bad("Neispravno trajanje.");
         }
         Kontekst k = zakljucaj(studentId, testId);
+        // test sa fajlom se radi u Wordu: napuštanje prozora nije znak
+        if (k.test().isFajl()) return;
         TestPrimerak p = k.primerak();
         if (p.getStanje() != StanjePrimerka.U_TOKU || k.smena().getZatvorena() != null) return;
         if (!Objects.equals(p.getAktivniUredjajId(), uredjajId)) return;
@@ -282,9 +292,10 @@ public class PolaganjeOnlineTesta {
             return new RezultatTestaStudenta(t.getId(), t.getTipTesta().getNaziv(), t.getPredmet().getNaziv(), t.getDatum(),
                     pol.getOstvareniPoeni(), t.getMaxPoena() == null ? 0 : t.getMaxPoena(),
                     Prolaz.polozenoIliNull(pol.getOstvareniPoeni(), t.getPragProlaza(), pol.getPrepisivao()), t.isObjavaTacni(),
-                    List.of(), false, 0, false, t.getPredmet().getId());
+                    List.of(), false, 0, false, t.getPredmet().getId(), null);
         }
         TestPrimerak p = primerakRepository.findByTestIdAndStudentId(t.getId(), studentId).orElseThrow(KontekstStudenta::nema);
+        if (t.isFajl()) return rezultatFajla(t, p);
         if (!rezultatDozvoljen(t, p)) throw KontekstStudenta.nema();
         TestSmena smena = smenaRepository.findById(p.getSmenaId()).orElseThrow(KontekstStudenta::nema);
         boolean objavljeno = t.getObjavljeno() != null;
@@ -312,19 +323,42 @@ public class PolaganjeOnlineTesta {
         Boolean polozio = objavljeno ? Prolaz.polozenoIliNull(p.getPoeni(), t.getPragProlaza(), p.isPrepisivao()) : null;
         return new RezultatTestaStudenta(t.getId(), t.getTipTesta().getNaziv(), t.getPredmet().getNaziv(), t.getDatum(),
                 p.getPoeni(), t.getMaxPoena() == null ? 0 : t.getMaxPoena(), polozio, tacni, List.copyOf(zadaci), !objavljeno,
-                BodovanjeZadatka.zaokruzi(cekaPregled), detalji, t.getPredmet().getId());
+                BodovanjeZadatka.zaokruzi(cekaPregled), detalji, t.getPredmet().getId(), null);
+    }
+
+    /**
+     * Test sa fajlom: svoj predati fajl student vidi čim je predao i identitet mu je potvrđen; zbir po podešavanju „poeni odmah“ ili uz
+     * objavu, a zahteve (sa poenima, pa se iz njih sabira zbir) samo kad vidi i zbir i kad je uključeno „Vidi šta mu je netačno“.
+     */
+    RezultatTestaStudenta rezultatFajla(Test t, TestPrimerak p) {
+        if (!predatFajlVidljiv(t, p)) throw KontekstStudenta.nema();
+        boolean objavljeno = t.getObjavljeno() != null;
+        boolean poeni = rezultatDozvoljen(t, p);
+        boolean zahtevi = zahteviVidljivi(t, p);
+        return new RezultatTestaStudenta(t.getId(), t.getTipTesta().getNaziv(), t.getPredmet().getNaziv(), t.getDatum(),
+                poeni ? p.getPoeni() : null, t.getMaxPoena() == null ? 0 : t.getMaxPoena(),
+                objavljeno ? Prolaz.polozenoIliNull(p.getPoeni(), t.getPragProlaza(), p.isPrepisivao()) : null, false, List.of(),
+                !objavljeno, poeni ? fajlPrikaz.cekaPregled(t, p) : 0, zahtevi, t.getPredmet().getId(), fajlPrikaz.rezultat(t, p, zahtevi));
+    }
+
+    boolean predatFajlVidljiv(Test t, TestPrimerak p) {
+        return p.getStanje() == StanjePrimerka.PREDAT && potvrda.potvrdjen(t, p);
+    }
+
+    boolean zahteviVidljivi(Test t, TestPrimerak p) {
+        return t.isPrikazNetacnih() && rezultatDozvoljen(t, p);
     }
 
     // ---------------------------------------------------------------- pomoćno
 
-    private record Kontekst(Test test, TestSmena smena, TestPrimerak primerak) {
+    record Kontekst(Test test, TestSmena smena, TestPrimerak primerak) {
     }
 
     /**
      * Primerak studenta pod ključem; test koji nije online, test u pripremi i test bez primerka studenta su isti 404.
      * Red testa se ne zaključava (redosled ključeva: nastavnik test pa primerak, student samo primerak).
      */
-    private Kontekst zakljucaj(long studentId, Long testId) {
+    Kontekst zakljucaj(long studentId, Long testId) {
         Test t = testId == null ? null : testRepository.findById(testId).orElse(null);
         if (t == null || !t.isOnline()) throw KontekstStudenta.nema();
         TestPrimerak p = primerakRepository.zaTestIStudentaForUpdate(t.getId(), studentId).orElseThrow(KontekstStudenta::nema);
@@ -395,7 +429,7 @@ public class PolaganjeOnlineTesta {
         return l.isEmpty() ? null : l.get(0);
     }
 
-    private void proveriIzmenu(Kontekst k, Long uredjajId) {
+    void proveriIzmenu(Kontekst k, Long uredjajId) {
         TestPrimerak p = k.primerak();
         proveriRacunar(k, uredjajId);
         if (p.getStanje() == StanjePrimerka.PREDAT || p.getStanje() == StanjePrimerka.PONISTEN) {
@@ -488,11 +522,12 @@ public class PolaganjeOnlineTesta {
         boolean racunar = naRacunaru(uredjajId);
         LocalDateTime rok = StanjeTesta.rok(s, p);
         boolean potvrdjen = potvrda.vreme(p) != null;
-        boolean dostupan = faza == FazaTesta.PREDATO && rezultatDozvoljen(t, p);
+        boolean dostupan = faza == FazaTesta.PREDATO && (t.isFajl() ? predatFajlVidljiv(t, p) : rezultatDozvoljen(t, p));
         SledeciTest sledeci = faza == FazaTesta.PREDATO && p.getStanje() == StanjePrimerka.PREDAT ? sledeci(t, p) : null;
         return new PolaganjeStudenta(t.getId(), t.getTipTesta().getNaziv(), t.getPredmet().getNaziv(), faza, st.getIme(),
                 st.getPrezime(), st.getIndeks(), p.getGrupaTesta(), StanjeTesta.ms(rok, clock), clock.millis(),
                 t.getMaxPoena() == null ? 0 : t.getMaxPoena(), zadaci == null ? null : List.copyOf(zadaci), p.getPredato(), racunar,
-                t.isPotvrdaIdentiteta(), potvrdjen, dostupan, sledeci);
+                t.isPotvrdaIdentiteta(), potvrdjen, dostupan, sledeci,
+                faza == FazaTesta.U_TOKU ? fajlPrikaz.polaganje(t, p) : null);
     }
 }

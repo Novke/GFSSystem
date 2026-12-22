@@ -476,7 +476,7 @@ public class McpOcene {
         return new OnlineTest(t.testId(), t.tipTesta(), t.predmetId(), t.predmet(), t.grupaId(), t.grupa(), t.datum(),
                 t.stanje(), t.rezim(), t.brojGrupa(), t.trajanjeMin(), t.maxPoena(), t.pragProlaza(), t.pregledan(),
                 t.objavljeno(), t.objavaTacni(), t.sablonId(), t.smena(), t.serverVremeMs(), t.stavke(), izbor, t.studenti(),
-                t.upozorenja(), t.samoRacunar(), t.potvrdaIdentiteta(), t.prikazPoena(), t.prikazNetacnih());
+                t.upozorenja(), t.samoRacunar(), t.potvrdaIdentiteta(), t.prikazPoena(), t.prikazNetacnih(), t.fajl());
     }
 
     private static McpPrimerakTesta primerak(PrimerakNastavnika p) {
@@ -495,7 +495,7 @@ public class McpOcene {
 
     private static KonzolaTesta konzolaSa(KonzolaTesta k, List<StudentKonzole> studenti) {
         return new KonzolaTesta(k.testId(), k.stanje(), k.smena(), k.serverVremeMs(), k.maxPoena(), k.usli(), k.predalo(),
-                k.ukupno(), studenti, k.potvrdaIdentiteta(), k.cekajuPotvrdu(), k.trajanjeMin(), k.najkasnijiRokMs());
+                k.ukupno(), studenti, k.potvrdaIdentiteta(), k.cekajuPotvrdu(), k.trajanjeMin(), k.najkasnijiRokMs(), k.fajl());
     }
 
     /** Varijante bez SVG-ova; ispravke samo za varijante na strani. */
