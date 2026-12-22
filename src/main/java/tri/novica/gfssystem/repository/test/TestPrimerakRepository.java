@@ -75,6 +75,21 @@ public interface TestPrimerakRepository extends JpaRepository<TestPrimerak, Long
     @Query("select p from TestPrimerak p where p.student.id = :studentId")
     List<TestPrimerak> zaStudenta(@Param("studentId") Long studentId);
 
+    /**
+     * Studenti testa (ili samo jedan) sa primerkom na drugom online testu istog datuma, bez poništenih:
+     * {@code [testId, naziv tipa, ime, prezime, indeks]} tog drugog testa.
+     */
+    @Query("""
+            select tq.id, tt.naziv, s.ime, s.prezime, s.indeks
+            from TestPrimerak p join p.student s join Test t on t.id = p.testId
+              join TestPrimerak q on q.student = s and q.testId <> p.testId
+              join Test tq on tq.id = q.testId and tq.datum = t.datum join tq.tipTesta tt
+            where p.testId = :testId and (:studentId is null or s.id = :studentId)
+              and p.stanje <> tri.novica.gfssystem.entity.test.StanjePrimerka.PONISTEN
+              and q.stanje <> tri.novica.gfssystem.entity.test.StanjePrimerka.PONISTEN
+            order by tq.id, s.prezime, s.ime, s.id""")
+    List<Object[]> naDrugomTestuIstogDana(@Param("testId") Long testId, @Param("studentId") Long studentId);
+
     /** Čiji su pečati nađeni u predatom fajlu (bilo koji test). */
     @Query("select p from TestPrimerak p join fetch p.student where p.pecat in :pecati")
     List<TestPrimerak> saPecatima(@Param("pecati") Collection<String> pecati);

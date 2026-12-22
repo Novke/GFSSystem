@@ -129,6 +129,14 @@ class McpAlatiTest {
             Map.entry("ocena_online_testa", new Red(false, true, false, true)),
             Map.entry("objava_testa", new Red(false, true, true, true)),
             Map.entry("konzola_online_testa", new Red(false, true, false, true)),
+            Map.entry("fajl_zadaci", new Red(true, false, true, false)),
+            Map.entry("uvezi_fajl_zadatak", new Red(false, false, false, false)),
+            Map.entry("obrisi_fajl_zadatak", new Red(false, true, true, true)),
+            Map.entry("tipovi_testa", new Red(true, false, true, false)),
+            Map.entry("napravi_tip_testa", new Red(false, false, false, false)),
+            Map.entry("napravi_fajl_test", new Red(false, false, false, true)),
+            Map.entry("student_na_online_testu", new Red(false, true, true, true)),
+            Map.entry("obrisi_fajl_test", new Red(false, true, true, true)),
             Map.entry("ispiti", new Red(true, false, true, false)),
             Map.entry("sacuvaj_ispit", new Red(false, true, false, true)),
             Map.entry("najavi_ispit", new Red(false, true, true, true)),
@@ -138,6 +146,9 @@ class McpAlatiTest {
             Map.entry("ocene", new Red(true, false, true, false)),
             Map.entry("koeficijenti_ocenjivanja", new Red(false, true, true, true)),
             Map.entry("objava_ocena", new Red(false, true, true, true)));
+
+    /** Neidempotentni upisi čije se stanje ne vidi u banci ni u prezentacijama. */
+    static final Set<String> FAJL_TEST = Set.of("uvezi_fajl_zadatak", "napravi_tip_testa", "napravi_fajl_test");
 
     static final String SERIJA_PORUKA = "Serija mora imati 3 do 60 malih slova, cifara ili crtica.";
 
@@ -190,9 +201,10 @@ class McpAlatiTest {
             JsonNode a = alat.path("annotations");
             boolean neidempotentanUpis = !a.path("idempotentHint").asBoolean() && !a.path("readOnlyHint").asBoolean();
             if (neidempotentanUpis) {
-                provere.add(() -> assertTrue(opis.endsWith(McpAlati.NE_PONAVLJAJ), ime + ": " + opis));
+                String zavrsetak = FAJL_TEST.contains(ime) ? McpAlati.NE_PONAVLJAJ_FAJL_TEST : McpAlati.NE_PONAVLJAJ;
+                provere.add(() -> assertTrue(opis.endsWith(zavrsetak), ime + ": " + opis));
             } else {
-                provere.add(() -> assertFalse(opis.contains(McpAlati.NE_PONAVLJAJ), ime + ": " + opis));
+                provere.add(() -> assertFalse(opis.contains("Ne ponavljaj posle isteka vremena"), ime + ": " + opis));
             }
         }
         assertAll(provere);

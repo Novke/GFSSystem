@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import tri.novica.gfssystem.mcp.servis.McpAnkete;
 import tri.novica.gfssystem.mcp.servis.McpStudenti;
 import tri.novica.gfssystem.mcp.servis.McpBanka;
+import tri.novica.gfssystem.mcp.servis.McpFajlTest;
 import tri.novica.gfssystem.mcp.servis.McpFajlovi;
 import tri.novica.gfssystem.mcp.servis.McpOcene;
 import tri.novica.gfssystem.mcp.servis.McpIspiti;
@@ -52,6 +53,10 @@ class McpFasadeTest {
             Map.entry(McpFajlovi.class, Set.of("fajloviPrezentacije(Long)", "dodajFajl(Long, String, Long, String, String)",
                     "izmeniFajl(Long, String, Long, String)", "obrisiFajl(Long, String)",
                     "sacuvajFajl(byte[], String, String)")),
+            Map.entry(McpFajlTest.class, Set.of("otpremi(byte[], String, String)", "zadaci(Long, Long)",
+                    "uvezi(Long, String, String, String, String, String)", "obrisiZadatak(Long, String)", "tipovi(Long)",
+                    "napraviTip(Long, String, String)", "napravi(NoviFajlTestCmd, String, Boolean, String)",
+                    "obrisiTest(Long, String)")),
             Map.entry(McpIzvodjenja.class, Set.of("izvodjenja(Long)", "odgovori(Long)",
                     "preoceni(Long, List, Boolean, String, String, String)", "vratiPreocenu(Long, String, String)")),
             Map.entry(McpAnkete.class, Set.of("sabloni()", "sacuvajSablon(Long, String, SablonAnketeCmd, String)",
@@ -85,6 +90,7 @@ class McpFasadeTest {
                     "pragProlaza(Long, Integer, Boolean, String)",
                     "onlineTest(Long, DeoOnlineTesta, Long, Integer, Long, int)", "sabloniTesta(Long, Long, Boolean)",
                     "ocenaOnlineTesta(Long, RadnjaOceneTesta, McpOcenaOnline, String)",
+                    "studentNaTestu(Long, Long, RadnjaStudentaTesta, String)",
                     "objavaTesta(Long, Boolean, Boolean, String)",
                     "konzolaOnlineTesta(Long, RadnjaKonzoleTesta, Long, Integer, String, Boolean, String)",
                     "ocene(Long, DeoOcena, Long, int)", "koeficijentiOcenjivanja(Long, SaveKoeficijentiCmd, String)",

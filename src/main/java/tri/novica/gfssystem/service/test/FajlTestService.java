@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tri.novica.gfssystem.dto.fajltest.*;
 import tri.novica.gfssystem.dto.test.online.KonzolaTesta;
 import tri.novica.gfssystem.dto.test.online.OnlineTest;
+import tri.novica.gfssystem.dto.test.online.StanjeOnline;
 import tri.novica.gfssystem.entity.*;
 import tri.novica.gfssystem.entity.fajltest.BezPecata;
 import tri.novica.gfssystem.entity.fajltest.FajlZadatak;
@@ -18,9 +19,11 @@ import tri.novica.gfssystem.repository.GrupaRepository;
 import tri.novica.gfssystem.repository.TestRepository;
 import tri.novica.gfssystem.repository.TipTestaRepository;
 import tri.novica.gfssystem.repository.fajltest.FajlZadatakRepository;
+import tri.novica.gfssystem.repository.fajltest.PredatiFajlRepository;
 import tri.novica.gfssystem.repository.fajltest.TestFajlDefinicijaRepository;
 import tri.novica.gfssystem.repository.test.TestPrimerakRepository;
 import tri.novica.gfssystem.repository.test.TestSmenaRepository;
+import tri.novica.gfssystem.service.TestService;
 import tri.novica.gfssystem.service.fajltest.DefinicijaJson;
 import tri.novica.gfssystem.service.fajltest.FajlDokument;
 import tri.novica.gfssystem.service.fajltest.OtpremanjeFajla;
@@ -53,6 +56,8 @@ public class FajlTestService {
     private final TestPrimerakRepository primerakRepository;
     private final FajlZadatakRepository zadatakRepository;
     private final TestFajlDefinicijaRepository definicijaRepository;
+    private final PredatiFajlRepository predatiRepository;
+    private final TestService testovi;
     private final Clock clock;
 
     public OnlineTest kreiraj(NoviFajlTestCmd cmd) {
@@ -119,6 +124,28 @@ public class FajlTestService {
         primerakRepository.flush();
         log.info("Test sa fajlom napravljen: id={}, zadatak={}, studenata={}", test.getId(), z.getId(), studenti.size());
         return online.online(test);
+    }
+
+    /**
+     * {@link #kreiraj}, ali 409 kad već postoji test istog zadatka, grupe i datuma: ponovljen poziv ne pravi duplikat. Provera ide
+     * tek pod ključem zadatka, pa važi i za dva istovremena poziva.
+     */
+    public OnlineTest kreirajAkoNePostoji(NoviFajlTestCmd cmd) {
+        if (cmd.fajlZadatakId() != null) zadatakRepository.findByIdForUpdate(cmd.fajlZadatakId());
+        testRepository.findByFajlZadatakIdAndGrupaIdAndDatumOrderById(cmd.fajlZadatakId(), cmd.grupaId(), cmd.datum()).stream().findFirst()
+                .ifPresent(t -> {
+                    throw OnlineTestService.conflict("Test sa ovim zadatkom za tu grupu i datum već postoji (id " + t.getId() + ").");
+                });
+        return kreiraj(cmd);
+    }
+
+    /** Briše test sa fajlom dok niko nije ušao ni predao fajl; završen test ovde ne može da se obriše. */
+    public void obrisiNepocet(Long testId) {
+        Test test = zakljucaj(testId);
+        if (StanjeTesta.stanje(online.smena(test)) != StanjeOnline.PRIPREMA) throw OnlineTestService.conflict(OnlineTestService.SAMO_PRIPREMA);
+        if (!predatiRepository.zaTest(testId).isEmpty()) throw OnlineTestService.conflict("Na testu već ima predatih fajlova; briše se samo u aplikaciji.");
+        testovi.obrisi(testId);
+        log.info("Test sa fajlom obrisan u pripremi: id={}", testId);
     }
 
     public OnlineTest podesavanja(Long testId, PodesavanjaFajlTestaCmd cmd) {

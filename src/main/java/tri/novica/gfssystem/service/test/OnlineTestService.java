@@ -22,6 +22,7 @@ import tri.novica.gfssystem.repository.TestRepository;
 import tri.novica.gfssystem.repository.TipTestaRepository;
 import tri.novica.gfssystem.repository.banka.VarijantaRepository;
 import tri.novica.gfssystem.repository.prijava.StudentskiUredjajRepository;
+import tri.novica.gfssystem.repository.fajltest.PredatiFajlRepository;
 import tri.novica.gfssystem.repository.test.*;
 import tri.novica.gfssystem.service.fajltest.BrisanjeFajlova;
 import tri.novica.gfssystem.service.fajltest.FajlTestPrikaz;
@@ -69,6 +70,8 @@ public class OnlineTestService {
     public static final String TEST_ZAVRSEN = "Test je završen.";
     public static final String BEZ_BANKE = "Test sa fajlom nema zadatke iz banke.";
     public static final String NEMA_PRIMERKA = "Primerak ne postoji.";
+    /** Nastavnik može da otpremi fajl umesto studenta i dok je test u pripremi. */
+    public static final String IMA_FAJL = "Student već ima otpremljen fajl na ovom testu, pa se ne uklanja.";
     /** Dopuna ugovora zakazivanja ispita 2: studente testa ispita menja samo servis ispita (spisak i smena idu zajedno). */
     public static final String DEO_ISPITA = "Test je deo ispita; studente menjaj na ispitu.";
     /** Premeštanje na ispitu: primerak se uklanja samo dok student nije ušao (DODELJEN). */
@@ -99,6 +102,7 @@ public class OnlineTestService {
     private final NadoknadaZastoja nadoknada;
     private final FajlTestPrikaz fajlPrikaz;
     private final BrisanjeFajlova brisanjeFajlova;
+    private final PredatiFajlRepository predatiRepository;
     private final Clock clock;
     private final Random random;
 
@@ -574,13 +578,25 @@ public class OnlineTestService {
         return online(test);
     }
 
-    /** Uklanja studenta sa testa, samo u pripremi; test ispita je 409. */
+    /** Studenti testa (ili samo {@code studentId}) koji su istog datuma i na drugom online testu: rečenica po tom testu. */
+    @Transactional(readOnly = true)
+    public List<String> naDrugomTestuIstogDana(Long testId, Long studentId) {
+        Map<String, List<String>> poTestu = new LinkedHashMap<>();
+        for (Object[] r : primerakRepository.naDrugomTestuIstogDana(testId, studentId)) {
+            poTestu.computeIfAbsent("„" + r[1] + "” (id " + r[0] + ")", k -> new ArrayList<>()).add(r[2] + " " + r[3] + " (" + r[4] + ")");
+        }
+        return poTestu.entrySet().stream()
+                .map(e -> "Istog datuma i na testu " + e.getKey() + ": " + String.join(", ", e.getValue()) + ".").toList();
+    }
+
+    /** Uklanja studenta sa testa, samo u pripremi i dok nema otpremljen fajl; test ispita je 409. */
     public OnlineTest ukloniStudenta(Long testId, Long studentId) {
         Test test = zakljucaj(testId);
         if (test.getIspitTestId() != null) throw conflict(DEO_ISPITA);
         if (StanjeTesta.stanje(smena(test)) != StanjeOnline.PRIPREMA) throw conflict(SAMO_PRIPREMA);
         TestPrimerak p = primerakRepository.findByTestIdAndStudentId(test.getId(), studentId)
                 .orElseThrow(() -> new SystemException("Student nije na testu.", HttpStatus.NOT_FOUND));
+        if (predatiRepository.countByPrimerakId(p.getId()) > 0) throw conflict(IMA_FAJL);
         zadatakRepository.obrisiZaPrimerak(p.getId());
         brisanjeFajlova.obrisiZaPrimerak(test, p);
         primerakRepository.delete(p);
