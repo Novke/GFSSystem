@@ -37,7 +37,9 @@ public class StudentskaObavestenja {
     public static final int ZVONO_NAJVISE = 30;
     /** Vrste uvek vidljive u zvonu (ne mogu da se isključe). */
     private static final Set<VrstaStudentskogObavestenja> UVEK = EnumSet.of(VrstaStudentskogObavestenja.OTKAZAN_CAS,
-            VrstaStudentskogObavestenja.ODRZAVA_SE, VrstaStudentskogObavestenja.ANKETA);
+            VrstaStudentskogObavestenja.ODRZAVA_SE, VrstaStudentskogObavestenja.ANKETA,
+            VrstaStudentskogObavestenja.ISPIT_NAJAVA, VrstaStudentskogObavestenja.ISPIT_PROMENA,
+            VrstaStudentskogObavestenja.ISPIT_SMENA, VrstaStudentskogObavestenja.ISPIT_OTKAZAN);
 
     private final StudentskoObavestenjeRepository repository;
     private final PodesavanjaStudentaServis podesavanja;

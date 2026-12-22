@@ -6,13 +6,20 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import tri.novica.gfssystem.entity.ispit.Ispit;
+import tri.novica.gfssystem.entity.ispit.IspitSmena;
+import tri.novica.gfssystem.entity.ispit.IspitStudent;
 import tri.novica.gfssystem.entity.push.VrstaStudentskogObavestenja;
 import tri.novica.gfssystem.entity.raspored.NajavaOdsustva;
 import tri.novica.gfssystem.entity.raspored.RasporedStavka;
+import tri.novica.gfssystem.repository.ispit.IspitRepository;
+import tri.novica.gfssystem.repository.ispit.IspitSmenaRepository;
+import tri.novica.gfssystem.repository.ispit.IspitStudentRepository;
 import tri.novica.gfssystem.repository.raspored.NajavaOdsustvaRepository;
 import tri.novica.gfssystem.repository.raspored.OtkazanTerminRepository;
 import tri.novica.gfssystem.repository.raspored.RasporedStavkaRepository;
 import tri.novica.gfssystem.service.portal.PodesavanjaStudentaServis.Prekidac;
+import tri.novica.gfssystem.service.push.PushTekstovi.SutrasnjiIspit;
 import tri.novica.gfssystem.service.push.PushTekstovi.SutrasnjiTermin;
 import tri.novica.gfssystem.service.raspored.Termini;
 
@@ -28,6 +35,8 @@ import java.util.stream.Collectors;
  *       a bez preostalih termina podsetnika nema; samo termini perioda sa uključenim podsetnikom;</li>
  *   <li>kada: u najranije vreme podsetnika među periodima studentovih sutrašnjih termina; ako server tada nije radio (spot),
  *       kasnije, ali najkasnije 3 h posle tog vremena i nikad posle 22:00; inače se preskače;</li>
+ *   <li>ispit (zakazivanje ispita 4): student koji sutra ima ispit sa objavljenom smenom dobija podsetnik i bez časa, u
+ *       18:00 (ili ranije vreme svojih časova); ispit ide prvi u tekstu;</li>
  *   <li>jednom: red {@code PODSETNIK:<sutra>} u {@code studentska_obavestenja} se upisuje pre slanja ({@code INSERT
  *       IGNORE}), pa ponovljen posao, restart ili dve instance ne šalju dvaput; push samo za sada upisane redove, po
  *       prekidaču {@code push_podsetnik}, TTL do početka prvog časa.</li>
@@ -39,20 +48,29 @@ public class PodsetnikPosao {
 
     static final Duration NADOKNADA = Duration.ofHours(3);
     static final LocalTime GRANICA = LocalTime.of(22, 0);
+    /** Vreme podsetnika za ispit (student bez časa sutra; sa časom: ranije od dva vremena). */
+    static final LocalTime VREME_ISPITA = LocalTime.of(18, 0);
 
     private final RasporedStavkaRepository stavke;
     private final OtkazanTerminRepository otkazani;
     private final NajavaOdsustvaRepository najave;
     private final StudentskaObavestenja obavestenja;
+    private final IspitRepository ispiti;
+    private final IspitSmenaRepository smeneIspita;
+    private final IspitStudentRepository spiskovi;
     private final TransactionTemplate transakcija;
     private final Clock clock;
 
     public PodsetnikPosao(RasporedStavkaRepository stavke, OtkazanTerminRepository otkazani, NajavaOdsustvaRepository najave,
-                          StudentskaObavestenja obavestenja, PlatformTransactionManager transakcije, Clock clock) {
+                          StudentskaObavestenja obavestenja, IspitRepository ispiti, IspitSmenaRepository smeneIspita,
+                          IspitStudentRepository spiskovi, PlatformTransactionManager transakcije, Clock clock) {
         this.stavke = stavke;
         this.otkazani = otkazani;
         this.najave = najave;
         this.obavestenja = obavestenja;
+        this.ispiti = ispiti;
+        this.smeneIspita = smeneIspita;
+        this.spiskovi = spiskovi;
         this.transakcija = new TransactionTemplate(transakcije);
         this.transakcija.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.clock = clock;
@@ -98,16 +116,21 @@ public class PodsetnikPosao {
         List<RasporedStavka> sve = stavke.uProzoru(sutra, sutra).stream()
                 .filter(s -> s.getRaspored().getPodsetnikVreme() != null && Termini.jeTermin(s, sutra))
                 .toList();
+        Map<Long, List<SutrasnjiIspit>> ispitiPoStudentu = ispitiSutra(sutra);
         // niko ne dospeva dok nijedno vreme podsetnika nije stiglo (posao radi na 5 min)
-        if (sve.stream().noneMatch(s -> !danas.atTime(s.getRaspored().getPodsetnikVreme()).isAfter(sada))) {
+        boolean casDospeva = sve.stream().anyMatch(s -> !danas.atTime(s.getRaspored().getPodsetnikVreme()).isAfter(sada));
+        boolean ispitDospeva = !ispitiPoStudentu.isEmpty() && !danas.atTime(VREME_ISPITA).isAfter(sada);
+        if (!casDospeva && !ispitDospeva) {
             return Map.of();
         }
         List<Long> ids = sve.stream().map(RasporedStavka::getId).toList();
-        Set<Long> otkazane = otkazani.uProzoru(ids, sutra, sutra).stream().map(o -> o.getStavka().getId())
-                .collect(Collectors.toSet());
+        Set<Long> otkazane = ids.isEmpty() ? Set.of() : otkazani.uProzoru(ids, sutra, sutra).stream()
+                .map(o -> o.getStavka().getId()).collect(Collectors.toSet());
         Set<String> najavljeno = new HashSet<>();
-        for (NajavaOdsustva n : najave.uProzoruSaStudentima(ids, sutra, sutra)) {
-            najavljeno.add(n.getStavka().getId() + ":" + n.getStudent().getId());
+        if (!ids.isEmpty()) {
+            for (NajavaOdsustva n : najave.uProzoruSaStudentima(ids, sutra, sutra)) {
+                najavljeno.add(n.getStavka().getId() + ":" + n.getStudent().getId());
+            }
         }
         Map<Long, List<RasporedStavka>> poStudentu = new LinkedHashMap<>();
         for (RasporedStavka s : sve) {
@@ -119,11 +142,15 @@ public class PodsetnikPosao {
                 }
             }
         }
+        Set<Long> studenti = new LinkedHashSet<>(ispitiPoStudentu.keySet());
+        studenti.addAll(poStudentu.keySet());
         Map<Long, LocalDateTime> novi = new LinkedHashMap<>();
-        for (Map.Entry<Long, List<RasporedStavka>> e : poStudentu.entrySet()) {
-            List<RasporedStavka> njegove = e.getValue();
-            LocalTime vreme = njegove.stream().map(s -> s.getRaspored().getPodsetnikVreme()).min(Comparator.naturalOrder())
-                    .orElseThrow();
+        for (Long studentId : studenti) {
+            List<RasporedStavka> njegove = poStudentu.getOrDefault(studentId, List.of());
+            List<SutrasnjiIspit> njegoviIspiti = ispitiPoStudentu.getOrDefault(studentId, List.of());
+            LocalTime vreme = njegove.stream().map(s -> s.getRaspored().getPodsetnikVreme())
+                    .min(Comparator.naturalOrder()).orElse(VREME_ISPITA);
+            if (!njegoviIspiti.isEmpty() && VREME_ISPITA.isBefore(vreme)) vreme = VREME_ISPITA;
             if (!dospeva(sada, vreme)) continue;
             List<SutrasnjiTermin> termini = njegove.stream()
                     .sorted(Comparator.comparing(RasporedStavka::getPocetak).thenComparing(s -> s.getPredmet().getNaziv())
@@ -131,12 +158,36 @@ public class PodsetnikPosao {
                     .map(s -> new SutrasnjiTermin(s.getPocetak(), s.getPredmet().getNaziv()))
                     .distinct()
                     .toList();
-            if (obavestenja.upisi(e.getKey(), VrstaStudentskogObavestenja.PODSETNIK, kljuc(sutra),
-                    PushTekstovi.podsetnik(sutra, termini))) {
-                novi.put(e.getKey(), sutra.atTime(termini.getFirst().pocetak()));
+            if (obavestenja.upisi(studentId, VrstaStudentskogObavestenja.PODSETNIK, kljuc(sutra),
+                    PushTekstovi.podsetnik(sutra, njegoviIspiti, termini))) {
+                LocalTime prvi = njegoviIspiti.isEmpty() ? termini.getFirst().pocetak() : njegoviIspiti.getFirst().pocetak();
+                if (!termini.isEmpty() && termini.getFirst().pocetak().isBefore(prvi)) prvi = termini.getFirst().pocetak();
+                novi.put(studentId, sutra.atTime(prvi));
             }
         }
         return novi;
+    }
+
+    /**
+     * Sutrašnji ispiti po studentu (zakazivanje ispita 4): najavljen, neotkazan ispit sa objavljenim rasporedom i studentom u
+     * smeni; vreme smene, naziv i mesto (smene, inače ispita), redom po vremenu.
+     */
+    private Map<Long, List<SutrasnjiIspit>> ispitiSutra(LocalDate sutra) {
+        List<Ispit> lista = ispiti.najavljeniUProzoru(sutra, sutra).stream().filter(i -> i.getRasporedObjavljen() != null).toList();
+        if (lista.isEmpty()) return Map.of();
+        Map<Long, IspitSmena> smene = smeneIspita.findByIspitIdInOrderByIspitIdAscRbAsc(lista.stream().map(Ispit::getId).toList())
+                .stream().collect(Collectors.toMap(IspitSmena::getId, s -> s));
+        Map<Long, List<SutrasnjiIspit>> m = new LinkedHashMap<>();
+        for (Ispit i : lista) {
+            for (IspitStudent r : spiskovi.spisak(i.getId())) {
+                IspitSmena s = r.getSmenaId() == null ? null : smene.get(r.getSmenaId());
+                if (s == null) continue;
+                m.computeIfAbsent(r.getStudent().getId(), k -> new ArrayList<>()).add(new SutrasnjiIspit(s.getPocetak(),
+                        i.getNaziv(), s.getMesto() != null ? s.getMesto() : i.getMesto()));
+            }
+        }
+        m.values().forEach(l -> l.sort(Comparator.comparing(SutrasnjiIspit::pocetak)));
+        return m;
     }
 
     /** Vreme {@code vreme} danas je stiglo, a nije prošlo više od 3 h ni 22:00. */

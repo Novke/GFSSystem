@@ -27,6 +27,7 @@ import tri.novica.gfssystem.repository.spec.DomaciSpecs;
 import tri.novica.gfssystem.repository.spec.PredavanjeSpecs;
 import tri.novica.gfssystem.repository.raspored.RasporedRepository;
 import tri.novica.gfssystem.repository.spec.TestSpecs;
+import tri.novica.gfssystem.service.ispit.IspitService;
 import tri.novica.gfssystem.service.raspored.TerminService;
 import tri.novica.gfssystem.service.raspored.Termini;
 import tri.novica.gfssystem.utility.PageableUtil;
@@ -77,6 +78,7 @@ public class PregledService {
     private final StudentRepository studentRepository;
     private final RasporedRepository rasporedRepository;
     private final TerminService terminService;
+    private final IspitService ispitService;
     private final Clock clock;
 
     public KontrolnaTablaInfo kontrolnaTabla() {
@@ -103,7 +105,8 @@ public class PregledService {
         LocalDateTime sada = LocalDateTime.now(clock);
         boolean pokriva = rasporedRepository.pokriva(danas);
         List<TerminService.Termin> termini = terminService.uProzoru(danas, danas.plusDays(DANA_RASPOREDA - 1L), null);
-        RasporedTablaInfo raspored = new RasporedTablaInfo(pokriva, termini.stream().map(PregledService::kratko).toList());
+        RasporedTablaInfo raspored = new RasporedTablaInfo(pokriva, termini.stream().map(PregledService::kratko).toList(),
+                ispitService.tabla(danas, danas.plusDays(DANA_RASPOREDA - 1L)));
         SledecePredavanjeInfo sledece = (pokriva ? izRasporeda(termini, sada, godina) : Optional.<SledecePredavanjeInfo>empty())
                 .orElseGet(() -> sledece(godina));
         return new KontrolnaTablaInfo(sledece, uToku, ceka, nedelja(danas), raspored);

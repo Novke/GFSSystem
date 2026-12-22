@@ -307,19 +307,19 @@ class PushDbTest {
     void podesavanjaNalogaNullZnaciBezIzmene() {
         Long s = d.student(grupa, "Ana");
         PodesavanjaNaloga p = podesavanja.za(s);
-        assertEquals(new PodesavanjaNaloga(true, true, true, true, true, true, true, true), p, "bez reda: sve uključeno");
+        assertEquals(new PodesavanjaNaloga(true, true, true, true, true, true, true, true, true), p, "bez reda: sve uključeno");
 
         p = podesavanja.sacuvaj(s, new PodesavanjaNaloga(true, false, null, null, true, null, false));
-        assertEquals(new PodesavanjaNaloga(true, false, true, true, true, true, false, true), p);
+        assertEquals(new PodesavanjaNaloga(true, false, true, true, true, true, false, true, true), p);
         p = podesavanja.sacuvaj(s, new PodesavanjaNaloga(false));   // stari klijent: samo mejl
-        assertEquals(new PodesavanjaNaloga(false, false, true, true, true, true, false, true), p);
+        assertEquals(new PodesavanjaNaloga(false, false, true, true, true, true, false, true, true), p);
         p = podesavanja.sacuvaj(s, new PodesavanjaNaloga(false, null, false, false, false, true, null));
-        assertEquals(new PodesavanjaNaloga(false, false, false, false, false, true, false, true), podesavanja.za(s));
+        assertEquals(new PodesavanjaNaloga(false, false, false, false, false, true, false, true, true), podesavanja.za(s));
         assertEquals(p, podesavanja.za(s));
 
         Long t = d.student(grupa, "Bora");
         podesavanja.sacuvaj(t, new PodesavanjaNaloga(true, null, null, true, null, null, null));   // nov red: null = podrazumevano
-        assertEquals(new PodesavanjaNaloga(true, true, true, true, true, true, true, true), podesavanja.za(t));
+        assertEquals(new PodesavanjaNaloga(true, true, true, true, true, true, true, true, true), podesavanja.za(t));
     }
 
     /** Brza anketa: {@code pushAnkete} (V27) se čuva, a klijent koji ga ne šalje (7 polja) zadržava sačuvanu vrednost. */
@@ -327,7 +327,7 @@ class PushDbTest {
     void podesavanjaPushAnketeBezPoljaZadrzavaVrednost() {
         Long s = d.student(grupa, "Ana");
         PodesavanjaNaloga p = podesavanja.sacuvaj(s, new PodesavanjaNaloga(true, null, null, null, null, null, null, false));
-        assertEquals(new PodesavanjaNaloga(true, true, true, true, true, true, true, false), p);
+        assertEquals(new PodesavanjaNaloga(true, true, true, true, true, true, true, false, true), p);
         p = podesavanja.sacuvaj(s, new PodesavanjaNaloga(true, false, null, null, null, null, null));
         assertEquals(Boolean.FALSE, p.pushAnkete(), "PUT bez pushAnkete ne menja sačuvano");
         assertEquals(Boolean.FALSE, p.pushPodsetnik());
@@ -343,7 +343,7 @@ class PushDbTest {
 
     @Test
     void nastavnikPodesavanjaIPushPoVrsti() throws Exception {
-        assertEquals(List.of("NE_STIZE_KOD", "PREVISE_KODOVA", "MNOGO_NAJAVA"),
+        assertEquals(List.of("NE_STIZE_KOD", "PREVISE_KODOVA", "MNOGO_NAJAVA", "ULAZ_VAN_SMENE"),
                 nastavnik.podesavanja().vrste().stream().map(PushVrstaInfo::vrsta).toList());
         assertTrue(nastavnik.podesavanja().vrste().stream().allMatch(PushVrstaInfo::ukljuceno));
         assertEquals(400, status(() -> nastavnik.izmeni(new PushVrstaCmd("NEPOSTOJI", true))));

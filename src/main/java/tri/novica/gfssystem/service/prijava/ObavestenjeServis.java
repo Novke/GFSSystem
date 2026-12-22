@@ -346,6 +346,42 @@ public class ObavestenjeServis {
         return true;
     }
 
+    /**
+     * Zahtev za ulaz van smene ispita (spec zakazivanja ispita 6): jedno obaveštenje {@code ULAZ_VAN_SMENE} po zahtevu (ključ
+     * {@code ULAZ_VAN_SMENE:<zahtevId>}), sa studentom (ime i indeks se vide u zvonu) i podacima ispita; push nastavniku ide preko
+     * {@link NovoObavestenje} bez imena. Bez mejla nastavniku (nastavnik je u učionici). Zove se u transakciji zahteva.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void ulazVanSmene(Student student, long zahtevId, long ispitId, String nazivIspita, Map<String, Object> podaci) {
+        String kljuc = kljucUlaza(zahtevId);
+        if (obavestenja.existsByKljuc(kljuc)) {
+            return;
+        }
+        Map<String, Object> p = new LinkedHashMap<>(podaci);
+        p.put("ispitId", ispitId);
+        p.put("zahtevId", zahtevId);
+        p.put("ispit", nazivIspita);
+        Obavestenje o = new Obavestenje();
+        o.setVrsta(VrstaObavestenja.ULAZ_VAN_SMENE);
+        o.setStudent(student);
+        o.setKljuc(kljuc);
+        o.setPodaci(JSON.writeValueAsString(p));
+        o.setKreirano(LocalDateTime.now(clock));
+        obavestenja.save(o);
+        dogadjaji.publishEvent(new NovoObavestenje(VrstaObavestenja.ULAZ_VAN_SMENE, null, 0, 0, nazivIspita, ispitId));
+        log.info("Obaveštenje 'ulaz van smene' napravljeno, zahtev={}, ispit={}, student={}", zahtevId, ispitId, student.getId());
+    }
+
+    /** Rešava obaveštenje zahteva za ulaz (pušten, odbijen ili istekao); vraća koliko ih je rešeno (0 ili 1). */
+    @Transactional
+    public int resiUlazVanSmene(long zahtevId) {
+        return obavestenja.resiPoKljucu(kljucUlaza(zahtevId), LocalDateTime.now(clock));
+    }
+
+    static String kljucUlaza(long zahtevId) {
+        return "ULAZ_VAN_SMENE:" + zahtevId;
+    }
+
     /** Rešava obaveštenje {@code MNOGO_NAJAVA} termina (otkazan termin); vraća koliko ih je rešeno (0 ili 1). */
     @Transactional
     public int resiZaTermin(TerminOpis t) {
