@@ -36,6 +36,7 @@ public class PodesavanjaStudentaServis {
         PUSH_OCENE("push_ocene"),
         PUSH_POSLE_CASA("push_posle_casa"),
         PUSH_ANKETE("push_ankete"),
+        PUSH_ISPITI("push_ispiti"),
         ZVONO_OCENE("zvono_ocene"),
         ZVONO_POSLE_CASA("zvono_posle_casa");
 
@@ -55,11 +56,11 @@ public class PodesavanjaStudentaServis {
     public PodesavanjaNaloga za(long studentId) {
         Optional<PodesavanjaStudenta> p = repository.findById(studentId);
         if (p.isEmpty()) {
-            return new PodesavanjaNaloga(true, true, true, true, true, true, true, true);
+            return new PodesavanjaNaloga(true, true, true, true, true, true, true, true, true);
         }
         PodesavanjaStudenta x = p.get();
         return new PodesavanjaNaloga(x.isMejlOtkazanCas(), x.isPushPodsetnik(), x.isPushOtkazanCas(), x.isPushOcene(),
-                x.isPushPosleCasa(), x.isZvonoOcene(), x.isZvonoPosleCasa(), x.isPushAnkete());
+                x.isPushPosleCasa(), x.isZvonoOcene(), x.isZvonoPosleCasa(), x.isPushAnkete(), x.isPushIspiti());
     }
 
     /**
@@ -70,7 +71,7 @@ public class PodesavanjaStudentaServis {
         if (!studenti.existsById(studentId)) throw KontekstStudenta.nema();
         repository.upisiSve(studentId, cmd.mejlOtkazanCas(), broj(cmd.pushPodsetnik()), broj(cmd.pushOtkazanCas()),
                 broj(cmd.pushOcene()), broj(cmd.pushPosleCasa()), broj(cmd.zvonoOcene()), broj(cmd.zvonoPosleCasa()),
-                broj(cmd.pushAnkete()), LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS));
+                broj(cmd.pushAnkete()), broj(cmd.pushIspiti()), LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS));
         return za(studentId);
     }
 

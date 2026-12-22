@@ -59,7 +59,7 @@ Kontejner se pokreće sa `SPRING_PROFILES_ACTIVE=server`, očekuje bazu na `shar
   1. `scripts/provera-migracija.sh <base-ref>` (provera jedinstvenosti i redosleda Flyway verzija protiv baze PR-a, `fetch-depth: 0`),
   2. `./mvnw -B package` (svi unit i `*IT` testovi),
   3. `docker build` i `bash latex-render/test/smoke.sh`.
-- **Migracije i verzije:** broj verzije se konačno utvrđuje pri spajanju u `staging` (sledeća slobodna verzija: `V38`; vidi `docs/agenti/baza-i-migracije.md`). U PR opisu naglasi ako je broj privremen; pre spajanja preimenuj ako je broj u međuvremenu zauzet na `staging`.
+- **Migracije i verzije:** broj verzije se konačno utvrđuje pri spajanju u `staging` (sledeća slobodna verzija: `V39`; vidi `docs/agenti/baza-i-migracije.md`). U PR opisu naglasi ako je broj privremen; pre spajanja preimenuj ako je broj u međuvremenu zauzet na `staging`.
 
 ### Never (tvrda pravila)
 
@@ -121,7 +121,7 @@ Otvori samo teme relevantne za zadatak koji radiš (nikada nemoj `@`-uvoziti tem
 | Fajl | Kada pročitati |
 | --- | --- |
 | `docs/agenti/domen-i-api.md` | Pročitaj kad: menjaš domenske entitete, liste/pretrage/pregled, `Student.stariji`, `Predavanje.rb`, šifru predmeta (`Predmet.sifra`) ili prag prolaza testa. |
-| `docs/agenti/baza-i-migracije.md` | Pročitaj kad: dodaješ ili proveravaš Flyway migraciju (V1–V37, sledeća V38), pokrećeš lokalni test MySQL/Docker ili proveravaš CI i `flyway-provera.sh`. |
+| `docs/agenti/baza-i-migracije.md` | Pročitaj kad: dodaješ ili proveravaš Flyway migraciju (V1–V38, sledeća V39), pokrećeš lokalni test MySQL/Docker ili proveravaš CI i `flyway-provera.sh`. |
 | `docs/agenti/onboarding.md` | Pročitaj kad: radiš na `/public/upis/{token}`, `OnboardingService`, WhatsApp linku grupe, vCard izvozu kontakata, kanonskom indeksu ili E.164 telefonima. |
 | `docs/agenti/uzivo.md` | Pročitaj kad: menjaš prezentacije, slajdove (INFO/PITANJE/PLATNO), prelaze, redosled vežbi, PPTX uvoz, medije, `/ws`/`/public/ws` STOMP, autorizaciju ili `StanjeService`. |
 | `docs/agenti/uzivo-zadatak-i-bodovanje.md` | Pročitaj kad: radiš na `ZADATAK` slajdu, dodeli varijanti, nivou varijante (`nivo`, V15), `ZadatakRezultatBuilder`, delimičnom bodovanju (`udeo`, V30) ili preoceni odgovora. |
@@ -139,5 +139,6 @@ Otvori samo teme relevantne za zadatak koji radiš (nikada nemoj `@`-uvoziti tem
 | `docs/agenti/fajlovi-uz-prezentaciju.md` | Pročitaj kad: menjaš fajlove za studente (`V26`), kodove fajlova na času/MCP-u, pripremu za ispit (`V31`, pravilo b) ili prikaz HTML materijala u pregledaču. |
 | `docs/agenti/brza-anketa.md` | Pročitaj kad: radiš na brzim anketama na času (`Anketa`, `AnketaGlas`, šabloni, folderi, V27), glasanju studenata ili push obaveštenjima za ankete. |
 | `docs/agenti/online-testovi.md` | Pročitaj kad: menjaš online testove, smene (`test_smene`), nadoknadu zastoja (`otkucaj`, V33), unos rešenja, predaju, ocenjivanje ili migraciju V32. |
+| `docs/agenti/zakazivanje-ispita.md` | Pročitaj kad: menjaš ispite i kolokvijume (`/ispiti`, V38), smene, raspored studenata, prijavu na ispit, zahteve za ulaz van smene ili vidljivost pripreme sa tipom testa. |
 | `docs/agenti/podaci-o-ucenju-dogadjaji.md` | Pročitaj kad: menjaš beleženje događaja učenja (`dogadjaji_ucenja`, V34), `DnevnikUcenja`, `NalogPresretac`, validaciju `detalj`/`uredjaj` ili kill switch `gfs.ucenje.belezi`. |
 | `docs/agenti/podaci-o-ucenju-posete-i-vezbanje.md` | Pročitaj kad: radiš na `/public/nalog/poseta` (`PoseteUcenja`, pravilo lanca, ograničenja, spajanje), V34 kolonama u `vezbanja`, `StanjeMaterijalaPosao` ili testovima učenja. |

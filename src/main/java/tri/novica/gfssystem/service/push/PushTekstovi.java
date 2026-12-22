@@ -1,6 +1,7 @@
 package tri.novica.gfssystem.service.push;
 
 import tri.novica.gfssystem.entity.prijava.VrstaObavestenja;
+import tri.novica.gfssystem.service.ispit.PorukaIspita;
 import tri.novica.gfssystem.service.raspored.PromenaTermina;
 import tri.novica.gfssystem.service.raspored.TerminOpis;
 
@@ -56,14 +57,33 @@ public final class PushTekstovi {
 
     /** Podsetnik dan pre časa (6.1): svi sutrašnji termini, bez odsustva i bez roka. */
     public static PushPoruka podsetnik(LocalDate sutra, List<SutrasnjiTermin> termini) {
+        return podsetnik(sutra, List.of(), termini);
+    }
+
+    /** Sutrašnji ispit studenta sa objavljenom smenom: vreme smene, naziv ispita i mesto. */
+    public record SutrasnjiIspit(LocalTime pocetak, String naziv, String mesto) {
+    }
+
+    /**
+     * Podsetnik dan pre (6.1, zakazivanje ispita 4): ispiti prvi ({@code Sutra u 10:10: 1. kolokvijum, učionica 12.}), pa
+     * časovi. Bez ispita isti tekst kao ranije.
+     */
+    public static PushPoruka podsetnik(LocalDate sutra, List<SutrasnjiIspit> ispiti, List<SutrasnjiTermin> termini) {
         StringBuilder b = new StringBuilder();
+        for (SutrasnjiIspit i : ispiti) {
+            if (!b.isEmpty()) b.append(" · ");
+            b.append(b.isEmpty() ? "Sutra u " : "u ").append(TerminOpis.hhmm(i.pocetak())).append(": ").append(i.naziv());
+            if (i.mesto() != null && !i.mesto().isBlank()) b.append(", ").append(i.mesto());
+        }
         for (SutrasnjiTermin t : termini) {
             if (!b.isEmpty()) b.append(" · ");
             b.append(TerminOpis.hhmm(t.pocetak())).append(' ').append(t.predmet());
         }
-        String spisak = skrati(b.toString(), MAX_TEKST - " Vidimo se!".length() - 1);
-        return poruka(termini.size() == 1 ? "Sutra imaš čas" : "Sutra imaš časove", spisak + ". Vidimo se!", "student/cas",
-                "podsetnik-" + sutra);
+        String kraj = ispiti.isEmpty() ? " Vidimo se!" : " Srećno!";
+        String spisak = skrati(b.toString(), MAX_TEKST - kraj.length() - 1);
+        String naslov = !ispiti.isEmpty() ? (ispiti.size() == 1 ? "Sutra imaš ispit" : "Sutra imaš ispite")
+                : termini.size() == 1 ? "Sutra imaš čas" : "Sutra imaš časove";
+        return poruka(naslov, spisak + "." + kraj, ispiti.isEmpty() ? "student/cas" : "student", "podsetnik-" + sutra);
     }
 
     /** Ocene objavljene ili ažurirane (6.3), bez broja. */
@@ -119,7 +139,26 @@ public final class PushTekstovi {
                     "ne-stize-kod");
             case PREVISE_KODOVA -> poruka("Previše zahteva za kod", "Otvori obaveštenja.", "?obavestenja=otvori",
                     "previse-kodova");
+            case ULAZ_VAN_SMENE -> ulazVanSmene(null, null);
         };
+    }
+
+    /**
+     * Zahtev za ulaz van smene (spec zakazivanja ispita 6, dopuna ugovora 7): bez imena i indeksa studenta (vide se samo u zvonu i
+     * konzoli), putanja na ispit; ista oznaka za sve zahteve ispita (nov zamenjuje stari na telefonu).
+     */
+    public static PushPoruka ulazVanSmene(String ispit, Long ispitId) {
+        return poruka("Zahtev za ulaz", "Student čeka odobrenje" + (ispit == null ? "." : ": " + ispit),
+                ispitId == null ? "ispiti" : "ispiti/" + ispitId, ispitId == null ? "ulaz-van-smene" : "ulaz-van-smene-" + ispitId);
+    }
+
+    /**
+     * Obaveštenje o ispitu (spec zakazivanja ispita 4): naslov po vrsti, tekst predmet, datum, vreme i mesto smene; putanja
+     * Početna (kartica „Ispiti”), oznaka po ispitu (nova vest o istom ispitu zamenjuje staru na telefonu). Nikad grupa testa,
+     * tuđe ime ni poeni.
+     */
+    public static PushPoruka ispit(PorukaIspita p) {
+        return poruka(p.naslov(), p.predmet() + ", " + p.kad() + ".", "student", "ispit-" + p.ispitId());
     }
 
     /**

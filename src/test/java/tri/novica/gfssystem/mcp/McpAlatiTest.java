@@ -129,6 +129,12 @@ class McpAlatiTest {
             Map.entry("ocena_online_testa", new Red(false, true, false, true)),
             Map.entry("objava_testa", new Red(false, true, true, true)),
             Map.entry("konzola_online_testa", new Red(false, true, false, true)),
+            Map.entry("ispiti", new Red(true, false, true, false)),
+            Map.entry("sacuvaj_ispit", new Red(false, true, false, true)),
+            Map.entry("najavi_ispit", new Red(false, true, true, true)),
+            Map.entry("rasporedi_ispit", new Red(false, true, false, false)),
+            Map.entry("objavi_raspored_ispita", new Red(false, true, true, true)),
+            Map.entry("premesti_na_ispitu", new Red(false, true, true, true)),
             Map.entry("ocene", new Red(true, false, true, false)),
             Map.entry("koeficijenti_ocenjivanja", new Red(false, true, true, true)),
             Map.entry("objava_ocena", new Red(false, true, true, true)));

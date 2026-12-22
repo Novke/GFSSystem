@@ -1,5 +1,7 @@
 package tri.novica.gfssystem.dto.uzivo;
 
+import tri.novica.gfssystem.dto.ispit.Oznaka;
+
 import tri.novica.gfssystem.entity.uzivo.TelefonPrikaz;
 import tri.novica.gfssystem.entity.uzivo.Tema;
 
@@ -14,5 +16,5 @@ public record PrezentacijaDetails(Long id, String naziv, String opis, PredmetKra
                                   Long aktivnoIzvodjenjeId, Tema tema, List<SlajdDetails> slajdovi, Integer vezba,
                                   VrstaPrezentacije vrsta, long brojZadataka, LocalDateTime kreirano,
                                   LocalDateTime poslednjePustanje, long brojFajlova, String ispit,
-                                  LocalDate ispitDatum) {
+                                  LocalDate ispitDatum, Oznaka ispitTipTesta, boolean ispitVidljiv) {
 }

@@ -74,6 +74,12 @@ public class Test {
     /** Student vidi poene po zadatku i šta mu je netačno, bez tačnih odgovora (spec 24.4). */
     @Column(nullable = false)
     private boolean prikazNetacnih = true;
+    /** Smena ispita iz koje je test napravljen (V38, {@code null} = test van ispita); par sa {@link #ispitTestId} je jedinstven. */
+    @Column(name = "ispit_smena_id")
+    private Long ispitSmenaId;
+    /** Test ispita iz kog je test napravljen (V38, {@code null} = test van ispita). */
+    @Column(name = "ispit_test_id")
+    private Long ispitTestId;
 
     public boolean isOnline() {
         return nacin == NacinTesta.ONLINE;

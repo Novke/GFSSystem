@@ -41,6 +41,9 @@ Files for students (DOCX, XLSX, PPTX, PDF, ZIP, HTML; medium kind `FAJL_PREZENTA
 - Testovi: `NalogFajloviIT` (MockMvc, `LazniMejlServis`, `PomerljivSatConfig`), `SmtpMejlServisTest` (MIME), `PristupMatricaTest`.
 
 ### Priprema za ispit (V31, pravilo b)
+
+Od V38 priprema može imati tip testa (treći, opcioni ključ `tipTestaId` u istom `PATCH`-u; polja `ispitTipTesta`, `ispitVidljiv`) i tada se vidi
+tek kad je ispit tog tipa najavljen: `docs/agenti/zakazivanje-ispita.md`.
 Spec: deploy repo `docs/superpowers/specs/2026-12-07-materijali-ispiti-design.md` (odeljci 3-6; front: Materijali -> Časovi · Ispiti · Vežbanje).
 - **Model:** nullable `prezentacije.ispit` varchar(80) (naziv ispita, npr. "1. kolokvijum"; `null` = prezentacija sa časa) i `prezentacije.ispit_datum` date (samo uz `ispit`).
   `PrezentacijaInfo`/`PrezentacijaDetails` nose `ispit`, `ispitDatum` (poslednja polja). Kopija (`dupliraj`) oznaku **ne** nosi.

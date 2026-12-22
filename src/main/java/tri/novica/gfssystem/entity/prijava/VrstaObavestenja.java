@@ -10,7 +10,12 @@ public enum VrstaObavestenja {
      * Za jedan termin rasporeda odsustvo je najavilo više studenata od praga perioda (jednom po terminu, ključ
      * {@code MNOGO_NAJAVA:<stavkaId>:<datum>}; bez studenta).
      */
-    MNOGO_NAJAVA("Mnogo najava odsustva");
+    MNOGO_NAJAVA("Mnogo najava odsustva"),
+    /**
+     * Student je na računaru za vreme smene ispita koja nije njegova (ili nije na spisku) i čeka „Pusti” ili „Odbij” (V38, ključ
+     * {@code ULAZ_VAN_SMENE:<zahtevId>}); ime i indeks su u obaveštenju, push nastavniku je bez imena.
+     */
+    ULAZ_VAN_SMENE("Zahtev za ulaz van smene");
 
     private final String naziv;
 

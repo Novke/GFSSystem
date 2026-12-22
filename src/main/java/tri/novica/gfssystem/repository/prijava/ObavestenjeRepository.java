@@ -12,6 +12,7 @@ import tri.novica.gfssystem.entity.prijava.Obavestenje;
 import tri.novica.gfssystem.entity.prijava.VrstaObavestenja;
 
 import java.time.LocalDateTime;
+import java.util.Optional;
 
 @Repository
 public interface ObavestenjeRepository extends JpaRepository<Obavestenje, Long> {
@@ -35,6 +36,8 @@ public interface ObavestenjeRepository extends JpaRepository<Obavestenje, Long> 
     /** Da li obaveštenje sa ključem postoji (otvoreno ili rešeno): {@code MNOGO_NAJAVA} se pravi jednom po terminu. */
     boolean existsByKljuc(String kljuc);
 
+    Optional<Obavestenje> findByKljuc(String kljuc);
+
     /** Rešava otvoreno obaveštenje sa ključem (i označava ga pročitanim); vraća broj izmenjenih (0 ili 1). */
     @Modifying(flushAutomatically = true)
     @Query("update Obavestenje o set o.reseno = :sada, o.procitano = coalesce(o.procitano, :sada) "
@@ -46,9 +49,13 @@ public interface ObavestenjeRepository extends JpaRepository<Obavestenje, Long> 
     @Query("update Obavestenje o set o.procitano = :sada where o.procitano is null")
     int procitajSve(@Param("sada") LocalDateTime sada);
 
-    /** Rešava otvorena obaveštenja studenta (i označava ih pročitanim); vraća broj izmenjenih. */
+    /**
+     * Rešava otvorena obaveštenja studenta (i označava ih pročitanim); vraća broj izmenjenih. {@code ULAZ_VAN_SMENE} ne dira:
+     * njega rešava samo zahtev za ulaz, inače bi student čekao, a nastavnik to više ne bi video.
+     */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update Obavestenje o set o.reseno = :sada, o.procitano = coalesce(o.procitano, :sada) "
-            + "where o.student.id = :studentId and o.reseno is null")
+            + "where o.student.id = :studentId and o.reseno is null "
+            + "and o.vrsta <> tri.novica.gfssystem.entity.prijava.VrstaObavestenja.ULAZ_VAN_SMENE")
     int resiZaStudenta(@Param("studentId") Long studentId, @Param("sada") LocalDateTime sada);
 }

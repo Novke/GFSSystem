@@ -2,6 +2,8 @@ package tri.novica.gfssystem.service.mejl;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import tri.novica.gfssystem.entity.push.VrstaStudentskogObavestenja;
+import tri.novica.gfssystem.service.ispit.PorukaIspita;
 import tri.novica.gfssystem.service.raspored.PromenaTermina;
 import tri.novica.gfssystem.service.raspored.TerminOpis;
 
@@ -124,6 +126,47 @@ public class MejlPoruke {
         MejlSablon.Sadrzaj s = new MejlSablon.Sadrzaj(i == null ? "Zdravo!" : "Zdravo, " + i + "!", uvod, null, posle,
                 logoUrl);
         return new MejlPoruka(za, naslov, MejlSablon.tekst(s), MejlSablon.html(s));
+    }
+
+    /**
+     * Obaveštenje o ispitu studentu (spec zakazivanja ispita 4): naslov po vrsti sa datumom, u telu predmet, datum, njegova
+     * smena i mesto (posle objave), testovi koje polaže i napomena nastavnika. Nikad grupa testa, tuđe ime ni poeni.
+     */
+    public MejlPoruka ispitStudentu(String za, String ime, PorukaIspita p) {
+        String i = ime(ime);
+        String naslov = p.naslov() + (p.datum() == null ? "" : ", " + PorukaIspita.dan(p.datum()));
+        List<String> uvod = new ArrayList<>();
+        uvod.add(switch (p.vrsta()) {
+            case ISPIT_NAJAVA -> "Zakazan je ispit „" + p.naziv() + "“ iz predmeta " + p.predmet() + ".";
+            case ISPIT_PROMENA -> "Promenjeni su podaci ispita „" + p.naziv() + "“ iz predmeta " + p.predmet() + ".";
+            case ISPIT_SMENA -> vestOSmeni(p.vest()) + " je tvoja smena za ispit „" + p.naziv() + "“ iz predmeta "
+                    + p.predmet() + ".";
+            case ISPIT_OTKAZAN -> "Ispit „" + p.naziv() + "“ iz predmeta " + p.predmet() + " je otkazan.";
+            default -> "Ispit „" + p.naziv() + "“ iz predmeta " + p.predmet() + ".";
+        });
+        uvod.add("Datum: " + (p.datum() == null ? "biće objavljen uskoro." : PorukaIspita.dan(p.datum()) + " "
+                + p.datum().getYear() + "."));
+        if (p.vreme() != null) uvod.add("Tvoja smena počinje u " + TerminOpis.hhmm(p.vreme()) + ".");
+        if (p.mesto() != null && !p.mesto().isBlank()) uvod.add("Mesto: " + p.mesto() + ".");
+        if (p.vrsta() != VrstaStudentskogObavestenja.ISPIT_OTKAZAN && p.testovi() != null && !p.testovi().isEmpty()) {
+            uvod.add("Polažeš: " + String.join(", ", p.testovi()) + ".");
+        }
+        if (p.napomena() != null && !p.napomena().isBlank()) uvod.add("Napomena nastavnika: " + p.napomena());
+        List<String> posle = new ArrayList<>();
+        posle.add(nalogUrl == null ? "Ispite vidiš na svom nalogu u aplikaciji GFS."
+                : "Ispite vidiš na svom nalogu: " + nalogUrl);
+        posle.add("Ovaj mejl je stigao jer si na spisku za ovaj ispit ili možeš da se prijaviš.");
+        MejlSablon.Sadrzaj s = new MejlSablon.Sadrzaj(i == null ? "Zdravo!" : "Zdravo, " + i + "!", uvod, null, posle,
+                logoUrl);
+        return new MejlPoruka(za, naslov, MejlSablon.tekst(s), MejlSablon.html(s));
+    }
+
+    private static String vestOSmeni(PorukaIspita.VestOSmeni vest) {
+        return switch (vest) {
+            case OBJAVLJENA -> "Objavljena";
+            case ODREDJENA -> "Određena";
+            case PROMENJENA -> "Promenjena";
+        };
     }
 
     /** Naslov mejla sa fajlom (konstantan: ne nosi ime fajla ni predmet). */

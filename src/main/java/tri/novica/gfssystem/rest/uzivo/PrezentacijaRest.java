@@ -1,5 +1,6 @@
 package tri.novica.gfssystem.rest.uzivo;
 
+import tri.novica.gfssystem.utility.Promena;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -64,12 +65,15 @@ public class PrezentacijaRest {
 
     /**
      * Priprema za ispit: {@code {"ispit": "1. kolokvijum" | null, "datum": "2026-12-09" | null}}, oba ključa obavezna,
-     * višak polja 400; {@code ispit} 1-80 znakova, {@code null} uklanja oznaku (datum tada mora biti {@code null}).
+     * višak polja 400; {@code ispit} 1-80 znakova, {@code null} uklanja oznaku (datum tada mora biti {@code null}). Opcioni
+     * treći ključ {@code tipTestaId} ({@code T14}): izostavljen ne menja tip, {@code null} ga briše.
      */
     @PatchMapping("/{id}/ispit")
     @ResponseStatus(HttpStatus.OK)
     public PrezentacijaInfo ispit(@PathVariable Long id, @RequestBody IspitCmd cmd) {
-        return prezentacijaService.postaviIspit(id, cmd.getIspit(), cmd.getDatum());
+        return cmd.isTipTestaPoslat()
+                ? prezentacijaService.postaviIspit(id, cmd.getIspit(), cmd.getDatum(), Promena.na(cmd.getTipTestaId()))
+                : prezentacijaService.postaviIspit(id, cmd.getIspit(), cmd.getDatum());
     }
 
     @DeleteMapping("/{id}")
