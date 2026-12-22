@@ -1,5 +1,5 @@
 # Baza, Flyway migracije, build i CI
-Pročitaj kad: dodaješ ili proveravaš Flyway migraciju (V1–V37, sledeća V38), pokrećeš lokalni test MySQL/Docker ili proveravaš CI i `flyway-provera.sh`.
+Pročitaj kad: dodaješ ili proveravaš Flyway migraciju (V1–V38, sledeća V39), pokrećeš lokalni test MySQL/Docker ili proveravaš CI i `flyway-provera.sh`.
 
 ## Build & Run
 
@@ -102,7 +102,11 @@ is applied to a shared DB (prod `gf`, staging `gf_staging`).
   (FK `ON DELETE CASCADE`), additive, an older image ignores it and rollback needs no DB work. See Mejl dobrodošlice in `docs/agenti/prijava-lti-i-mejlovi.md`.
   `V37` = vocative of a student's first name (`V37__vokativ_studenta.sql`, same branch): nullable `studenti.vokativ` varchar(40), idempotent
   column guard as in V2; additive, an older image greets by `ime` and rollback needs no DB work. See Vokativ imena in `docs/agenti/prijava-lti-i-mejlovi.md`.
-  **Next free version: `V38`** (`feature/ucionica-racunari`, `T20`, renumbers its migration to V38 or later at its merge).
+  `V38` = scheduled exams (`V38__ispiti.sql`, branch `feature/zakazivanje-testova`): tables `ispiti`, `ispit_testovi`, `ispit_smene`,
+  `ispit_studenti`, `ispit_student_testovi`, `ispit_zahtevi`; nullable `testovi.ispit_smena_id`/`ispit_test_id` and
+  `prezentacije.ispit_tip_testa_id`; `podesavanja_studenta.push_ispiti` NOT NULL DEFAULT 1. Additive, but a rollback must delete the bell rows of
+  the new kinds (`ULAZ_VAN_SMENE`, `ISPIT_*`), which an older image cannot read. See `docs/agenti/zakazivanje-ispita.md`.
+  **Next free version: `V39`** (`feature/ucionica-racunari`, `T20`, renumbers its migration to V39 or later at its merge).
 - **The version number is decided at the merge into `staging`.** Parallel branches (MCP `feature/mcp-banka` = V12 if it merges
   first; slide "Zadatak" (project B) and the teacher login project ("prijava") take the next free number when they merge)
   cannot see each other, and git merges two files with the same version without a conflict. Before the merge, a branch whose
