@@ -56,7 +56,7 @@ Trenutna smena je ona čiji je bar jedan test otvoren, a nije završen; kad ih j
 Računar pita `GET /public/nalog/ispiti/ulaz` na nekoliko sekundi. Ko sme na ispit, a nije u trenutnoj smeni, dobija telo umesto 204 i time pravi
 zahtev (`ispit_zahtevi`, `CEKA`), uz obaveštenje nastavniku `ULAZ_VAN_SMENE:<zahtevId>`.
 
-- **Ko ima svoj otvoren test, ne čeka ništa.** Primerak `DODELJEN` ili `U_TOKU` u bilo kom današnjem online testu čiji je ulaz otvoren ili koji
+- **Ko ima svoj otvoren test, ne čeka ništa.** Primerak (i predat, osim poništenog) u bilo kom današnjem online testu čiji je ulaz otvoren ili koji
   traje znači 204 za sve ispite: ponovac na ispitu svoje generacije dok teče mlađi, ili student čija prva smena još prima dok je otvorena i druga.
 - **Zahtev prati trenutnu smenu.** Svako čitanje je upisuje, i u zahtev i u obaveštenje nastavniku (bez novog push-a), a `pusti` je računa iznova pod bravom: student ulazi u smenu koja sada prima, a
   kad nijedna ne prima 409 `Ulaz u smenu je zatvoren.` U pauzi između smena zahtev ostaje otvoren.

@@ -574,9 +574,12 @@ class IspitTokIT {
         assertTrue(zahtevi.ulaz(pera).isEmpty(), "ima svoj otvoren test (DODELJEN)");
         assertTrue(moji(mladji).isEmpty(), "ranije napravljen zahtev je zatvoren");
         Long test = testoviSmene(svoj, smena(svoj, 0)).stream().sorted().findFirst().orElseThrow();
-        polaganje.ulaz(pera, uredjaj(pera, "RACUNAR", UUID.randomUUID().toString()), test, new UlazCmd(null, false), "1.1.1.1");
+        Long racunar = uredjaj(pera, "RACUNAR", UUID.randomUUID().toString());
+        polaganje.ulaz(pera, racunar, test, new UlazCmd(null, false), "1.1.1.1");
         online.pokreni(test);
         assertTrue(zahtevi.ulaz(pera).isEmpty(), "piše svoj test (U_TOKU)");
+        polaganje.predaj(pera, racunar, test);
+        assertTrue(zahtevi.ulaz(pera).isEmpty(), "predao, a test još traje: vidi rezultat, ne čekanje");
         assertTrue(moji(mladji).isEmpty());
     }
 
