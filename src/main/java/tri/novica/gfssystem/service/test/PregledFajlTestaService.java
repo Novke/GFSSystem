@@ -183,8 +183,8 @@ public class PregledFajlTestaService {
                     promene.size(), preuzmi);
         }
         return new PreocenaFajlTesta(!cmd.proba(), preuzmi, (int) promene.stream().map(PreocenaFajlTesta.Promena::primerakId).distinct().count(),
-                promene.size(), promene.stream().mapToDouble(x -> Math.max(0, razlika(x))).sum(),
-                promene.stream().mapToDouble(x -> Math.max(0, -razlika(x))).sum(), promene);
+                promene.size(), BodovanjeZadatka.zaokruzi(promene.stream().mapToDouble(x -> Math.max(0, razlika(x))).sum()),
+                BodovanjeZadatka.zaokruzi(promene.stream().mapToDouble(x -> Math.max(0, -razlika(x))).sum()), promene);
     }
 
     /** Prepis kakav bi bio po sadašnjem zadatku; još nije upisan. */

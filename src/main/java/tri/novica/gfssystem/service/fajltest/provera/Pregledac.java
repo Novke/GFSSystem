@@ -10,8 +10,9 @@ import tri.novica.gfssystem.entity.fajltest.StanjeZahteva;
 import tri.novica.gfssystem.entity.fajltest.VrstaProvere;
 import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.service.fajltest.docx.DocxDokument;
-import tri.novica.gfssystem.service.test.BodovanjeZadatka;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -23,7 +24,7 @@ import java.util.TreeMap;
 @Slf4j
 public final class Pregledac {
     /** Povećaj kad izmena provere menja ocenu istog fajla: piše uz svaki rezultat. */
-    public static final int VERZIJA = 3;
+    public static final int VERZIJA = 4;
 
     private static final Map<VrstaProvere, Provera> PROVERE = new EnumMap<>(Map.of(
             VrstaProvere.STRANA_I_TEKST, new ProveraStraneITeksta(), VrstaProvere.CISCENJE, new ProveraCiscenja(),
@@ -70,7 +71,7 @@ public final class Pregledac {
             try {
                 List<StavkaNalaza> stavke = PROVERE.get(z.provera()).proveri(new Provera.Ulaz(rad, osnovica, vazeciParametri(z.provera(), z.parametri())));
                 double udeo = udeo(stavke);
-                r.add(new ZahtevNalaza(z.rb(), z.naziv(), z.opis(), z.poeni(), StanjeZahteva.OCENJENO, udeo, BodovanjeZadatka.zaokruzi(z.poeni() * udeo), stavke));
+                r.add(new ZahtevNalaza(z.rb(), z.naziv(), z.opis(), z.poeni(), StanjeZahteva.OCENJENO, udeo, poeni(z.poeni(), udeo), stavke));
             } catch (RuntimeException | StackOverflowError e) {
                 StackTraceElement mesto = e.getStackTrace().length == 0 ? null : e.getStackTrace()[0];
                 log.error("Provera nije uspela: {} zahtev={} provera={} greska={} mesto={}", trag, z.rb(), z.provera(), e.getClass().getSimpleName(), mesto);
@@ -80,13 +81,18 @@ public final class Pregledac {
         return r;
     }
 
-    /** Ponderisan prosek zaokružen na najbližu četvrtinu; tačno na pola ide naviše. */
+    /** Ponderisan prosek udela stavki, bez zaokruživanja na korake; šest decimala samo sklanja šum računanja. */
     static double udeo(List<StavkaNalaza> stavke) {
         double zbir = 0, tezina = 0;
         for (StavkaNalaza s : stavke) {
             zbir += s.tezina() * s.udeo();
             tezina += s.tezina();
         }
-        return tezina == 0 ? 0 : Math.floor(zbir / tezina * 4 + 0.5 + 1e-9) / 4;
+        return tezina == 0 ? 0 : BigDecimal.valueOf(zbir / tezina).setScale(6, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    /** Poeni zahteva na dve decimale, kao i svi poeni testa. */
+    static double poeni(double maxPoena, double udeo) {
+        return BigDecimal.valueOf(maxPoena).multiply(BigDecimal.valueOf(udeo)).setScale(2, RoundingMode.HALF_UP).doubleValue();
     }
 }

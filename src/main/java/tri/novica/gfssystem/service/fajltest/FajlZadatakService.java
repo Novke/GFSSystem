@@ -16,6 +16,7 @@ import tri.novica.gfssystem.repository.test.TestPrimerakRepository;
 import tri.novica.gfssystem.service.fajltest.docx.DocxCitac;
 import tri.novica.gfssystem.service.fajltest.docx.DocxDokument;
 import tri.novica.gfssystem.service.fajltest.provera.Pregledac;
+import tri.novica.gfssystem.service.test.BodovanjeZadatka;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -157,7 +158,7 @@ public class FajlZadatakService {
     private static IzvestajProvere izvestaj(List<Zahtev> zahtevi, Sidra sidra, DocxDokument dokument, DocxDokument pocetni, PecatStanje pecat) {
         List<ZahtevNalaza> nalazi = Pregledac.pregledaj(dokument, pocetni, sidra, zahtevi, "proba");
         List<Double> poeni = nalazi.stream().map(ZahtevNalaza::poeni).filter(Objects::nonNull).toList();
-        return new IzvestajProvere(poeni.isEmpty() ? null : poeni.stream().mapToDouble(x -> x).sum(), DefinicijaJson.zbir(zahtevi), nalazi, pecat);
+        return new IzvestajProvere(poeni.isEmpty() ? null : BodovanjeZadatka.zaokruzi(poeni.stream().mapToDouble(x -> x).sum()), DefinicijaJson.zbir(zahtevi), nalazi, pecat);
     }
 
     private FajlZadatakDetails detalji(FajlZadatak z) {

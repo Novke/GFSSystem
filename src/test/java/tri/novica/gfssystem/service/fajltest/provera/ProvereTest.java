@@ -376,12 +376,26 @@ class ProvereTest {
         assertThat(stavke(VrstaProvere.SPISAK_SLIKA, dobriNaslovi(new GraditeljDocx())).values()).extracting(StavkaNalaza::udeo).containsOnly(0.0);
     }
 
-    // ---------------------------------------------------------------- zaokruživanje i greška provere
+    // ---------------------------------------------------------------- udeo zahteva i greška provere
 
     @ParameterizedTest
-    @CsvSource({"0,0", "0.124,0", "0.125,0.25", "0.6,0.5", "0.667,0.75", "0.875,1", "1,1"})
-    void udeoSeZaokruzujeNaCetvrtinu(double tacno, double udeo) {
-        assertThat(Pregledac.udeo(List.of(new StavkaNalaza("a", "A", 7, tacno, "", List.of())))).isEqualTo(udeo);
+    @CsvSource({"0", "0.124", "0.6", "0.667", "0.875", "1"})
+    void udeoZahtevaSeNeZaokruzuje(double tacno) {
+        assertThat(Pregledac.udeo(List.of(new StavkaNalaza("a", "A", 7, tacno, "", List.of())))).isEqualTo(tacno);
+    }
+
+    @Test
+    void udeoZahtevaJePonderisanProsekStavki() {
+        assertThat(Pregledac.udeo(List.of(new StavkaNalaza("a", "A", 60, 1, "", List.of()), new StavkaNalaza("b", "B", 40, 0.5, "", List.of())))).isEqualTo(0.8);
+        assertThat(Pregledac.udeo(List.of(new StavkaNalaza("a", "A", 1, 1, "", List.of()), new StavkaNalaza("b", "B", 1, 1, "", List.of()),
+                new StavkaNalaza("c", "C", 1, 0, "", List.of())))).isEqualTo(0.666667);
+    }
+
+    @Test
+    void poeniZahtevaSuNaDveDecimale() {
+        assertThat(Pregledac.poeni(10, 0.6)).isEqualTo(6);
+        assertThat(Pregledac.poeni(10, 0.666667)).isEqualTo(6.67);
+        assertThat(Pregledac.poeni(2.5, 0.85)).isEqualTo(2.13);
     }
 
     @Test

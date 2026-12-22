@@ -373,9 +373,9 @@ class FajlTestDbTest {
         greska(400, "Usvojena žalba mora da donese više poena.",
                 () -> pregled.odgovoriNaZalbu(id, z1, new OdgovorNaZalbuCmd(StanjeZalbe.USVOJENA, null, prvi)));
         PrimerakFajlTesta p = pregled.odgovoriNaZalbu(id, z1, new OdgovorNaZalbuCmd(StanjeZalbe.USVOJENA, "U pravu si.", prvi + 0.25));
-        assertEquals(prvi + 0.25, p.zahtevi().get(0).zalba().poeniPosle());
-        assertEquals(pre + 0.25, p.poeni());
-        assertEquals(pre + 0.25, poeni(id, ana));
+        assertEquals(prvi + 0.25, p.zahtevi().get(0).zalba().poeniPosle(), 1e-9);
+        assertEquals(pre + 0.25, p.poeni(), 1e-9);
+        assertEquals(pre + 0.25, poeni(id, ana), 1e-9);
         greska(409, "Žalba je već rešena.", () -> pregled.odgovoriNaZalbu(id, z1, new OdgovorNaZalbuCmd(StanjeZalbe.ODBIJENA, "Ne.", null)));
         greska(400, "Odbijena žalba traži odgovor.",
                 () -> pregled.odgovoriNaZalbu(id, z2, new OdgovorNaZalbuCmd(StanjeZalbe.ODBIJENA, " ", null)));
@@ -386,12 +386,12 @@ class FajlTestDbTest {
         greska(404, "Zahtev ne postoji.", () -> pregled.oceniRucno(id, pid, 99, new RucnaOcenaCmd(1.0, null)));
         double treci = p.zahtevi().get(2).poeni();
         pregled.oceniRucno(id, pid, 3, new RucnaOcenaCmd(5.0, "Dobro je."));
-        assertEquals(pre + 0.25 - treci + 5, poeni(id, ana));
+        assertEquals(pre + 0.25 - treci + 5, poeni(id, ana), 1e-9);
         assertEquals("Dobro je.", polaganje.rezultat(ana, id).fajl().zahtevi().get(2).napomena());
         pregled.oceniGrupu(id, 3, new GrupnaOcenaCmd(List.of(pid), 1.0, null));
         assertEquals(5.0, pregled.primerak(id, pid).zahtevi().get(2).rucniPoeni(), "grupa ne dira postojeće ručne poene");
         pregled.oceniRucno(id, pid, 3, new RucnaOcenaCmd(null, null));
-        assertEquals(pre + 0.25, poeni(id, ana));
+        assertEquals(pre + 0.25, poeni(id, ana), 1e-9);
 
         testService.zavrsiEvidentiranje(id);
         greska(409, PolaganjeFajlTesta.ROK_ZALBE, () -> fajlPolaganje.zalba(ana, id, 4, new PodnesiZalbuCmd(ZALBA)));
@@ -435,6 +435,17 @@ class FajlTestDbTest {
     }
 
     @Test
+    void zbirPoenaJeNaDveDecimale() {
+        long id = predatPocetni(ana);
+        long pid = primerak(id, ana);
+        jdbc.update("update test_primerak_zahtevi set poeni = rb / 10, udeo = rb / 100, rucni_poeni = null where primerak_id = ? and rb in (1, 2)", pid);
+        jdbc.update("update test_primerak_zahtevi set poeni = 0, udeo = 0 where primerak_id = ? and rb > 3", pid);
+        pregled.oceniRucno(id, pid, 3, new RucnaOcenaCmd(0.0, "ručno"));
+        assertEquals(0.3, poeni(id, ana));
+        assertEquals(0.3, pregled.primerak(id, pid).poeni());
+    }
+
+    @Test
     void oceniPonovo() {
         long id = predatPocetni(ana);
         long pid = primerak(id, ana);
@@ -451,7 +462,7 @@ class FajlTestDbTest {
         PreocenaFajlTesta proba = pregled.oceniPonovo(id, new OceniPonovoCmd(true, false));
         assertFalse(proba.primenjeno());
         assertEquals(1, proba.studenata());
-        assertEquals(pre - 7.5, proba.poenaVise());
+        assertEquals(pre - 7.5, proba.poenaVise(), 1e-9);
         assertEquals(0, proba.poenaManje());
         assertTrue(proba.promene().stream().noneMatch(x -> x.rb() == 2), "zahtev sa ručnim poenima ne menja zbir");
         assertEquals(0.0, pregled.primerak(id, pid).zahtevi().get(0).poeni());

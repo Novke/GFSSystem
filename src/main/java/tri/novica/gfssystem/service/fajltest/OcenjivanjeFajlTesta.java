@@ -18,6 +18,7 @@ import tri.novica.gfssystem.repository.fajltest.PrimerakZahtevRepository;
 import tri.novica.gfssystem.repository.fajltest.TestFajlDefinicijaRepository;
 import tri.novica.gfssystem.service.fajltest.docx.DocxCitac;
 import tri.novica.gfssystem.service.fajltest.provera.Pregledac;
+import tri.novica.gfssystem.service.test.BodovanjeZadatka;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -91,8 +92,8 @@ public class OcenjivanjeFajlTesta {
 
     /** Zbir važećih poena; zahtev koji čeka nastavnika do tada nosi 0. */
     public void postaviZbir(TestPrimerak p) {
-        p.setPoeni(zahtevRepository.findByPrimerakIdOrderByRb(p.getId()).stream().map(PrimerakZahtev::vazeciPoeni)
-                .filter(Objects::nonNull).mapToDouble(x -> x).sum());
+        p.setPoeni(BodovanjeZadatka.zaokruzi(zahtevRepository.findByPrimerakIdOrderByRb(p.getId()).stream().map(PrimerakZahtev::vazeciPoeni)
+                .filter(Objects::nonNull).mapToDouble(x -> x).sum()));
     }
 
     private static List<ZahtevNalaza> svi(List<Zahtev> zahtevi, StanjeZahteva stanje, Double vrednost, List<StavkaNalaza> stavke) {

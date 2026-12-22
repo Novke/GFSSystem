@@ -18,6 +18,8 @@ preda; program ocenjuje zahtev po zahtev sa delimičnim poenima, student se žal
 - `service/fajltest/docx`: `DocxCitac` (nečitljiv fajl je uvek `SystemException`, granice protiv ZIP bombe i DOCTYPE), `DocxPecat` (tri mesta).
 - `service/fajltest/provera`: `Pregledac` i deset provera. **Povećaj `Pregledac.VERZIJA` kad izmena menja ocenu istog fajla.** Izuzetak u proveri daje
   `GRESKA_PROVERE` za taj zahtev i nikad ne poništava predaju; takav zahtev i nerešena žalba drže „Završi evidentiranje” na 409.
+  Udeo zahteva je ponderisan prosek udela stavki i **ne zaokružuje se na korake** (Novicina odluka `O-5`); poeni zahteva i svaki zbir idu na dve
+  decimale (`Pregledac.poeni`, `BodovanjeZadatka.zaokruzi`). Ručni poeni ostaju u koracima od 0,25.
 - `service/fajltest`: `FajlZadatakService`, `OtpremanjeFajla` (prijem i pečat), `OcenjivanjeFajlTesta`, `FajlTestPrikaz` (polje `fajl` u DTO-ima online testa).
 - `service/test`: `FajlTestService` (nastavnik, tok), `PregledFajlTestaService` (pregled, ručni poeni, žalbe, ponovna ocena), `PolaganjeFajlTesta` (student).
 - Ključevi: nastavnik test pa primerak, student samo primerak; pravljenje testa drži red zadatka.
