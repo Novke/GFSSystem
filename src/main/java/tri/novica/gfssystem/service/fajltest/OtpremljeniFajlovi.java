@@ -11,11 +11,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Početni fajl i rešenje koje je Klod otpremio, dok čekaju uvoz zadatka. To su ispitne tajne, pa stoje samo u memoriji: nemaju red
+ * Definicija, početni fajl i rešenje koje je Klod otpremio, dok čekaju uvoz zadatka. To su ispitne tajne, pa stoje samo u memoriji: nemaju red
  * u {@code mediji}, nisu na disku ni u bekapu i nijedna putanja ih ne vraća. Id važi jednom ({@link #uzmi}), pa ponovljen uvoz sa
  * istim id-jem ne može da napravi duplikat; bez uvoza fajl nestaje posle {@link #TRAJE} ili sa gašenjem aplikacije.
  */
@@ -34,11 +35,12 @@ public class OtpremljeniFajlovi {
         this.clock = clock;
     }
 
-    /** Prima samo ispravan {@code .docx} (400). */
+    /** Prima samo ispravnu definiciju ({@code .json} po imenu) ili ispravan {@code .docx}; sve ostalo je 400. */
     public OtpremljenFajl primi(String ime, byte[] sadrzaj) {
         FajlDokument fajl = FajlDokument.iz(ime, sadrzaj);
         if (sadrzaj.length > FajlDokument.MAX_VELICINA) throw new SystemException("Fajl je veći od 10 MB.", HttpStatus.BAD_REQUEST);
-        DocxCitac.procitaj(sadrzaj);
+        if (fajl.naziv().toLowerCase(Locale.ROOT).endsWith(".json")) DefinicijaJson.uvezi(sadrzaj);
+        else DocxCitac.procitaj(sadrzaj);
         return sacuvaj(fajl);
     }
 

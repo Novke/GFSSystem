@@ -231,12 +231,13 @@ class McpOpsegTest {
             "OnlineTestService.prepisivao(Long, Long, PrepisivaoCmd)",
             "OnlineTestService.dodajStudenta(Long, StudentIdCmd)",
             "OnlineTestService.ukloniStudenta(Long, Long)",
+            "OnlineTestService.naDrugomTestuIstogDana(Long, Long)",
             // McpFajlTest: zadaci sa fajlom, tipovi testa, pravljenje testa i brisanje testa koji nije počeo; tok testa, pregled
             // i žalbe ostaju u aplikaciji
             "OtpremljeniFajlovi.primi(String, byte[])",
             "FajlZadatakService.spisak(Long)",
             "FajlZadatakService.detalji(Long)",
-            "FajlZadatakService.uveziOtpremljeno(Long, String, String, String)",
+            "FajlZadatakService.uveziOtpremljeno(Long, String, String, String, String)",
             "FajlZadatakService.obrisi(Long)",
             "PredmetService.findTipovePredmeta(Long, boolean)",
             "TestService.createTipTesta(CreateTipTestaCmd)",

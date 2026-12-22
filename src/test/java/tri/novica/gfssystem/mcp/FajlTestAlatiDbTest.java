@@ -11,6 +11,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tri.novica.gfssystem.dto.test.online.OtvoriUlazCmd;
+import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.service.TestService;
 import tri.novica.gfssystem.service.fajltest.FajlDokument;
 import tri.novica.gfssystem.service.fajltest.FajlZadatakService;
@@ -145,6 +146,43 @@ class FajlTestAlatiDbTest extends McpDbTestOsnova {
     }
 
     @Test
+    void zamenjeniFajloviSeOdbijaju() throws Exception {
+        Set<Path> pre = disk();
+        String pocetni = otpremi(ProbniTest.pocetni(), "pocetni.docx").path("medijId").asString();
+        String resenje = otpremi(ProbniTest.resenje(), "resenje.docx").path("medijId").asString();
+        String poruka = greska("uvezi_fajl_zadatak", uvoz(resenje, pocetni));
+        assertTrue(poruka.contains("verovatno zamenjeni"), poruka);
+        String isti = otpremi(ProbniTest.resenje(), "a.docx").path("medijId").asString();
+        assertTrue(greska("uvezi_fajl_zadatak", uvoz(isti, otpremi(ProbniTest.resenje(), "b.docx").path("medijId").asString()))
+                .contains("verovatno zamenjeni"), "isti fajl dvaput");
+        assertEquals(0, uspeh("fajl_zadaci", mapa("predmetId", predmet)).size());
+        assertEquals(pre, disk());
+    }
+
+    @Test
+    void definicijaStizeKaoFajl() throws Exception {
+        Set<Path> pre = disk();
+        long redova = brojMedija();
+        String definicija = otpremi(ProbniTest.definicijaJson(), "Definicija.JSON").path("medijId").asString();
+        assertEquals(redova, brojMedija());
+        assertEquals(pre, disk());
+        Map<String, Object> a = uvoz(otpremi(ProbniTest.pocetni(), "p.docx").path("medijId").asString(), null);
+        a.put("definicijaMedijId", definicija);
+        assertTrue(greska("uvezi_fajl_zadatak", a).contains("tačno jedno"), "tekst i fajl zajedno");
+        a.remove("definicija");
+        long id = uspeh("uvezi_fajl_zadatak", a).path("zadatakId").asLong();
+        assertEquals(ProbniTest.definicija().uputstvo(), zadaci.detalji(id).uputstvo());
+
+        a.put("pocetniMedijId", otpremi(ProbniTest.pocetni(), "p.docx").path("medijId").asString());
+        assertTrue(greska("uvezi_fajl_zadatak", a).contains(POTROSEN), "definicija važi jednom");
+        a.remove("definicijaMedijId");
+        assertTrue(greska("uvezi_fajl_zadatak", a).contains("tačno jedno"), "ni tekst ni fajl");
+
+        MockHttpServletResponse o = posalji("{\"naziv\": 1}".getBytes(StandardCharsets.UTF_8), "d.json", McpTestKlijent.KLJUC);
+        assertEquals(400, o.getStatus(), "neispravna definicija se odbija već pri otpremanju");
+    }
+
+    @Test
     void ponovljenUvozNePraviDuplikat() throws Exception {
         long id = uvezi();
         String poruka = greska("uvezi_fajl_zadatak", uvoz(otpremi(ProbniTest.pocetni(), "p.docx").path("medijId").asString(), null));
@@ -247,6 +285,42 @@ class FajlTestAlatiDbTest extends McpDbTestOsnova {
         online.pokreni(id);
         assertEquals(2, student(id, bora, "DODAJ").path("studenti").asInt());
         assertEquals(OnlineTestService.SAMO_PRIPREMA, greska("student_na_online_testu", studentArg(id, bora, "UKLONI")));
+    }
+
+    @Test
+    void studentSaOtpremljenimFajlomSeNeUklanja() throws Exception {
+        long id = napravi(ana, bora);
+        long primerak = jdbc.queryForObject("select id from test_primerci where test_id = ? and student_id = ?", Long.class, id, ana);
+        fajlTest.otpremi(id, primerak, new FajlDokument("rad.docx", ProbniTest.resenje()));
+        assertEquals(OnlineTestService.IMA_FAJL, greska("student_na_online_testu", studentArg(id, ana, "UKLONI")));
+        assertEquals(409, assertThrows(SystemException.class, () -> online.ukloniStudenta(id, ana), "isto na ekranu").getCode());
+        assertEquals(1, jdbc.queryForObject("select count(*) from test_predati_fajlovi where primerak_id = ?", Integer.class, primerak));
+        assertEquals(1, student(id, bora, "UKLONI").path("studenti").asInt());
+    }
+
+    @Test
+    void upozoravaNaDrugiTestIstogDatuma() throws Exception {
+        Map<String, Object> a = test(uvezi(), tip());
+        a.put("studentIds", List.of(ana));
+        JsonNode prvi = uspeh("napravi_fajl_test", a);
+        assertEquals(0, prvi.path("upozorenja").size());
+        long prviId = prvi.path("test").path("testId").asLong();
+
+        a.putAll(mapa("studentIds", List.of(ana, bora), "iPoredPostojeceg", true));
+        JsonNode drugi = uspeh("napravi_fajl_test", a);
+        assertEquals(1, drugi.path("upozorenja").size(), drugi.path("upozorenja").toString());
+        String u = drugi.path("upozorenja").get(0).asString();
+        assertTrue(u.contains("id " + prviId) && u.contains("Ana") && !u.contains("Bora"), u);
+
+        JsonNode dodat = student(prviId, bora, "DODAJ");
+        assertEquals(1, dodat.path("upozorenja").size());
+        u = dodat.path("upozorenja").get(0).asString();
+        assertTrue(u.contains("id " + drugi.path("test").path("testId").asLong()) && u.contains("Bora") && !u.contains("Ana"),
+                "samo dodati student: " + u);
+
+        a.put("datum", "2026-12-24");
+        a.remove("iPoredPostojeceg");
+        assertEquals(0, uspeh("napravi_fajl_test", a).path("upozorenja").size(), "drugi dan");
     }
 
     @Test

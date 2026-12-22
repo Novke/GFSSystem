@@ -44,9 +44,12 @@ preda; program ocenjuje zahtev po zahtev sa delimičnim poenima, student se žal
 ## Preko MCP-a
 Priprema testa bez pregledača: `mcp/alati/FajlTestAlati` nad fasadom `McpFajlTest` (studenti: `student_na_online_testu` u `OceneAlati`). Tok testa,
 pregled, poeni i žalbe nisu u MCP-u.
-- **Otpremanje** (`POST /mcp/prilozi`, `namena=zadatak`) drži `OtpremljeniFajlovi` samo u memoriji: nema reda u `mediji`, fajla na disku ni putanje koja ga
+- **Otpremanje** (`POST /mcp/prilozi`, `namena=zadatak`: definicija `.json`, početni i rešenje `.docx`) drži `OtpremljeniFajlovi` samo u memoriji: nema reda u `mediji`, fajla na disku ni putanje koja ga
   vraća. Id važi 60 minuta i za jedan pokušaj uvoza, i neuspeo; zato dva istovremena poziva ne mogu oba da uvezu. Ukupno najviše 40 MB. Restart ih briše.
-- **`uveziOtpremljeno`** odbija ime koje predmet već ima (409, sem arhiviranog); ekran to i dalje dozvoljava. Rešenje se nigde ne čuva.
+- **`uveziOtpremljeno`** odbija ime koje predmet već ima (409, sem arhiviranog); ekran to i dalje dozvoljava. Rešenje se nigde ne čuva,
+  a kad ne dobija više poena od početnog fajla uvoz je 400: zamenjeni fajlovi bi studentima dali rešenje.
+- **Isti student na dva testa istog datuma** je dozvoljen; `naDrugomTestuIstogDana` ga samo prijavljuje u `upozorenja` MCP odgovora.
+- **`ukloniStudenta`** (i na ekranu) je 409 kad student ima otpremljen fajl.
 - **`kreirajAkoNePostoji`** odbija isti zadatak, grupu i datum (409), pod ključem zadatka; `iPoredPostojeceg` ide pravo na `kreiraj`.
 - **`obrisiNepocet`** briše samo u pripremi i bez predatih fajlova. `TestService.obrisi` ostaje zabranjen u `McpOpsegTest`, jer briše i završen test.
 

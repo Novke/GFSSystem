@@ -34,7 +34,7 @@ import java.util.stream.Collectors;
 
 /**
  * Fasada: priprema testa sa fajlom (test iz Worda) za Kloda, od uvoza zadatka do testa u pripremi. Ulaz, pokretanje, pregled, poeni
- * i žalbe ostaju u aplikaciji. Početni fajl i rešenje su ispitna tajna: Klod dobija samo id, a sadržaj ne ide ni u odgovor ni u log.
+ * i žalbe ostaju u aplikaciji. Definicija, početni fajl i rešenje su ispitna tajna: Klod dobija samo id, a sadržaj ne ide ni u odgovor ni u log.
  */
 @Service
 @RequiredArgsConstructor
@@ -52,7 +52,7 @@ public class McpFajlTest {
     private final OnlineTestService online;
     private final FajlTestService fajlTest;
 
-    /** Početni fajl ili rešenje, privremeno (vidi {@link OtpremljeniFajlovi}). */
+    /** Definicija, početni fajl ili rešenje, privremeno (vidi {@link OtpremljeniFajlovi}). */
     public McpOtpremljenFajl otpremi(byte[] sadrzaj, String naziv, String serija) {
         Serija.proveri(serija);
         String oznaka = McpZahtev.oznaka();
@@ -68,13 +68,18 @@ public class McpFajlTest {
         return zadatakId != null ? zadaci.detalji(zadatakId) : zadaci.spisak(predmetId);
     }
 
-    public McpUvozZadatka uvezi(Long predmetId, String definicija, String pocetniId, String resenjeId, String serija) {
+    public McpUvozZadatka uvezi(Long predmetId, String definicija, String definicijaId, String pocetniId, String resenjeId,
+                                String serija) {
         Serija.proveri(serija);
         obavezan(predmetId, "predmetId");
-        obavezan(definicija, "definicija");
+        String tekst = definicija == null || definicija.isBlank() ? null : definicija;
+        String fajl = definicijaId == null || definicijaId.isBlank() ? null : definicijaId;
+        if ((tekst == null) == (fajl == null)) {
+            throw new SystemException("Pošalji tačno jedno: definicijaMedijId ili definicija.", HttpStatus.BAD_REQUEST);
+        }
         obavezan(pocetniId, "pocetniMedijId");
         budzet.trosiPravljenje(McpZahtev.oznaka(), 1);
-        UvozFajlZadatka u = zadaci.uveziOtpremljeno(predmetId, definicija, pocetniId, resenjeId);
+        UvozFajlZadatka u = zadaci.uveziOtpremljeno(predmetId, tekst, fajl, pocetniId, resenjeId);
         FajlZadatakDetails z = u.zadatak();
         IzvestajProvere resenje = u.probaResenja();
         Map<Integer, ZahtevNalaza> poResenju = resenje == null ? Map.of()
@@ -134,7 +139,7 @@ public class McpFajlTest {
                 cmd.trajanjeMin(), studenti, cmd.pragProlaza(), cmd.samoRacunar(), cmd.potvrdaIdentiteta(), cmd.prikazPoena(),
                 cmd.prikazNetacnih(), cmd.bezPecata());
         var test = Boolean.TRUE.equals(iPoredPostojeceg) ? fajlTest.kreiraj(ceo) : fajlTest.kreirajAkoNePostoji(ceo);
-        return new McpNapravljenTest(linkovi.test(test.testId()), test);
+        return new McpNapravljenTest(linkovi.test(test.testId()), online.naDrugomTestuIstogDana(test.testId(), null), test);
     }
 
     /** Samo test sa fajlom koji nije počeo. */

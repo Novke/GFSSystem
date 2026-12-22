@@ -54,7 +54,7 @@ class McpFasadeTest {
                     "izmeniFajl(Long, String, Long, String)", "obrisiFajl(Long, String)",
                     "sacuvajFajl(byte[], String, String)")),
             Map.entry(McpFajlTest.class, Set.of("otpremi(byte[], String, String)", "zadaci(Long, Long)",
-                    "uvezi(Long, String, String, String, String)", "obrisiZadatak(Long, String)", "tipovi(Long)",
+                    "uvezi(Long, String, String, String, String, String)", "obrisiZadatak(Long, String)", "tipovi(Long)",
                     "napraviTip(Long, String, String)", "napravi(NoviFajlTestCmd, String, Boolean, String)",
                     "obrisiTest(Long, String)")),
             Map.entry(McpIzvodjenja.class, Set.of("izvodjenja(Long)", "odgovori(Long)",

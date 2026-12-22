@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import tri.novica.gfssystem.dto.domaci.CreateUradjenDomaciCmd;
 import tri.novica.gfssystem.dto.domaci.DomaciDetails;
@@ -324,7 +325,10 @@ public class McpOcene {
         };
     }
 
-    /** Dodaje studenta na online test (i dok traje) ili ga uklanja (samo u pripremi); vraća test kao deo TEST. */
+    /**
+     * Dodaje studenta na online test (i dok traje) ili ga uklanja (samo u pripremi). Vraća test kao deo TEST, uz upozorenje kad je
+     * dodati student istog datuma i na drugom testu.
+     */
     public JsonNode studentNaTestu(Long testId, Long studentId, RadnjaStudentaTesta radnja, String serija) {
         Serija.proveri(serija);
         obavezan(testId, "testId");
@@ -333,7 +337,11 @@ public class McpOcene {
             case DODAJ -> online.dodajStudenta(testId, new StudentIdCmd(studentId));
             case UKLONI -> online.ukloniStudenta(testId, studentId);
         };
-        return bezLicnih(bezSvg(t));
+        JsonNode n = bezLicnih(bezSvg(t));
+        if (radnja == RadnjaStudentaTesta.DODAJ && n.path("upozorenja") instanceof ArrayNode upozorenja) {
+            online.naDrugomTestuIstogDana(testId, studentId).forEach(upozorenja::add);
+        }
+        return n;
     }
 
     /** Objava rezultata testa studentima ({@code tacni} = i tačni odgovori i rešenja) ili povlačenje objave. */

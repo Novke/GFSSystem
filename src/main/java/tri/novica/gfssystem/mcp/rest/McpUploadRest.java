@@ -47,8 +47,9 @@ public class McpUploadRest {
     /**
      * Po {@code namena}: {@code prilog} (podrazumevano) je prilog zadatka banke (PNG, JPEG, PDF) za {@code prilozi}
      * varijante; {@code fajl} je fajl za studente uz prezentaciju (DOCX, XLSX, PPTX, PDF, ZIP, HTML; vrsta
-     * {@code FAJL_PREZENTACIJE}), pa ga {@code dodaj_fajl} veže za prezentaciju; {@code zadatak} je početni {@code .docx} ili
-     * rešenje testa sa fajlom, privremeno i samo u memoriji ({@code uvezi_fajl_zadatak} ga troši). Nijedan nije javan. Ista
+     * {@code FAJL_PREZENTACIJE}), pa ga {@code dodaj_fajl} veže za prezentaciju; {@code zadatak} je definicija
+     * ({@code .json}), početni {@code .docx} ili rešenje testa sa fajlom, privremeno i samo u memoriji ({@code uvezi_fajl_zadatak}
+     * ga troši). Nijedan nije javan. Ista
      * putanja, bez nove MCP putanje; nepoznata namena je 400.
      */
     @PostMapping(path = "/prilozi", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

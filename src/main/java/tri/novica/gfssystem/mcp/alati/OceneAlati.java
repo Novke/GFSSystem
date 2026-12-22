@@ -271,8 +271,9 @@ public class OceneAlati {
 
     @McpTool(name = "student_na_online_testu", description = "Jedan student na online testu (i na testu sa fajlom). `DODAJ`: pre "
             + "početka i dok test traje, ne posle završetka; student mora da pripada grupi testa (ili da je stariji). `UKLONI`: samo "
-            + "dok je test u pripremi. Test koji je deo zakazanog ispita se menja kroz `premesti_na_ispitu`." + KARTICA
-            + " Vraća test kao `online_test` TEST; ko je na testu vidiš u KONZOLA.",
+            + "dok je test u pripremi i student nema otpremljen fajl. Test koji je deo zakazanog ispita se menja kroz `premesti_na_ispitu`." + KARTICA
+            + " Vraća test kao `online_test` TEST; `upozorenja` kažu ako je dodati student istog datuma i na drugom testu (dozvoljeno, "
+            + "ali reci Novici). Ko je na testu vidiš u KONZOLA.",
             annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = true, idempotentHint = true,
                     openWorldHint = false),
             metaProvider = TraziPotvrdu.class)

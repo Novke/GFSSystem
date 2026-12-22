@@ -73,10 +73,12 @@ ulaza, puštanje studenata van smene, otkazivanje i brisanje Novica radi u aplik
 
 Zadatak čine definicija (`.json`), početni `.docx` i po želji rešenje. Sve je ispitna tajna: ne prepisuj ga nigde, ni u javni fajl.
 1. `fajl_zadaci` i `tipovi_testa` predmeta: možda zadatak i tip već postoje. Tip koji nedostaje pravi `napravi_tip_testa`.
-2. Iz Bash-a otpremi početni fajl i rešenje: `gfs-mcp-upload <server> <fajl> --zadatak --serija <s>`. `medijId` važi 60 minuta i jednom.
-3. `uvezi_fajl_zadatak` sa celim sadržajem definicije. Rešenje treba da dobije sve poene, a početni fajl skoro ništa; ako nije tako,
-   javi Novici šta piše u `manjkavo` i ne pravi test. Neuspeo uvoz troši oba fajla: otpremi ih ponovo.
-4. Pokaži Novici grupu, datum, trajanje, ko polaže i podešavanja, pa `napravi_fajl_test` (kartica).
+2. Iz Bash-a otpremi definiciju, početni fajl i rešenje: `gfs-mcp-upload <server> <fajl> --zadatak --serija <s>`. `medijId` važi 60
+   minuta i jednom.
+3. `uvezi_fajl_zadatak` sa `definicijaMedijId`, `pocetniMedijId` i `resenjeMedijId`. Rešenje treba da dobije sve poene, a početni fajl skoro ništa; ako nije tako,
+   javi Novici šta piše u `manjkavo` i ne pravi test. Neuspeo uvoz troši sve fajlove: otpremi ih ponovo.
+4. Pokaži Novici grupu, datum, trajanje, ko polaže i podešavanja, pa `napravi_fajl_test` (kartica). Kad
+   istog dana ima više termina, u svakom pozivu izričito pošalji `studentIds`; prenesi Novici `upozorenja`.
 5. Pročitaj test nazad: `online_test` `TEST` (zahtevi, podešavanja) i `KONZOLA` (ko je na testu).
 
 Studenta posle toga dodaje ili uklanja `student_na_online_testu` (dodaje i dok test traje). Pogrešno napravljen test obriši sa

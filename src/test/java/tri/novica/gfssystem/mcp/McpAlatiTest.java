@@ -147,6 +147,9 @@ class McpAlatiTest {
             Map.entry("koeficijenti_ocenjivanja", new Red(false, true, true, true)),
             Map.entry("objava_ocena", new Red(false, true, true, true)));
 
+    /** Neidempotentni upisi čije se stanje ne vidi u banci ni u prezentacijama. */
+    static final Set<String> FAJL_TEST = Set.of("uvezi_fajl_zadatak", "napravi_tip_testa", "napravi_fajl_test");
+
     static final String SERIJA_PORUKA = "Serija mora imati 3 do 60 malih slova, cifara ili crtica.";
 
     @Autowired MockMvc mvc;
@@ -198,9 +201,10 @@ class McpAlatiTest {
             JsonNode a = alat.path("annotations");
             boolean neidempotentanUpis = !a.path("idempotentHint").asBoolean() && !a.path("readOnlyHint").asBoolean();
             if (neidempotentanUpis) {
-                provere.add(() -> assertTrue(opis.endsWith(McpAlati.NE_PONAVLJAJ), ime + ": " + opis));
+                String zavrsetak = FAJL_TEST.contains(ime) ? McpAlati.NE_PONAVLJAJ_FAJL_TEST : McpAlati.NE_PONAVLJAJ;
+                provere.add(() -> assertTrue(opis.endsWith(zavrsetak), ime + ": " + opis));
             } else {
-                provere.add(() -> assertFalse(opis.contains(McpAlati.NE_PONAVLJAJ), ime + ": " + opis));
+                provere.add(() -> assertFalse(opis.contains("Ne ponavljaj posle isteka vremena"), ime + ": " + opis));
             }
         }
         assertAll(provere);
