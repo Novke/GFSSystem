@@ -41,10 +41,10 @@ class PrezentacijaRestTest {
     static final LocalDateTime IZMENJENO = LocalDateTime.of(2026, 10, 7, 12, 0);
     static final PrezentacijaDetails DETAILS = new PrezentacijaDetails(1L, "Uvod", null, new PredmetKratko(7L, "Statika"),
             0, 0, IZMENJENO, false, TelefonPrikaz.DUGMAD, true, 0, null, Tema.NACRT, List.of(), 2, VrstaPrezentacije.GRADIVO, 0,
-            IZMENJENO, null, 0, null, null);
+            IZMENJENO, null, 0, null, null, null, true);
     static final PrezentacijaInfo INFO = new PrezentacijaInfo(1L, "Vežbe 2 – zadaci", null, new PredmetKratko(7L, "Statika"),
             3, 3, IZMENJENO, false, TelefonPrikaz.DUGMAD, true, 1, null, Tema.NACRT, 2, VrstaPrezentacije.ZADACI, 3,
-            IZMENJENO, IZMENJENO, 2, null, null);
+            IZMENJENO, IZMENJENO, 2, null, null, null, true);
     static final SlajdDetails SLAJD = new SlajdDetails(9L, 2, TipSlajda.INFO, "Uvod", null, null, null, false, null, null, null);
 
     @Autowired MockMvc mvc;
@@ -166,7 +166,7 @@ class PrezentacijaRestTest {
     void patchIspitaPostavljaIBrise() throws Exception {
         PrezentacijaInfo saIspitom = new PrezentacijaInfo(1L, "Priprema za 1. kolokvijum", null,
                 new PredmetKratko(7L, "Statika"), 3, 0, IZMENJENO, false, TelefonPrikaz.DUGMAD, true, 0, null, Tema.NACRT,
-                null, VrstaPrezentacije.GRADIVO, 0, IZMENJENO, null, 2, "1. kolokvijum", LocalDate.of(2026, 12, 9));
+                null, VrstaPrezentacije.GRADIVO, 0, IZMENJENO, null, 2, "1. kolokvijum", LocalDate.of(2026, 12, 9), null, true);
         when(service.postaviIspit(1L, "1. kolokvijum", LocalDate.of(2026, 12, 9))).thenReturn(saIspitom);
         when(service.postaviIspit(1L, null, null)).thenReturn(INFO);
         mvc.perform(patch("/prezentacije/1/ispit").contentType(MediaType.APPLICATION_JSON)

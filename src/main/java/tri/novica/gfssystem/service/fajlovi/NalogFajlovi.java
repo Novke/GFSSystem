@@ -50,7 +50,7 @@ public class NalogFajlovi {
             List<FajlKratko> kratki = lista.stream().map(FajlMapper::kratko).toList();
             Prezentacija p = lista.get(0).getPrezentacija();
             rez.add(new FajloviPrezentacije(e.getKey(), p.getNaziv(), e.getValue(), kratki, p.getVezba(), p.getIspit(),
-                    p.getIspitDatum()));
+                    pristup.datumIspita(studentId, p)));
         }
         return rez;
     }

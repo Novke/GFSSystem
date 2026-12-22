@@ -119,15 +119,16 @@ public interface FajlPrezentacijeRepository extends JpaRepository<FajlPrezentaci
 
     /**
      * Fajlovi prezentacija predmeta koje pravilo naloga otvara: (a) završeno izvođenje sa nekom od {@code grupe} ili
-     * (b) oznaka {@code ispit} (priprema za ispit, i neodržana). Redosled {@value #NALOG_REDOSLED}, pa {@code rb}, pa id.
+     * (b) priprema za ispit koja se vidi ({@link #PRIPREMA_VIDLJIVA}, i neodržana). Redosled
+     * {@value #NALOG_REDOSLED}, pa {@code rb}, pa id.
      */
     @Query(value = """
             SELECT f.* FROM fajlovi_prezentacije f
             JOIN prezentacije pz ON pz.id = f.prezentacija_id AND pz.predmet_id = :predmetId
             LEFT JOIN (SELECT i.prezentacija_id AS pid, MIN(i.pocetak) AS odrzana FROM izvodjenja i
                        WHERE i.status = 'ZAVRSENO' AND i.grupa_id IN (:grupe) GROUP BY i.prezentacija_id) x ON x.pid = pz.id
-            WHERE x.pid IS NOT NULL OR pz.ispit IS NOT NULL
-            ORDER BY""" + " " + NALOG_REDOSLED + ", f.rb, f.id", nativeQuery = true)
+            WHERE x.pid IS NOT NULL OR""" + " " + PRIPREMA_VIDLJIVA + " ORDER BY " + NALOG_REDOSLED + ", f.rb, f.id",
+            nativeQuery = true)
     List<FajlPrezentacije> zaNalog(@Param("predmetId") Long predmetId, @Param("grupe") Collection<Long> grupe);
 
     /**
@@ -139,9 +140,9 @@ public interface FajlPrezentacijeRepository extends JpaRepository<FajlPrezentaci
             FROM prezentacije pz
             LEFT JOIN (SELECT i.prezentacija_id AS pid, MIN(i.pocetak) AS odrzana FROM izvodjenja i
                        WHERE i.status = 'ZAVRSENO' AND i.grupa_id IN (:grupe) GROUP BY i.prezentacija_id) x ON x.pid = pz.id
-            WHERE pz.predmet_id = :predmetId AND (x.pid IS NOT NULL OR pz.ispit IS NOT NULL)
+            WHERE pz.predmet_id = :predmetId
               AND EXISTS (SELECT 1 FROM fajlovi_prezentacije f WHERE f.prezentacija_id = pz.id)
-            ORDER BY""" + " " + NALOG_REDOSLED, nativeQuery = true)
+              AND (x.pid IS NOT NULL OR""" + " " + PRIPREMA_VIDLJIVA + ") ORDER BY " + NALOG_REDOSLED, nativeQuery = true)
     List<Otvorena> otvorene(@Param("predmetId") Long predmetId, @Param("grupe") Collection<Long> grupe);
 
     /**
@@ -151,4 +152,41 @@ public interface FajlPrezentacijeRepository extends JpaRepository<FajlPrezentaci
     String NALOG_REDOSLED = "x.pid IS NULL, x.odrzana DESC, "
             + "CASE WHEN x.pid IS NULL THEN pz.ispit_datum IS NULL END, CASE WHEN x.pid IS NULL THEN pz.ispit_datum END, "
             + "CASE WHEN x.pid IS NULL THEN pz.id END, pz.id DESC";
+
+    /**
+     * Najavljen, neotkazan ispit predmeta prezentacije {@code pz} za neku od grupa {@code :grupe}, sa testom tipa pripreme
+     * ({@code pz.ispit_tip_testa_id}); aliasi {@code ii} (ispit) i {@code it} (test ispita). Zakazivanje ispita, {@code T14}.
+     */
+    String ZAKAZAN_ISPIT = "ii.predmet_id = pz.predmet_id AND ii.grupa_id IN (:grupe) AND ii.najavljen IS NOT NULL "
+            + "AND ii.otkazan IS NULL AND it.tip_testa_id = pz.ispit_tip_testa_id";
+
+    /**
+     * <b>Jedino pravilo „priprema za ispit se vidi” (pravilo b, {@code T14})</b>: prezentacija ima oznaku {@code ispit} i (bez tipa
+     * testa) odmah, ili (sa tipom) kad postoji {@value #ZAKAZAN_ISPIT}; ostaje i kad ispit prođe, nestaje samo kad se jedini
+     * takav ispit otkaže.
+     */
+    String PRIPREMA_VIDLJIVA = "(pz.ispit IS NOT NULL AND (pz.ispit_tip_testa_id IS NULL OR EXISTS (SELECT 1 FROM ispiti ii "
+            + "JOIN ispit_testovi it ON it.ispit_id = ii.id WHERE " + ZAKAZAN_ISPIT + ")))";
+
+    /** Datum zakazanog ispita pripreme sa tipom: najbliži od {@code :danas}, inače poslednji; {@code NULL} kad ga nema. */
+    String DATUM_ZAKAZANOG = "COALESCE((SELECT MIN(ii.datum) FROM ispiti ii JOIN ispit_testovi it ON it.ispit_id = ii.id WHERE "
+            + ZAKAZAN_ISPIT + " AND ii.datum >= :danas), (SELECT MAX(ii.datum) FROM ispiti ii JOIN ispit_testovi it "
+            + "ON it.ispit_id = ii.id WHERE " + ZAKAZAN_ISPIT + "))";
+
+    /** Da li se priprema {@code prezentacijaId} vidi grupama {@code grupe} po pravilu b. */
+    @Query(value = "SELECT COUNT(*) FROM prezentacije pz WHERE pz.id = :prezentacijaId AND " + PRIPREMA_VIDLJIVA,
+            nativeQuery = true)
+    long pripremaVidljiva(@Param("prezentacijaId") Long prezentacijaId, @Param("grupe") Collection<Long> grupe);
+
+    /** Datum zakazanog ispita pripreme sa tipom za grupe studenta ({@value #DATUM_ZAKAZANOG}). */
+    @Query(value = "SELECT " + DATUM_ZAKAZANOG + " FROM prezentacije pz WHERE pz.id = :prezentacijaId", nativeQuery = true)
+    java.time.LocalDate datumZakazanog(@Param("prezentacijaId") Long prezentacijaId, @Param("grupe") Collection<Long> grupe,
+                                       @Param("danas") java.time.LocalDate danas);
+
+    /** Nastavniku: postoji li za pripremu sa tipom najavljen, neotkazan ispit tog tipa u predmetu (bilo koje grupe). */
+    @Query(value = """
+            SELECT COUNT(*) FROM prezentacije pz JOIN ispiti ii ON ii.predmet_id = pz.predmet_id
+            JOIN ispit_testovi it ON it.ispit_id = ii.id AND it.tip_testa_id = pz.ispit_tip_testa_id
+            WHERE pz.id = :prezentacijaId AND ii.najavljen IS NOT NULL AND ii.otkazan IS NULL""", nativeQuery = true)
+    long zakazanIspitPripreme(@Param("prezentacijaId") Long prezentacijaId);
 }

@@ -10,5 +10,6 @@ import java.time.LocalDate;
  * ispit (sa datumom) i datum ispita.
  */
 public record PrezentacijaPatch(Promena<String> naziv, Promena<String> opis, Promena<Tema> tema, Promena<Integer> vezba,
-                                Promena<String> ispit, Promena<LocalDate> ispitDatum) {
+                                Promena<String> ispit, Promena<LocalDate> ispitDatum,
+                                Promena<Long> ispitTipTestaId) {
 }
