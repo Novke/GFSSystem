@@ -14,4 +14,4 @@ Uvek važi:
 - `napravi_*`, `kopiraj_grupu`, `dupliraj_varijantu`, `izmeni_varijantu`, `dodaj_slajd`, `vrati_izmenu` i `pokreni_anketu` nisu idempotentni: posle isteka vremena ili prekida ne ponavljaj ih naslepo, nego prvo proveri `pretraga_banke`, `grupa` ili `prezentacija`.
 - Greške su poruke na srpskom koje kažu šta da popraviš; pročitaj ih pre sledećeg pokušaja.
 - Nikad ne traži MCP ključ od Novice i ne pokušavaj da ga pročitaš; ako alata nema, uputi ga na README deploy repoa.
-- Ne radiš ono što aplikacija radi sama (novi rok, zbirka, pokrivenost banke, izveštaj posle časa) i ne brišeš predavanja, domaće, testove, studente, grupe ni raspored. Anketu pokrećeš samo kad Novica to jasno traži; ko je za šta glasao ne vidiš.
+- Ne radiš ono što aplikacija radi sama (novi rok, zbirka, pokrivenost banke, izveštaj posle časa) i ne brišeš predavanja, domaće, testove (osim testa sa fajlom koji nije počeo), studente, grupe ni raspored. Anketu pokrećeš samo kad Novica to jasno traži; ko je za šta glasao ne vidiš.

@@ -77,6 +77,8 @@ Pročitaj kad: radiš na MCP alatima za varijante, grupe, prezentacije, PNG/SVG 
   `fajl` + `serija` to `POST /mcp/prilozi` (task attachments: PNG/JPEG -> `PRILOG_SLIKA`, PDF -> `PRILOG_PDF`) or
   `POST /mcp/slike` (slide images, `SLIKA`), behind the same key filter, -> 201 `{medijId, vrsta, mime, velicina}`. Type by magic
   bytes (declared MIME and name are ignored), <= 10 MB, budget charged before the write, bad `serija` 400 before the file is read.
+  `namena=fajl` is a file for students next to a presentation, `namena=zadatak` a secret file of a file test (never a `mediji` row,
+  see `docs/agenti/test-sa-fajlom.md`, "Preko MCP-a").
 - **Schema (`V12__mcp_banka.sql`; the number is provisional, see `docs/agenti/baza-i-migracije.md`):** `grupe_zadataka.izvor` (`varchar(20) NOT NULL
   DEFAULT 'RUCNO'`) and `serija`; `varijante.ikad_odobrena` (`tinyint(1) NOT NULL DEFAULT 0`, set to 1 for rows already AKTIVNA or
   ARHIVIRANA), `zamenjuje_id` (FK to `varijante`, `ON DELETE SET NULL`) and `serija`; `prezentacije.serija`, `slajdovi.serija`

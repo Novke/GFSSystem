@@ -35,6 +35,14 @@ public class McpLinkovi {
         return baza + "/banka/grupe/" + id;
     }
 
+    public String fajlZadatak(Long id) {
+        return baza + "/testovi/fajl-zadaci/" + id;
+    }
+
+    public String test(Long id) {
+        return baza + "/testovi/" + id;
+    }
+
     public String prezentacija(Long id) {
         return baza + "/prezentacije/" + id;
     }

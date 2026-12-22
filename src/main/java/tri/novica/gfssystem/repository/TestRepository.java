@@ -17,6 +17,8 @@ public interface TestRepository extends JpaRepository<Test, Long>, JpaSpecificat
 
     List<Test> findAllByGrupaIdAndPredmetIdOrderByDatumAsc(Long gId, Long pId);
 
+    List<Test> findByFajlZadatakIdAndGrupaIdAndDatumOrderById(Long fajlZadatakId, Long grupaId, java.time.LocalDate datum);
+
     /** Zaključava red testa (SELECT ... FOR UPDATE) do kraja transakcije: izvlačenje, raspodela i tok online testa idu redom. */
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from Test t where t.id = :id")

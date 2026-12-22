@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import tri.novica.gfssystem.exceptions.SystemException;
 import tri.novica.gfssystem.mcp.servis.McpBanka;
+import tri.novica.gfssystem.mcp.servis.McpFajlTest;
 import tri.novica.gfssystem.mcp.servis.McpFajlovi;
 import tri.novica.gfssystem.mcp.servis.McpMedij;
 import tri.novica.gfssystem.mcp.servis.McpPrezentacije;
@@ -34,23 +35,27 @@ public class McpUploadRest {
     private final McpBanka banka;
     private final McpPrezentacije prezentacije;
     private final McpFajlovi fajlovi;
+    private final McpFajlTest fajlTest;
 
-    public McpUploadRest(McpBanka banka, McpPrezentacije prezentacije, McpFajlovi fajlovi) {
+    public McpUploadRest(McpBanka banka, McpPrezentacije prezentacije, McpFajlovi fajlovi, McpFajlTest fajlTest) {
         this.banka = banka;
         this.prezentacije = prezentacije;
         this.fajlovi = fajlovi;
+        this.fajlTest = fajlTest;
     }
 
     /**
      * Po {@code namena}: {@code prilog} (podrazumevano) je prilog zadatka banke (PNG, JPEG, PDF) za {@code prilozi}
      * varijante; {@code fajl} je fajl za studente uz prezentaciju (DOCX, XLSX, PPTX, PDF, ZIP, HTML; vrsta
-     * {@code FAJL_PREZENTACIJE}), pa ga {@code dodaj_fajl} veže za prezentaciju. Nijedan nije javan. Ista putanja, bez nove
-     * MCP putanje; nepoznata namena je 400.
+     * {@code FAJL_PREZENTACIJE}), pa ga {@code dodaj_fajl} veže za prezentaciju; {@code zadatak} je definicija
+     * ({@code .json}), početni {@code .docx} ili rešenje testa sa fajlom, privremeno i samo u memoriji ({@code uvezi_fajl_zadatak}
+     * ga troši). Nijedan nije javan. Ista
+     * putanja, bez nove MCP putanje; nepoznata namena je 400.
      */
     @PostMapping(path = "/prilozi", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    public McpMedij prilog(@RequestParam("fajl") MultipartFile fajl, @RequestParam(required = false) String serija,
-                           @RequestParam(required = false) String namena) {
+    public Record prilog(@RequestParam("fajl") MultipartFile fajl, @RequestParam(required = false) String serija,
+                         @RequestParam(required = false) String namena) {
         String s = Serija.proveri(serija);
         if (namena == null || namena.equals("prilog")) {
             return banka.sacuvajPrilog(bajtovi(fajl), fajl.getOriginalFilename(), s);
@@ -58,7 +63,10 @@ public class McpUploadRest {
         if (namena.equals("fajl")) {
             return fajlovi.sacuvajFajl(bajtovi(fajl), fajl.getOriginalFilename(), s);
         }
-        throw new SystemException("Nepoznata namena: dozvoljeno je `prilog` ili `fajl`.", HttpStatus.BAD_REQUEST);
+        if (namena.equals("zadatak")) {
+            return fajlTest.otpremi(bajtovi(fajl), fajl.getOriginalFilename(), s);
+        }
+        throw new SystemException("Nepoznata namena: dozvoljeno je `prilog`, `fajl` ili `zadatak`.", HttpStatus.BAD_REQUEST);
     }
 
     /** Slika slajda ili pitanja (PNG, JPEG, GIF, WebP), vrsta {@code SLIKA}. */

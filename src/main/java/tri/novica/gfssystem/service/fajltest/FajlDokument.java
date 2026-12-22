@@ -23,14 +23,18 @@ public record FajlDokument(String naziv, byte[] sadrzaj) {
     private static final byte[] PDF = "%PDF-".getBytes(StandardCharsets.US_ASCII);
 
     public static FajlDokument iz(MultipartFile fajl) {
-        if (fajl == null || fajl.isEmpty()) throw new SystemException(MedijService.PRAZAN_FAJL, HttpStatus.BAD_REQUEST);
-        String ime = fajl.getOriginalFilename() == null ? "" : fajl.getOriginalFilename();
-        ime = ime.substring(Math.max(ime.lastIndexOf('/'), ime.lastIndexOf('\\')) + 1);
+        if (fajl == null) throw new SystemException(MedijService.PRAZAN_FAJL, HttpStatus.BAD_REQUEST);
         try {
-            return new FajlDokument(MedijService.nazivIzUploada(ime), fajl.getBytes());
+            return iz(fajl.getOriginalFilename(), fajl.getBytes());
         } catch (IOException e) {
             throw new UncheckedIOException("Fajl nije pročitan.", e);
         }
+    }
+
+    static FajlDokument iz(String original, byte[] sadrzaj) {
+        if (sadrzaj == null || sadrzaj.length == 0) throw new SystemException(MedijService.PRAZAN_FAJL, HttpStatus.BAD_REQUEST);
+        String ime = original == null ? "" : original;
+        return new FajlDokument(MedijService.nazivIzUploada(ime.substring(Math.max(ime.lastIndexOf('/'), ime.lastIndexOf('\\')) + 1)), sadrzaj);
     }
 
     public String sha256() {
