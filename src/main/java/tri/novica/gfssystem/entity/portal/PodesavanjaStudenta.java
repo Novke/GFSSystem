@@ -37,6 +37,9 @@ public class PodesavanjaStudenta {
     /** Push brze ankete (V27, podrazumevano da); zvono za ankete grupe nema prekidač. */
     @Column(name = "push_ankete", nullable = false)
     private boolean pushAnkete = true;
+    /** Push o ispitima (V38: najava, promena, smena, otkazivanje; podrazumevano da); zvono ispita nema prekidač. */
+    @Column(name = "push_ispiti", nullable = false)
+    private boolean pushIspiti = true;
     @Column(name = "zvono_otvoreno")
     private LocalDateTime zvonoOtvoreno;
     @Column(nullable = false)

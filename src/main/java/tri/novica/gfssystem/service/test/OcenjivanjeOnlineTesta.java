@@ -12,6 +12,7 @@ import tri.novica.gfssystem.entity.test.TestPrimerakZadatak;
 import tri.novica.gfssystem.repository.PolaganjeRepository;
 import tri.novica.gfssystem.repository.test.TestIspravkaRepository;
 import tri.novica.gfssystem.repository.test.TestPrimerakZadatakRepository;
+import tri.novica.gfssystem.service.fajltest.OcenjivanjeFajlTesta;
 
 import java.util.*;
 
@@ -28,6 +29,7 @@ public class OcenjivanjeOnlineTesta {
     private final TestIspravkaRepository ispravkaRepository;
     private final PolaganjeRepository polaganjeRepository;
     private final PotvrdaIdentiteta potvrda;
+    private final OcenjivanjeFajlTesta fajl;
 
     /** Važeće ispravke testa po varijanti; poslednja KLJUC ispravka polja pobeđuje. */
     public Map<Long, BodovanjeZadatka.Ispravke> ispravke(Long testId) {
@@ -87,8 +89,13 @@ public class OcenjivanjeOnlineTesta {
         return z.getPoeni() == null ? 0 : z.getPoeni();
     }
 
-    /** Oceni sve zadatke primerka i upiši polaganje. */
+    /** Oceni sve zadatke primerka (test sa fajlom: zahteve iz predatog fajla) i upiši polaganje. */
     public void oceni(Test test, TestPrimerak p, Map<Long, BodovanjeZadatka.Ispravke> ispravke) {
+        if (test.isFajl()) {
+            fajl.oceni(test, p);
+            upisiPolaganje(test, p);
+            return;
+        }
         List<TestPrimerakZadatak> zadaci = zadatakRepository.zaPrimerakForUpdate(p.getId());
         for (TestPrimerakZadatak z : zadaci) {
             oceniZadatak(z, ispravke.getOrDefault(z.getVarijantaId(), BodovanjeZadatka.Ispravke.NEMA));

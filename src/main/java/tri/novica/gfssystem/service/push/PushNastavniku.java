@@ -86,7 +86,9 @@ public class PushNastavniku {
                 if (!ukljucenoNovaTransakcija(d.vrsta())) {
                     return;
                 }
-                int n = posiljalac.nastavniku(PushTekstovi.nastavniku(d.vrsta(), d.termin(), d.broj(), d.prag()), TTL, true);
+                PushPoruka p = d.vrsta() == VrstaObavestenja.ULAZ_VAN_SMENE ? PushTekstovi.ulazVanSmene(d.ispit(), d.ispitId())
+                        : PushTekstovi.nastavniku(d.vrsta(), d.termin(), d.broj(), d.prag());
+                int n = posiljalac.nastavniku(p, TTL, true);
                 if (n > 0) {
                     log.info("Push nastavniku stavljen u red, vrsta={}, poruka={}", d.vrsta(), n);
                 }

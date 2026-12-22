@@ -28,6 +28,7 @@ import tri.novica.gfssystem.validation.TestPP;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import tri.novica.gfssystem.service.fajltest.BrisanjeFajlova;
 import tri.novica.gfssystem.service.test.OnlineTestPravila;
 import tri.novica.gfssystem.dto.test.online.StanjeOnline;
 
@@ -49,6 +50,7 @@ public class TestService {
     private final ModelMapper mapper;
     private final TestPP testPP;
     private final OnlineTestPravila online;
+    private final BrisanjeFajlova brisanjeFajlova;
 
     public TipTestaInfo createTipTesta(CreateTipTestaCmd cmd) {
         Predmet predmet = predmetRepository.findById(cmd.getPredmetId())
@@ -247,6 +249,7 @@ public class TestService {
         Test test = testRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new SystemException("Test ne postoji! ID = " + id, 404));
         online.proveriBrisanje(test);
+        brisanjeFajlova.obrisiZaTest(test);
         testRepository.delete(test);
     }
 

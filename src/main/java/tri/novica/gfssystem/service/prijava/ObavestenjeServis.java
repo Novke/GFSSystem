@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import tri.novica.gfssystem.config.NastavnikSvojstva;
 import tri.novica.gfssystem.dto.prijava.BrojObavestenjaInfo;
@@ -344,6 +345,56 @@ public class ObavestenjeServis {
                 NASLOV_MNOGO_NAJAVA, teloMnogoNajava(t, broj, prag),
                 Math.min(CEKANJE_BRAVE_MEJL_PREVISE_S, cekanjeBraveMejlS));
         return true;
+    }
+
+    /**
+     * Zahtev za ulaz van smene ispita (spec zakazivanja ispita 6): jedno obaveštenje {@code ULAZ_VAN_SMENE} po zahtevu (ključ
+     * {@code ULAZ_VAN_SMENE:<zahtevId>}), sa studentom (ime i indeks se vide u zvonu) i podacima ispita; push nastavniku ide preko
+     * {@link NovoObavestenje} bez imena. Bez mejla nastavniku (nastavnik je u učionici). Zove se u transakciji zahteva.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void ulazVanSmene(Student student, long zahtevId, long ispitId, String nazivIspita, Map<String, Object> podaci) {
+        String kljuc = kljucUlaza(zahtevId);
+        if (obavestenja.existsByKljuc(kljuc)) {
+            return;
+        }
+        Map<String, Object> p = new LinkedHashMap<>(podaci);
+        p.put("ispitId", ispitId);
+        p.put("zahtevId", zahtevId);
+        p.put("ispit", nazivIspita);
+        Obavestenje o = new Obavestenje();
+        o.setVrsta(VrstaObavestenja.ULAZ_VAN_SMENE);
+        o.setStudent(student);
+        o.setKljuc(kljuc);
+        o.setPodaci(JSON.writeValueAsString(p));
+        o.setKreirano(LocalDateTime.now(clock));
+        obavestenja.save(o);
+        dogadjaji.publishEvent(new NovoObavestenje(VrstaObavestenja.ULAZ_VAN_SMENE, null, 0, 0, nazivIspita, ispitId));
+        log.info("Obaveštenje 'ulaz van smene' napravljeno, zahtev={}, ispit={}, student={}", zahtevId, ispitId, student.getId());
+    }
+
+    /** Zahtev koji čeka je promenio smenu: isti red obaveštenja dobija nove podatke, bez novog push-a i bez izmene „pročitano”. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void osveziUlazVanSmene(long zahtevId, Map<String, Object> podaci) {
+        obavestenja.findByKljuc(kljucUlaza(zahtevId)).filter(o -> o.getReseno() == null).ifPresent(o -> {
+            Map<String, Object> p = JSON.readValue(o.getPodaci(), new TypeReference<LinkedHashMap<String, Object>>() {});
+            p.putAll(podaci);
+            String novi = JSON.writeValueAsString(p);
+            if (!novi.equals(o.getPodaci())) {
+                o.setPodaci(novi);
+                obavestenja.save(o);
+            }
+        });
+    }
+
+    /** Rešava obaveštenje zahteva za ulaz (pušten, odbijen ili istekao); vraća koliko ih je rešeno (0 ili 1). */
+    @Transactional
+    public int resiUlazVanSmene(long zahtevId) {
+        return obavestenja.resiPoKljucu(kljucUlaza(zahtevId), LocalDateTime.now(clock));
+    }
+
+    static String kljucUlaza(long zahtevId) {
+        return "ULAZ_VAN_SMENE:" + zahtevId;
     }
 
     /** Rešava obaveštenje {@code MNOGO_NAJAVA} termina (otkazan termin); vraća koliko ih je rešeno (0 ili 1). */

@@ -165,9 +165,11 @@ public class PrezentacijaAlati {
 
     @McpTool(name = "izmeni_prezentaciju", description = "Delimična izmena prezentacije (i Novicine): `naziv`, `opis`, `tema` "
             + "(`NACRT`, `BELA`, `PAPIR`, `TAMNA`, `PONOC`, `FAKULTET`), `vezba` (0-99), `ispit` (naziv ispita za koji je "
-            + "prezentacija priprema, 1-80 znakova, npr. `1. kolokvijum`) i `ispitDatum` (`YYYY-MM-DD`, samo uz `ispit`); "
+            + "prezentacija priprema, 1-80 znakova, npr. `1. kolokvijum`), `ispitDatum` (`YYYY-MM-DD`, samo uz `ispit`) i "
+            + "`ispitTipTestaId` (tip testa pripreme, samo uz `ispit`); "
             + "izostavljeno ostaje, `null` briše `opis`, `vezba`, `ispitDatum`, a `ispit: null` skida oznaku zajedno sa datumom. "
-            + "Fajlovi pripreme za ispit se odmah vide svim studentima predmeta, slajdovi tek posle izvođenja sa grupom. "
+            + "Fajlovi pripreme za ispit se vide studentima predmeta odmah (uz tip testa tek kad je ispit tog tipa najavljen), "
+            + "slajdovi tek posle izvođenja sa grupom. "
             + "Podešavanja izvođenja menja Novica. Prezentacija koja se upravo izvodi se ne menja. Vraća `{prezentacija, link}`.",
             annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = true, idempotentHint = true,
                     openWorldHint = false))
@@ -182,14 +184,18 @@ public class PrezentacijaAlati {
             @McpToolParam(description = "Naziv ispita za koji je prezentacija priprema, 1-80 znakova; `null` skida oznaku "
                     + "(i datum).", required = false) String ispit,
             @McpToolParam(description = "Datum ispita `YYYY-MM-DD`, samo uz `ispit`; `null` briše datum.", required = false)
-            String ispitDatum) {
+            String ispitDatum,
+            @McpToolParam(description = "Tip testa pripreme (id iz `ispiti` ili `testovi`), samo uz `ispit`: priprema se "
+                    + "studentima vidi tek kad je najavljen ispit sa testom tog tipa; `null` briše (vidi se odmah).",
+                    required = false) Long ispitTipTestaId) {
         return McpGreske.izvrsi("izmeni_prezentaciju", serija, poziv -> {
             poziv.id("prezentacija", prezentacijaId);
             McpPatch patch = McpPatch.iz(zahtev);
             PrezentacijaInfo p = prezentacije.izmeniPrezentaciju(prezentacijaId, new PrezentacijaPatch(
                     patch.promena("naziv", String.class, false), patch.promena("opis", String.class, true),
                     patch.promena("tema", Tema.class, false), patch.promena("vezba", Integer.class, true),
-                    patch.promena("ispit", String.class, true), patch.datum("ispitDatum")), serija);
+                    patch.promena("ispit", String.class, true), patch.datum("ispitDatum"),
+                    patch.promena("ispitTipTestaId", Long.class, true)), serija);
             return odgovor.json(new PrezentacijaSaLinkom(p, linkovi.prezentacija(p.id())));
         });
     }

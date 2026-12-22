@@ -6,6 +6,7 @@ import tri.novica.gfssystem.mcp.servis.McpStudenti;
 import tri.novica.gfssystem.mcp.servis.McpBanka;
 import tri.novica.gfssystem.mcp.servis.McpFajlovi;
 import tri.novica.gfssystem.mcp.servis.McpOcene;
+import tri.novica.gfssystem.mcp.servis.McpIspiti;
 import tri.novica.gfssystem.mcp.servis.McpIzvodjenja;
 import tri.novica.gfssystem.mcp.servis.McpKontekst;
 import tri.novica.gfssystem.mcp.servis.McpNastava;
@@ -58,6 +59,10 @@ class McpFasadeTest {
                     "poredjajPrecice(List, String)", "istorija(Long, Long, Long)",
                     "pokreni(PokreniAnketuCmd, String, Integer, String)", "zatvori(Long, String)",
                     "prikaziRezultat(Long, Boolean, String)")),
+            Map.entry(McpIspiti.class, Set.of("lista(Long, Integer)", "ispit(Long)",
+                    "sacuvaj(Long, SacuvajIspitCmd, String)", "najavi(Long, Boolean, String)", "rasporedi(Long, String)",
+                    "objaviRaspored(Long, Boolean, String)",
+                    "premesti(Long, Long, Long, List, Boolean, String)")),
             Map.entry(McpNastava.class, Set.of("predavanja(Long, Long, Integer, Boolean, String, Integer)",
                     "predavanje(Long, DeoPredavanja)",
                     "zapocniPredavanje(Long, Long, String)", "zavrsiPredavanje(Long, String)",

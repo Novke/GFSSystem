@@ -50,18 +50,22 @@ public class PotvrdaIdentiteta {
 
     /**
      * Primerci povezani sa ovim (isti student, drugi online test istog dana, isti aktivni uređaj RACUNAR), bez njega samog;
-     * redom po id-ju, da ih svi pozivaoci zaključavaju istim redom.
+     * test pa primerak, redom po id-ju testa: tim redom ih zaključavaju i ulaz studenta i potvrda nastavnika.
      */
-    public List<Long> povezani(TestPrimerak p) {
-        if (p.getAktivniUredjajId() == null) return List.of();
-        return jdbc.queryForList("""
-                SELECT q.id FROM test_primerci p
+    public SortedMap<Long, Long> povezani(Long primerakId) {
+        SortedMap<Long, Long> r = new TreeMap<>();
+        jdbc.query("""
+                SELECT q.test_id, q.id FROM test_primerci p
                   JOIN testovi t ON t.id = p.test_id
                   JOIN studentski_uredjaji u ON u.id = p.aktivni_uredjaj_id AND u.nacin = 'RACUNAR'
                   JOIN test_primerci q ON q.student_id = p.student_id AND q.aktivni_uredjaj_id = p.aktivni_uredjaj_id
                                       AND q.id <> p.id
                   JOIN testovi tq ON tq.id = q.test_id AND tq.datum = t.datum AND tq.nacin = 'ONLINE'
-                WHERE p.id = :id ORDER BY q.id""", new MapSqlParameterSource("id", p.getId()), Long.class);
+                WHERE p.id = :id""", new MapSqlParameterSource("id", primerakId),
+                rs -> {
+                    r.put(rs.getLong(1), rs.getLong(2));
+                });
+        return r;
     }
 
     private Map<Long, LocalDateTime> nasledjeno(List<Long> ids) {

@@ -55,6 +55,8 @@ public class CiscenjePrijave {
     static final Duration STUDENTSKA_OBAVESTENJA = Duration.ofDays(90);
     static final Period POSLE_CASA = Period.ofDays(60);
     static final int VELICINA_GRUPE = 5000;
+    /** Zahtevi za ulaz van smene ispita se čuvaju ovoliko. */
+    static final Duration ZAHTEVI_ZA_ULAZ = Duration.ofDays(180);
 
     /** Koliko je redova obrisano po tabelama. */
     public record Obrisano(int pokusaji, int kodovi, int ltiStanja, int ltiPovezivanja, int nastavnickeSesije,
@@ -113,8 +115,31 @@ public class CiscenjePrijave {
         LocalDateTime pozivi = sada.minus(POZIVI);
         int poziva = brisi("pozivi_studenata",
                 "delete from pozivi_studenata where istice < ? or (iskoriscen is not null and iskoriscen < ?)", pozivi, pozivi);
-        log.info("Čišćenje prijave: {}, zabrane_gostiju={}, prijave_racunara={}, pozivi_studenata={}", o, zabrane, racunari, poziva);
+        int zahtevi = zahteviZaUlaz(sada);
+        log.info("Čišćenje prijave: {}, zabrane_gostiju={}, prijave_racunara={}, pozivi_studenata={}, "
+                + "ispit_zahtevi={}", o, zabrane, racunari, poziva, zahtevi);
         return o;
+    }
+
+    /**
+     * Zahtevi za ulaz van smene ispita (dopuna ugovora zakazivanja ispita 6): otvoreni iz prethodnih dana postaju ZATVOREN (niko
+     * ih nije odbio; posle dana ispita student nema šta da čeka) i njihova obaveštenja nastavniku se rešavaju; zahtevi stariji od
+     * 180 dana se brišu. Vraća broj izmenjenih i obrisanih zahteva.
+     */
+    private int zahteviZaUlaz(LocalDateTime sada) {
+        LocalDateTime danas = sada.toLocalDate().atStartOfDay();
+        try {
+            jdbc.update("""
+                    update obavestenja o join ispit_zahtevi z on o.kljuc = concat('ULAZ_VAN_SMENE:', z.id)
+                    set o.reseno = ?, o.procitano = coalesce(o.procitano, ?)
+                    where o.reseno is null and z.stanje = 'CEKA' and z.kreirano < ?""", sada, sada, danas);
+            int zatvoreno = jdbc.update(
+                    "update ispit_zahtevi set stanje = 'ZATVOREN', resen = ? where stanje = 'CEKA' and kreirano < ?", sada, danas);
+            return zatvoreno + brisi("ispit_zahtevi", "delete from ispit_zahtevi where kreirano < ?", sada.minus(ZAHTEVI_ZA_ULAZ));
+        } catch (RuntimeException e) {
+            log.error("Čišćenje zahteva za ulaz nije uspelo: {}", e.getClass().getSimpleName());
+            return 0;
+        }
     }
 
     /** Briše u grupama dok grupa nije puna; vraća ukupno obrisano (0 i uz zapis u log ako korak padne). */

@@ -52,6 +52,9 @@ public class Test {
     /** Šablon iz kog je test napravljen (FK SET NULL: brisanje šablona ostavlja prepis stavki na testu). */
     @Column(name = "sablon_id")
     private Long sablonId;
+    /** Zadatak testa sa fajlom (test iz Worda); {@code null} = običan online test ili papir. */
+    @Column(name = "fajl_zadatak_id")
+    private Long fajlZadatakId;
     @Enumerated(EnumType.STRING) @JdbcTypeCode(SqlTypes.VARCHAR) @Column(length = 20)
     private RezimTesta rezim;
     private Integer trajanjeMin;
@@ -74,9 +77,20 @@ public class Test {
     /** Student vidi poene po zadatku i šta mu je netačno, bez tačnih odgovora (spec 24.4). */
     @Column(nullable = false)
     private boolean prikazNetacnih = true;
+    /** Smena ispita iz koje je test napravljen (V38, {@code null} = test van ispita); par sa {@link #ispitTestId} je jedinstven. */
+    @Column(name = "ispit_smena_id")
+    private Long ispitSmenaId;
+    /** Test ispita iz kog je test napravljen (V38, {@code null} = test van ispita). */
+    @Column(name = "ispit_test_id")
+    private Long ispitTestId;
 
     public boolean isOnline() {
         return nacin == NacinTesta.ONLINE;
+    }
+
+    /** Test sa fajlom: online test bez zadataka iz banke, student predaje {@code .docx}. */
+    public boolean isFajl() {
+        return fajlZadatakId != null;
     }
 
     @Override

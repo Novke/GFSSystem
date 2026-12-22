@@ -47,6 +47,12 @@ public class Prezentacija {
     /** Datum ispita (V31), nije obavezan; postoji samo uz {@link #ispit}. */
     @Column
     private LocalDate ispitDatum;
+    /**
+     * Tip testa pripreme (V38, T14, samo uz {@link #ispit}): sa njim se priprema studentu vidi tek kad postoji najavljen,
+     * neotkazan ispit njegove grupe sa testom tog tipa ({@code PristupFajlovima}); {@code null} = vidi se odmah, kao pre V38.
+     */
+    @Column(name = "ispit_tip_testa_id")
+    private Long ispitTipTestaId;
     @Column(nullable = false)
     private LocalDateTime kreirano;
     @Column(nullable = false)

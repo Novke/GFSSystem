@@ -559,6 +559,7 @@ class PristupMatricaTest {
             "GET /public/nalog/racunar/zahtev",
             "GET /public/nalog/racunar/{token}",
             "POST /public/nalog/racunar/{token}/odobri",
+            "GET /public/nalog/ispiti/ulaz",
             "GET /public/nalog/testovi",
             "GET /public/nalog/testovi/{testId}",
             "POST /public/nalog/testovi/{testId}/ulaz",
@@ -566,6 +567,10 @@ class PristupMatricaTest {
             "POST /public/nalog/testovi/{testId}/predaj",
             "POST /public/nalog/testovi/{testId}/dogadjaj",
             "GET /public/nalog/testovi/{testId}/rezultat",
+            "GET /public/nalog/testovi/{testId}/fajl/pocetni",
+            "POST /public/nalog/testovi/{testId}/fajl",
+            "GET /public/nalog/testovi/{testId}/fajl/predati/{fajlId}",
+            "POST /public/nalog/testovi/{testId}/fajl/zahtevi/{rb}/zalba",
             "GET /public/nalog/predmeti/{id}/testovi");
 
     /**

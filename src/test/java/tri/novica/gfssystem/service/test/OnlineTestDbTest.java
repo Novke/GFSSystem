@@ -1228,6 +1228,257 @@ class OnlineTestDbTest {
         oko(sada.plusMinutes(10), c.rokMs(), "Ceca ima punih 10 min teorije");
     }
 
+    // ---------------------------------------------------------------- više otvorenih testova: student bira (22.12.2026)
+
+    /** Dva testa sa otvorenim ulazom; {@code pokrenut}: koji od njih je nastavnik pokrenuo. */
+    record Dva(long cekaonica, long pokrenut) {}
+
+    /** Stari test čeka početak, nov je pokrenut (redosled id-jeva po izboru: ulaz ne sme da zavisi od njega). */
+    Dva cekaIPokrenut(boolean pokrenutPrvi) {
+        OnlineTest a = napraviPodrazumevano(LocalDate.now());
+        OnlineTest b = napraviPodrazumevano(LocalDate.now(), tipTeorija);
+        for (OnlineTest t : List.of(a, b)) online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        Dva d = pokrenutPrvi ? new Dva(b.testId(), a.testId()) : new Dva(a.testId(), b.testId());
+        online.pokreni(d.pokrenut());
+        return d;
+    }
+
+    PolaganjeStudenta udji(long student, long uredjaj, long test) {
+        return polaganje.ulaz(student, uredjaj, test, new UlazCmd(null, false), "1.1.1.1");
+    }
+
+    TestNaNalogu naSpisku(long student, long test) {
+        return polaganje.spisak(student).stream().filter(x -> x.testId() == test).findFirst().orElseThrow();
+    }
+
+    String dogadjaji(long test, long student) {
+        return String.join(",", jdbc.queryForList("select d.vrsta from test_dogadjaji d join test_primerci p on p.id = d.primerak_id "
+                + "where p.test_id = ? and p.student_id = ? order by d.id", String.class, test, student));
+    }
+
+    @Test
+    void spisakRazlikujeOtvorenUlazIPokrenutTest() {
+        Dva d = cekaIPokrenut(false);
+        long ana = studenti.get(0);
+        assertEquals(FazaTesta.ULAZ, naSpisku(ana, d.cekaonica()).faza());
+        assertFalse(naSpisku(ana, d.cekaonica()).pokrenut());
+        assertEquals(FazaTesta.ULAZ, naSpisku(ana, d.pokrenut()).faza());
+        assertTrue(naSpisku(ana, d.pokrenut()).pokrenut());
+        online.pokreni(d.cekaonica());
+        assertTrue(naSpisku(ana, d.cekaonica()).pokrenut());
+    }
+
+    @Test
+    void prelazakIzCekaoniceOslobadjaPrviTest() {
+        for (boolean pokrenutPrvi : new boolean[]{false, true}) {
+            Dva d = cekaIPokrenut(pokrenutPrvi);
+            long ana = studenti.get(0);
+            assertEquals(FazaTesta.CEKANJE, udji(ana, rA, d.cekaonica()).faza());
+            assertEquals(FazaTesta.U_TOKU, udji(ana, rA, d.pokrenut()).faza());
+            assertEquals("DODELJEN:-", stanjePrimerka(d.cekaonica(), ana));
+            assertEquals(FazaTesta.ULAZ, polaganje.stanje(ana, rA, d.cekaonica()).faza());
+            assertEquals("USAO,PRESAO", dogadjaji(d.cekaonica(), ana));
+            StudentKonzole red = red(online.konzola(d.cekaonica()), ana);
+            assertEquals(StanjePrimerkaKonzole.NIJE_USAO, red.stanje());
+            assertFalse(red.racunar());
+
+            // „Pokreni“ prvog: sat Ani ne kreće, a dok radi drugi u prvi ne može
+            online.pokreni(d.cekaonica());
+            assertNull(red(online.konzola(d.cekaonica()), ana).rokMs());
+            greska(409, PolaganjeOnlineTesta.radiDrugiTest(naSpisku(ana, d.pokrenut()).naziv()), () -> udji(ana, rA, d.cekaonica()));
+            assertEquals("DODELJEN:-", stanjePrimerka(d.cekaonica(), ana));
+
+            // posle predaje drugog, 20 min posle „Pokreni“: punih 30 min od ulaska
+            unazad(d.cekaonica(), 20);
+            polaganje.predaj(ana, rA, d.pokrenut());
+            LocalDateTime sada = LocalDateTime.now();
+            PolaganjeStudenta prvi = udji(ana, rA, d.cekaonica());
+            assertEquals(FazaTesta.U_TOKU, prvi.faza());
+            oko(sada.plusMinutes(30), prvi.rokMs(), "puno vreme od ulaska");
+            polaganje.predaj(ana, rA, d.cekaonica());
+        }
+    }
+
+    @Test
+    void drugaCekaonicaOslobadjaPrvu() {
+        OnlineTest a = napraviPodrazumevano(LocalDate.now());
+        OnlineTest b = napraviPodrazumevano(LocalDate.now(), tipTeorija);
+        for (OnlineTest t : List.of(a, b)) online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        long ana = studenti.get(0);
+        long bora = studenti.get(1);
+        udji(ana, rA, a.testId());
+        udji(bora, rB, a.testId());
+        udji(ana, rA, b.testId());
+        assertEquals("DODELJEN:-", stanjePrimerka(a.testId(), ana));
+        assertEquals("U_TOKU:-", stanjePrimerka(b.testId(), ana));
+        assertEquals("U_TOKU:-", stanjePrimerka(a.testId(), bora), "tuđa čekaonica se ne dira");
+        // ponovljen ulaz u isti test ne menja ništa
+        udji(ana, rA, b.testId());
+        assertEquals("USAO", dogadjaji(b.testId(), ana));
+    }
+
+    @Test
+    void odbijenUlazNeOslobadjaCekaonicu() {
+        OnlineTest a = napraviPodrazumevano(LocalDate.now());
+        OnlineTest b = napraviPodrazumevano(LocalDate.now(), tipTeorija);
+        online.otvoriUlaz(a.testId(), new OtvoriUlazCmd(false));
+        online.otvoriUlaz(b.testId(), new OtvoriUlazCmd(true));
+        long ana = studenti.get(0);
+        udji(ana, rA, a.testId());
+        greska(403, PolaganjeOnlineTesta.POGRESAN_KOD, () -> udji(ana, rA, b.testId()));
+        assertEquals("U_TOKU:-", stanjePrimerka(a.testId(), ana));
+    }
+
+    /** Potvrđen indeks u čekaonici važi i na testu na koji je prešao, i posle povratka; povlačenje važi za oba. */
+    @Test
+    void potvrdaIndeksaPrezivljavaPrelazak() {
+        Dva d = cekaIPokrenut(false);
+        long ana = studenti.get(0);
+        udji(ana, rA, d.cekaonica());
+        online.identitet(d.cekaonica(), red(online.konzola(d.cekaonica()), ana).primerakId(), new IdentitetCmd(true, null));
+        assertTrue(udji(ana, rA, d.pokrenut()).identitetPotvrdjen());
+        polaganje.predaj(ana, rA, d.pokrenut());
+        assertTrue(udji(ana, rA, d.cekaonica()).identitetPotvrdjen());
+        assertEquals("USAO,IDENTITET_POTVRDJEN,PRESAO,USAO", dogadjaji(d.cekaonica(), ana));
+        online.identitet(d.pokrenut(), red(online.konzola(d.pokrenut()), ana).primerakId(), new IdentitetCmd(false, null));
+        assertNull(red(online.konzola(d.cekaonica()), ana).identitetPotvrdjen());
+    }
+
+    @Test
+    void povratakSaDrugogRacunaraJePromenaUredjaja() {
+        Dva d = cekaIPokrenut(false);
+        long ana = studenti.get(0);
+        udji(ana, rA, d.cekaonica());
+        udji(ana, rA, d.pokrenut());
+        polaganje.predaj(ana, rA, d.pokrenut());
+        udji(ana, rA2, d.cekaonica());
+        assertEquals(1, red(online.konzola(d.cekaonica()), ana).promenaUredjaja());
+    }
+
+    @Test
+    void istekaoTestNeBraniDrugi() {
+        Dva d = cekaIPokrenut(false);
+        online.pokreni(d.cekaonica());
+        long ana = studenti.get(0);
+        udji(ana, rA, d.pokrenut());
+        unazad(d.pokrenut(), 31);
+        assertEquals(FazaTesta.U_TOKU, udji(ana, rA, d.cekaonica()).faza());
+        assertEquals("PREDAT:ISTEK", stanjePrimerka(d.pokrenut(), ana));
+    }
+
+    /** Test je predat greškom i računar je već u čekaonici sledećeg: „Vrati“ prvog oslobađa čekaonicu, da ne teku dva sata. */
+    @Test
+    void vracenTestOslobadjaCekaonicu() {
+        Dva d = cekaIPokrenut(true);
+        long ana = studenti.get(0);
+        udji(ana, rA, d.pokrenut());
+        polaganje.predaj(ana, rA, d.pokrenut());
+        udji(ana, rA, d.cekaonica());
+        online.vrati(d.pokrenut(), red(online.konzola(d.pokrenut()), ana).primerakId());
+        assertEquals("U_TOKU:-", stanjePrimerka(d.pokrenut(), ana));
+        assertEquals("DODELJEN:-", stanjePrimerka(d.cekaonica(), ana));
+        assertEquals(FazaTesta.U_TOKU, polaganje.stanje(ana, rA, d.pokrenut()).faza());
+    }
+
+    /** Dva računara istog studenta u isto vreme u dva testa, dok nastavnik potvrđuje indeks: bez deadlock-a, uvek u jednom testu. */
+    @Test
+    void istovremeniUlaziUDvaTesta() throws Exception {
+        OnlineTest a = napraviPodrazumevano(LocalDate.now());
+        OnlineTest b = napraviPodrazumevano(LocalDate.now(), tipTeorija);
+        for (OnlineTest t : List.of(a, b)) {
+            online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+            online.pokreni(t.testId());
+        }
+        long ana = studenti.get(0);
+        long pb = red(online.konzola(b.testId()), ana).primerakId();
+        ExecutorService ex = Executors.newFixedThreadPool(3);
+        try {
+            for (int krug = 0; krug < 25; krug++) {
+                jdbc.update("update test_primerci set stanje = 'DODELJEN', usao = null, aktivni_uredjaj_id = ? where student_id = ?", rA, ana);
+                CountDownLatch start = new CountDownLatch(1);
+                List<Future<String>> f = new ArrayList<>();
+                for (long test : List.of(a.testId(), b.testId())) f.add(ex.submit(() -> {
+                    start.await();
+                    try {
+                        return udji(ana, rA, test).faza().name();
+                    } catch (SystemException e) {
+                        return String.valueOf(e.getCode());
+                    }
+                }));
+                f.add(ex.submit(() -> {
+                    start.await();
+                    online.identitet(b.testId(), pb, new IdentitetCmd(false, null));
+                    return "potvrda";
+                }));
+                start.countDown();
+                List<String> ishodi = new ArrayList<>();
+                for (Future<String> x : f) ishodi.add(x.get(30, TimeUnit.SECONDS));
+                Collections.sort(ishodi);
+                assertEquals(List.of("409", "U_TOKU", "potvrda"), ishodi, "krug " + krug);
+                assertEquals(1, jdbc.queryForObject("select count(*) from test_primerci where student_id = ? and stanje = 'U_TOKU'",
+                        Integer.class, ana));
+            }
+        } finally {
+            ex.shutdownNow();
+        }
+    }
+
+    LocalDateTime istice(long uredjaj) {
+        return jdbc.queryForObject("select istice from studentski_uredjaji where id = ?", LocalDateTime.class, uredjaj);
+    }
+
+    /**
+     * Stejdžing 22.12.2026: nastavnik je završio stari test (drugi datum), a studentu se usred novog testa ugasila sesija računara.
+     * Sesija se ne skraćuje dok student ima bilo koji nepredat test sa otvorenim ulazom; test drugog dana u pripremi je ne drži.
+     */
+    @Test
+    void zavrsetakStarogTestaNeGasiRacunarUsredDrugog() {
+        LocalDate danas = LocalDate.now();
+        OnlineTest stari = napraviPodrazumevano(danas.minusDays(13));
+        OnlineTest nov = napraviPodrazumevano(danas, tipTeorija);
+        napraviPodrazumevano(danas.plusDays(7));   // u pripremi, drugi datum
+        for (OnlineTest t : List.of(stari, nov)) online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        long ana = studenti.get(0);
+        long bora = studenti.get(1);
+        online.pokreni(nov.testId());
+        udji(ana, rA, nov.testId());
+        udji(bora, rB, nov.testId());
+        polaganje.predaj(bora, rB, nov.testId());
+        LocalDateTime uskoro = LocalDateTime.now().plusHours(1);
+
+        online.zavrsi(stari.testId());
+        assertTrue(istice(rA).isAfter(uskoro), "Ana radi nov test");
+        assertTrue(istice(rB).isBefore(uskoro), "Bora je sve predao: računar se gasi");
+        online.zavrsi(nov.testId());
+        assertTrue(istice(rA).isBefore(uskoro), "posle poslednjeg testa računar se gasi");
+    }
+
+    @Test
+    void konzolaVidiKoJeNaRacunaruIBiraTest() {
+        Dva d = cekaIPokrenut(false);
+        long ana = studenti.get(0);
+        long bora = studenti.get(1);
+        long ceca = studenti.get(2);
+        KonzolaTesta k = online.konzola(d.pokrenut());
+        assertTrue(red(k, ana).biraTest());
+        assertEquals(StanjePrimerkaKonzole.NIJE_USAO, red(k, ana).stanje());
+        assertTrue(red(k, bora).biraTest());
+        assertFalse(red(k, ceca).biraTest(), "Ceca ima samo telefon");
+        udji(ana, rA, d.pokrenut());
+        assertFalse(red(online.konzola(d.pokrenut()), ana).biraTest());
+        assertFalse(red(online.konzola(d.cekaonica()), ana).biraTest(), "radi drugi test, ne bira");
+        // predao prvi, na računaru bira sledeći
+        polaganje.predaj(ana, rA, d.pokrenut());
+        assertFalse(red(online.konzola(d.pokrenut()), ana).biraTest(), "ovaj test je predao");
+        assertTrue(red(online.konzola(d.cekaonica()), ana).biraTest());
+        // odjava i napušten računar
+        jdbc.update("update studentski_uredjaji set opozvan = now(6) where student_id = ?", ana);
+        jdbc.update("update studentski_uredjaji set poslednji_ulaz = now(6) - interval 20 minute where student_id = ?", bora);
+        k = online.konzola(d.cekaonica());
+        assertFalse(red(k, ana).biraTest());
+        assertFalse(red(k, bora).biraTest());
+    }
+
     // ---------------------------------------------------------------- pomoćno
 
     /**

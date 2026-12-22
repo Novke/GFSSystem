@@ -155,6 +155,11 @@ public final class PristupMatrica {
             new Pravilo(POST, "/public/nalog/testovi/{testId}/predaj"),
             new Pravilo(POST, "/public/nalog/testovi/{testId}/dogadjaj"),
             new Pravilo(GET, "/public/nalog/testovi/{testId}/rezultat"),
+            // test sa fajlom: preuzimanje opečaćenog fajla, otpremanje, svoj predati fajl, žalba na zahtev
+            new Pravilo(GET, "/public/nalog/testovi/{testId}/fajl/pocetni"),
+            new Pravilo(POST, "/public/nalog/testovi/{testId}/fajl"),
+            new Pravilo(GET, "/public/nalog/testovi/{testId}/fajl/predati/{fajlId}"),
+            new Pravilo(POST, "/public/nalog/testovi/{testId}/fajl/zahtevi/{rb}/zalba"),
             new Pravilo(GET, "/public/nalog/predmeti/{id}/testovi"),
             // telefon prijavljen kodom odobrava računar (zahtev je ANONIMNO, zato je izuzet)
             new Pravilo(GET, "/public/nalog/racunar/{token}", "/public/nalog/racunar/zahtev"),
@@ -163,6 +168,12 @@ public final class PristupMatrica {
             // i uređaj samo iz sesije i zahteva; računar u učionici ne (nisu na listi RACUNAR)
             new Pravilo(POST, "/public/nalog/dogadjaj"),
             new Pravilo(POST, "/public/nalog/poseta"),
+            // zakazani ispiti (spec zakazivanja ispita 4-6): spisak, prijava i odjava, i stanje ulaza u smenu (čitanje pravi zahtev);
+            // student samo iz sesije, nikad grupa testa ni tuđa imena
+            new Pravilo(GET, "/public/nalog/ispiti"),
+            new Pravilo(PUT, "/public/nalog/ispiti/{id}/prijava"),
+            new Pravilo(DELETE, "/public/nalog/ispiti/{id}/prijava"),
+            new Pravilo(GET, "/public/nalog/ispiti/ulaz"),
             // povezivanje traži i studenta i važeći __Host-gfs_lti_par (proverava servis)
             new Pravilo(POST, "/public/lti/povezi"));
 
@@ -205,9 +216,16 @@ public final class PristupMatrica {
             new Pravilo(POST, "/public/nalog/testovi/{testId}/predaj"),
             new Pravilo(POST, "/public/nalog/testovi/{testId}/dogadjaj"),
             new Pravilo(GET, "/public/nalog/testovi/{testId}/rezultat"),
+            // test sa fajlom: preuzimanje opečaćenog fajla, otpremanje, svoj predati fajl, žalba na zahtev
+            new Pravilo(GET, "/public/nalog/testovi/{testId}/fajl/pocetni"),
+            new Pravilo(POST, "/public/nalog/testovi/{testId}/fajl"),
+            new Pravilo(GET, "/public/nalog/testovi/{testId}/fajl/predati/{fajlId}"),
+            new Pravilo(POST, "/public/nalog/testovi/{testId}/fajl/zahtevi/{rb}/zalba"),
             // kartica „ostali testovi danas“ na ekranu rezultata: samo dozvoljeni rezultati testova predmeta (poeni, bez
             // zadataka i materijala); predmet testa nosi sam rezultat ({@code predmetId}), pa GET /predmeti ne treba
-            new Pravilo(GET, "/public/nalog/predmeti/{id}/testovi"));
+            new Pravilo(GET, "/public/nalog/predmeti/{id}/testovi"),
+            // ispit (spec zakazivanja ispita 6): „Tvoja smena je u …” pre ulaska u test; čitanje pravi zahtev za ulaz
+            new Pravilo(GET, "/public/nalog/ispiti/ulaz"));
 
     /** Područje naloga: ovde RACUNAR sme samo ono sa liste {@link #RACUNAR}, i kad je putanja ANONIMNO (čekiranje QR-om). */
     private static final List<Pravilo> PODRUCJE_NALOGA = List.of(

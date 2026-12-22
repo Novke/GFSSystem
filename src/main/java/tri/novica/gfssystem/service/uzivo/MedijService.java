@@ -68,7 +68,7 @@ public class MedijService {
     /** Zabranjeno u imenu za preuzimanje: separatori putanje, Windows znakovi, kontrolni (C0 i C1), nevidljivi formatni
      *  ({@code \p{Cf}}: bidi kao RLO koji obrće prikaz ekstenzije, ZWJ, meki crtica) i separatori reda i pasusa. */
     private static final Pattern ZABRANJENI_ZNAKOVI = Pattern.compile("[/\\\\:*?\"<>|\\p{Cntrl}\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]");
-    private static final String MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    public static final String MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     private static final String MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private static final String MIME_PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
     private static final Pattern UUID_OBLIK =

@@ -15,7 +15,7 @@ import tri.novica.gfssystem.service.test.NadoknadaZastoja;
 import java.util.Map;
 
 /**
- * Svaki zahtev na jedan online test (nastavnik {@code /test/{id}/online/**} i objava, student
+ * Svaki zahtev na jedan online test (nastavnik {@code /test/{id}/online/**}, {@code /test/{id}/fajl/**} i objava, student
  * {@code /public/nalog/testovi/{testId}/**}) prvo osveži otkucaj smene i, posle zastoja servera, pomeri rok
  * ({@link NadoknadaZastoja#proveri}). Presretač radi posle Spring Security-ja i pre kontrolera, dakle van transakcije
  * servisa: servis tek posle toga čita smenu i procenjuje istek. Greška nadoknade se beleži i ne obara zahtev (servis tada
@@ -34,7 +34,7 @@ public class NadoknadaZastojaConfig implements WebMvcConfigurer {
         NadoknadaZastoja n = nadoknada.getIfAvailable();
         if (n == null) return;
         registry.addInterceptor(new Presretac(n))
-                .addPathPatterns("/test/*/online", "/test/*/online/**", "/test/*/objava",
+                .addPathPatterns("/test/*/online", "/test/*/online/**", "/test/*/objava", "/test/*/fajl/**",
                         "/public/nalog/testovi/*", "/public/nalog/testovi/*/**");
     }
 
