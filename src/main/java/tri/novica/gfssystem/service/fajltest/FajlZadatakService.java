@@ -18,6 +18,7 @@ import tri.novica.gfssystem.service.fajltest.docx.DocxDokument;
 import tri.novica.gfssystem.service.fajltest.provera.Pregledac;
 import tri.novica.gfssystem.service.test.BodovanjeZadatka;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -37,6 +38,7 @@ public class FajlZadatakService {
     private final PredmetRepository predmetRepository;
     private final TestPrimerakRepository primerakRepository;
     private final SkladisteFajlova skladiste;
+    private final OtpremljeniFajlovi otpremljeni;
     private final Clock clock;
 
     /** @param predmetId {@code null}: svi predmeti */
@@ -70,6 +72,30 @@ public class FajlZadatakService {
         z.setPocetniPutanja(snimiPocetni(z.getId(), pocetni));
         log.info("Zadatak sa fajlom uvezen: id={}, zahteva={}", z.getId(), d.zahtevi().size());
         return new UvozFajlZadatka(detalji(zadatakRepository.save(z)), probaPocetnog, probaResenja);
+    }
+
+    /**
+     * Uvoz bez pregledača: fajlovi su ranije otpremljeni ({@link OtpremljeniFajlovi}) i troše se i kad uvoz ne uspe. Za razliku od
+     * ekrana, zadatak sa imenom koje predmet već ima (nearhiviran) je 409, da ponovljen poziv ne napravi duplikat.
+     */
+    public UvozFajlZadatka uveziOtpremljeno(Long predmetId, String definicija, String pocetniId, String resenjeId) {
+        boolean saResenjem = resenjeId != null && !resenjeId.isBlank();
+        FajlDokument pocetni = otpremljeni.uzmi(pocetniId);
+        FajlDokument resenje = saResenjem ? otpremljeni.uzmi(resenjeId) : null;
+        if (pocetni == null) throw potrosen("Početni fajl");
+        if (saResenjem && resenje == null) throw potrosen("Fajl rešenja");
+        byte[] json = definicija.getBytes(StandardCharsets.UTF_8);
+        String naziv = DefinicijaJson.uvezi(json).naziv().strip();
+        zadatakRepository.spisak(predmetId).stream().filter(z -> !z.isArhiviran() && z.getNaziv().equalsIgnoreCase(naziv)).findFirst()
+                .ifPresent(z -> {
+                    throw new SystemException("Zadatak „" + z.getNaziv() + "” već postoji u ovom predmetu (id " + z.getId() + ").", HttpStatus.CONFLICT);
+                });
+        return uvezi(predmetId, json, pocetni, resenje);
+    }
+
+    private static SystemException potrosen(String sta) {
+        return new SystemException(sta + " ne postoji, istekao je ili je već iskorišćen. Proveri da li je zadatak već uvezen, pa otpremi "
+                + "sve fajlove ponovo: svaki pokušaj uvoza ih troši.", HttpStatus.NOT_FOUND);
     }
 
     public UvozFajlZadatka izmeni(Long id, byte[] definicija, FajlDokument resenje) {

@@ -35,6 +35,7 @@ import tri.novica.gfssystem.dto.test.online.PrimerakNastavnika;
 import tri.novica.gfssystem.dto.test.online.ProduziCmd;
 import tri.novica.gfssystem.dto.test.online.RezultatiTesta;
 import tri.novica.gfssystem.dto.test.online.RucniPoeniCmd;
+import tri.novica.gfssystem.dto.test.online.StudentIdCmd;
 import tri.novica.gfssystem.dto.test.online.StudentKonzole;
 import tri.novica.gfssystem.dto.test.online.StudentRezultata;
 import tri.novica.gfssystem.dto.test.online.VarijantaOdgovora;
@@ -66,7 +67,7 @@ import java.util.stream.Collectors;
  * radi ovde, istim porukama. Lični podaci (spec 2): svaka javna metoda koja vraća podatke o studentima vraća JSON
  * stablo iz kog su {@link #LICNA} polja uklonjena na svakoj dubini, a predlozi ocena idu kroz {@link McpPredlogOcene}. Id-jevi SVG-ova (javni URL-ovi rešenja) ne izlaze iz online testa. Veliki spiskovi su po
  * stranama ({@link McpStranaDela}). Pravljenje i brisanje testova i domaćih, tok online testa (ulaz, pokreni, završi),
- * izvlačenje, studenti na online testu i računari ostaju u aplikaciji.
+ * izvlačenje i računari ostaju u aplikaciji; test sa fajlom pravi {@link McpFajlTest}.
  */
 @Service
 public class McpOcene {
@@ -321,6 +322,18 @@ public class McpOcene {
                 yield odgovoriZaVarijantu(o, varijanta);
             }
         };
+    }
+
+    /** Dodaje studenta na online test (i dok traje) ili ga uklanja (samo u pripremi); vraća test kao deo TEST. */
+    public JsonNode studentNaTestu(Long testId, Long studentId, RadnjaStudentaTesta radnja, String serija) {
+        Serija.proveri(serija);
+        obavezan(testId, "testId");
+        obavezan(studentId, "studentId");
+        OnlineTest t = switch (obavezan(radnja, "radnja")) {
+            case DODAJ -> online.dodajStudenta(testId, new StudentIdCmd(studentId));
+            case UKLONI -> online.ukloniStudenta(testId, studentId);
+        };
+        return bezLicnih(bezSvg(t));
     }
 
     /** Objava rezultata testa studentima ({@code tacni} = i tačni odgovori i rešenja) ili povlačenje objave. */

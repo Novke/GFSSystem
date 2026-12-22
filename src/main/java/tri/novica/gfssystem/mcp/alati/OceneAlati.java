@@ -18,6 +18,7 @@ import tri.novica.gfssystem.mcp.servis.McpOcenaOnline;
 import tri.novica.gfssystem.mcp.servis.McpOcene;
 import tri.novica.gfssystem.mcp.servis.RadnjaKonzoleTesta;
 import tri.novica.gfssystem.mcp.servis.RadnjaOceneTesta;
+import tri.novica.gfssystem.mcp.servis.RadnjaStudentaTesta;
 
 import java.util.List;
 
@@ -265,6 +266,25 @@ public class OceneAlati {
             poziv.id("test", testId);
             poziv.id("primerak", primerakId);
             return odgovor.json(ocene.konzolaOnlineTesta(testId, radnja, primerakId, minuti, napomena, prepisivao, serija));
+        });
+    }
+
+    @McpTool(name = "student_na_online_testu", description = "Jedan student na online testu (i na testu sa fajlom). `DODAJ`: pre "
+            + "početka i dok test traje, ne posle završetka; student mora da pripada grupi testa (ili da je stariji). `UKLONI`: samo "
+            + "dok je test u pripremi. Test koji je deo zakazanog ispita se menja kroz `premesti_na_ispitu`." + KARTICA
+            + " Vraća test kao `online_test` TEST; ko je na testu vidiš u KONZOLA.",
+            annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = true, idempotentHint = true,
+                    openWorldHint = false),
+            metaProvider = TraziPotvrdu.class)
+    public CallToolResult studentNaOnlineTestu(
+            @McpToolParam(description = "Serija ovog zahteva.") String serija,
+            @McpToolParam(description = "Id testa.") Long testId,
+            @McpToolParam(description = "Id studenta iz `studenti`.") Long studentId,
+            @McpToolParam(description = "`DODAJ` ili `UKLONI`.") RadnjaStudentaTesta radnja) {
+        return McpGreske.izvrsi("student_na_online_testu", serija, poziv -> {
+            poziv.id("test", testId);
+            poziv.id("student", studentId);
+            return odgovor.json(ocene.studentNaTestu(testId, studentId, radnja, serija));
         });
     }
 

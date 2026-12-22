@@ -51,8 +51,8 @@ through the plan's "Tačke proširenja za B i A2".
   under `/mcp` goes through the main chain as ADMIN, so the key opens nothing else and a teacher cookie alone never opens MCP
   (`security/McpLanacIT`, `McpLanacIskljucenIT`, real Tomcat).
 - **Package `mcp`:** `alati/` (`KontekstAlati`, `BankaAlati`, `VarijanteAlati`, `PrezentacijaAlati`, `IzvodjenjaAlati`, `FajloviAlati`, `AnketeAlati`,
-  `StudentiAlati`, `NastavaAlati`, `OceneAlati`, `IspitiAlati`; 106 `@McpTool` methods, Serbian snake_case ASCII names, object parameter types (`Long`, `Boolean`), never primitives, every write tool takes a
-  required `serija`), `servis/` (facades `McpKontekst`, `McpBanka`, `McpPrezentacije`, `McpFajlovi`, `McpIzvodjenja`, `McpAnkete`, `McpStudenti`, `McpNastava`, `McpOcene`, `McpIspiti`, the MCP DTO records `Mcp*` and the helpers
+  `StudentiAlati`, `NastavaAlati`, `OceneAlati`, `FajlTestAlati`, `IspitiAlati`; 114 `@McpTool` methods, Serbian snake_case ASCII names, object parameter types (`Long`, `Boolean`), never primitives, every write tool takes a
+  required `serija`), `servis/` (facades `McpKontekst`, `McpBanka`, `McpPrezentacije`, `McpFajlovi`, `McpIzvodjenja`, `McpAnkete`, `McpStudenti`, `McpNastava`, `McpOcene`, `McpFajlTest`, `McpIspiti`, the MCP DTO records `Mcp*` and the helpers
   `McpSlika`, `PrezentacijaPregled`, `PlatnoPregled`, `VodicTema`, `ZahtevSlike`), `rest/McpUploadRest`, and the core
   `McpKonfig`, `McpKljucevi`, `McpKljucFilter`, `McpUkljucenje`, `McpOmotac`, `McpGreske`, `McpPoziv`, `McpZahtev`, `McpPatch`,
   `McpOdgovor`, `McpLinkovi`, `McpBudzet`. Tools are thin and **never `@Transactional`**: the body is
