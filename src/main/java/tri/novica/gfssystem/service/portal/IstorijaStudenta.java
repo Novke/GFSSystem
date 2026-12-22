@@ -18,6 +18,7 @@ import tri.novica.gfssystem.entity.uzivo.Odgovor;
 import tri.novica.gfssystem.entity.uzivo.Slajd;
 import tri.novica.gfssystem.entity.uzivo.TipPitanja;
 import tri.novica.gfssystem.entity.uzivo.TipSlajda;
+import tri.novica.gfssystem.repository.fajlovi.FajlPrezentacijeRepository;
 import tri.novica.gfssystem.repository.uzivo.MedijRepository;
 import tri.novica.gfssystem.repository.uzivo.PrezentacijaRepository;
 import tri.novica.gfssystem.repository.uzivo.SlajdRepository;
@@ -31,6 +32,7 @@ import tri.novica.gfssystem.dto.uzivo.SlajdDetails;
 import tri.novica.gfssystem.dto.uzivo.platno.Platno;
 
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -65,6 +67,7 @@ public class IstorijaStudenta {
     private final PlatnoJson platnoJson;
     private final NamedParameterJdbcTemplate jdbc;
     private final JsonMapper jsonMapper;
+    private final Clock clock;
 
     // ---------------------------------------------------------------- moji zadaci sa časa
 
@@ -143,17 +146,22 @@ public class IstorijaStudenta {
         Kontekst k = kontekstStudenta.zaPredmet(studentId, predmetId);
         Set<Long> grupe = k.grupe(predmetId);
         if (grupe.isEmpty()) return List.of();
-        MapSqlParameterSource p = new MapSqlParameterSource("g", grupe).addValue("p", predmetId);
+        MapSqlParameterSource p = new MapSqlParameterSource("g", grupe).addValue("p", predmetId).addValue("grupe", grupe)
+                .addValue("danas", LocalDate.now(clock));
+        // priprema sa tipom testa: i naziv i datum iz istog zakazanog ispita (T14), inače uneti na prezentaciji
         return jdbc.query("""
-                SELECT pz.id, pz.naziv, pz.vezba, pz.ispit, pz.ispit_datum, COUNT(DISTINCT ps.slajd_id) AS slajdova,
+                SELECT pz.id, pz.naziv, pz.vezba, COALESCE(zi.naziv, pz.ispit) AS ispit,
+                       CASE WHEN zi.id IS NULL THEN pz.ispit_datum ELSE zi.datum END AS ispit_datum,
+                       COUNT(DISTINCT ps.slajd_id) AS slajdova,
                        (SELECT MIN(i2.pocetak) FROM izvodjenja i2
                         WHERE i2.prezentacija_id = pz.id AND i2.grupa_id IN (:g) AND i2.status = 'ZAVRSENO') AS odrzana
                 FROM prikazani_slajdovi ps
                 JOIN izvodjenja i ON i.id = ps.izvodjenje_id
                 JOIN slajdovi s ON s.id = ps.slajd_id
                 JOIN prezentacije pz ON pz.id = s.prezentacija_id
+                LEFT JOIN ispiti zi ON zi.id =""" + FajlPrezentacijeRepository.ZAKAZAN_ISPIT_ID + """
                 WHERE ps.grupa_id IN (:g) AND pz.predmet_id = :p AND i.status = 'ZAVRSENO'
-                GROUP BY pz.id, pz.naziv, pz.vezba, pz.ispit, pz.ispit_datum
+                GROUP BY pz.id, pz.naziv, pz.vezba, pz.ispit, pz.ispit_datum, zi.id, zi.naziv, zi.datum
                 ORDER BY odrzana DESC, pz.id DESC""", p, (rs, i) -> new PrezentacijaStudenta(rs.getLong("id"),
                 rs.getString("naziv"), vreme(rs.getTimestamp("odrzana")), rs.getInt("slajdova"),
                 rs.getObject("vezba", Integer.class), rs.getString("ispit"), rs.getObject("ispit_datum", LocalDate.class)));

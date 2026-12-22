@@ -79,7 +79,9 @@ class PrezentacijaServiceTest {
                 predmetRepository, predavanjeRepository, medijService, medijRepository,
                 org.mockito.Mockito.mock(tri.novica.gfssystem.service.fajlovi.FajloviPrezentacijeServis.class),
                 grupaZadatakaRepository, zadaci,
-                platnoJson, istorija, promeneProvider, CLOCK);
+                platnoJson, istorija, promeneProvider,
+                org.mockito.Mockito.mock(tri.novica.gfssystem.repository.TipTestaRepository.class),
+                org.mockito.Mockito.mock(tri.novica.gfssystem.service.fajlovi.PristupFajlovima.class), CLOCK);
 
         predmet = new Predmet();
         predmet.setId(7L);

@@ -65,8 +65,14 @@ public class OnlineTestService {
     public static final String TEST_ZAVRSEN = "Test je završen.";
     public static final String BEZ_BANKE = "Test sa fajlom nema zadatke iz banke.";
     public static final String NEMA_PRIMERKA = "Primerak ne postoji.";
+    /** Dopuna ugovora zakazivanja ispita 2: studente testa ispita menja samo servis ispita (spisak i smena idu zajedno). */
+    public static final String DEO_ISPITA = "Test je deo ispita; studente menjaj na ispitu.";
+    /** Premeštanje na ispitu: primerak se uklanja samo dok student nije ušao (DODELJEN). */
+    public static final String VEC_RADIO = "Student je već radio test ovog ispita.";
 
     private static final SecureRandom KOD = new SecureRandom();
+    /** Kazna varijante izvučene za drugu smenu istog testa ispita (veća od svake istorijske kazne jedinice). */
+    static final int KAZNA_DRUGE_SMENE = 1000;
 
     private final TestRepository testRepository;
     private final TipTestaRepository tipTestaRepository;
@@ -127,6 +133,20 @@ public class OnlineTestService {
 
     /** „Generiši“: test u pripremi sa prepisom stavki šablona, jednom smenom, izvučenim zadacima i primercima. */
     public OnlineTest kreiraj(NoviOnlineTestCmd cmd) {
+        return kreiraj(cmd, null, null, Set.of());
+    }
+
+    /**
+     * Test smene ispita (spec zakazivanja ispita 3.6): kao {@link #kreiraj(NoviOnlineTestCmd)}, test pamti smenu ispita i test
+     * ispita, a izvlačenje izbegava varijante {@code izbegni} (izvučene za testove drugih smena istog testa ispita) kad u banci
+     * ima drugih kandidata (kazna, ne zabrana: bez dovoljno varijanti smene dele zadatke). Zove ga samo servis ispita, u svojoj
+     * transakciji (red ispita je već zaključan; ovde se zaključava tek nov red testa).
+     */
+    public OnlineTest kreirajZaIspit(NoviOnlineTestCmd cmd, Long ispitSmenaId, Long ispitTestId, Set<Long> izbegni) {
+        return kreiraj(cmd, ispitSmenaId, ispitTestId, izbegni == null ? Set.of() : izbegni);
+    }
+
+    private OnlineTest kreiraj(NoviOnlineTestCmd cmd, Long ispitSmenaId, Long ispitTestId, Set<Long> izbegni) {
         if (cmd == null || cmd.sablonId() == null) throw bad("Šablon je obavezan.");
         SablonTesta sablon = sablonService.ucitaj(cmd.sablonId());
         if (sablon.isArhiviran()) throw bad("Šablon je arhiviran.");
@@ -168,6 +188,8 @@ public class OnlineTestService {
         t.setPrikazNetacnih(cmd.prikazNetacnih() == null ? sablon.isPrikazNetacnih() : cmd.prikazNetacnih());
         if (rezim == RezimTesta.GRUPE) t.generisiGrupe(brojGrupa);
         else t.setGrupe(new LinkedHashSet<>());
+        t.setIspitSmenaId(ispitSmenaId);
+        t.setIspitTestId(ispitTestId);
         t = testRepository.saveAndFlush(t);
         Test test = testRepository.findByIdForUpdate(t.getId()).orElseThrow();
 
@@ -194,7 +216,7 @@ public class OnlineTestService {
         List<Student> redom = new ArrayList<>(studenti);
         redom.sort(Comparator.comparing(Student::getPrezime, Comparator.nullsLast(String::compareTo))
                 .thenComparing(Student::getIme, Comparator.nullsLast(String::compareTo)).thenComparing(Student::getId));
-        generisi(test, smena, redom, new Random(test.getSeme()));
+        generisi(test, smena, redom, new Random(test.getSeme()), izbegni);
         log.info("Online test napravljen: id={}, sablon={}, studenata={}", test.getId(), sablon.getId(), redom.size());
         return online(test);
     }
@@ -218,7 +240,7 @@ public class OnlineTestService {
     /**
      * Prvo izvlačenje: grupe testa (GRUPE), plan po stavci i primerci sa snimcima. Stavka bez kandidata je 409.
      */
-    private void generisi(Test test, TestSmena smena, List<Student> studenti, Random r) {
+    private void generisi(Test test, TestSmena smena, List<Student> studenti, Random r, Set<Long> izbegni) {
         List<TestStavka> stavke = stavkaRepository.findByTestIdOrderByRb(test.getId());
         StabloPredavanja stablo = kandidatiTesta.stablo(test.getPredmet().getId());
         List<Long> ids = studenti.stream().map(Student::getId).toList();
@@ -228,7 +250,10 @@ public class OnlineTestService {
         List<TestGrupa> grupeTesta = grupeTesta(test);
         Map<Long, TestGrupa> grupaStudenta = grupe ? IzvlacenjeTesta.uGrupe(ids, grupeTesta, r) : Map.of();
         List<Object> jedinice = grupe ? new ArrayList<>(grupeTesta) : new ArrayList<>(ids);
-        ToIntBiFunction<Object, Long> kazna = kazna(grupe, grupaStudenta, istorija, objavljena);
+        ToIntBiFunction<Object, Long> osnovna = kazna(grupe, grupaStudenta, istorija, objavljena);
+        // varijante drugih smena istog testa ispita: jaka kazna, pa se uzimaju tek kad drugih nema
+        ToIntBiFunction<Object, Long> kazna = izbegni.isEmpty() ? osnovna
+                : (j, v) -> osnovna.applyAsInt(j, v) + (izbegni.contains(v) ? KAZNA_DRUGE_SMENE : 0);
 
         Map<Object, Set<Long>> zauzeto = new HashMap<>();
         Map<Long, IzvlacenjeTesta.PlanStavke<Object>> planovi = new LinkedHashMap<>();
@@ -414,15 +439,29 @@ public class OnlineTestService {
         return online(test);
     }
 
-    /** Student dodat naknadno (zakasnio, nije bio na spisku): u svakom stanju osim ZAVRSEN. */
+    /** Student dodat naknadno (zakasnio, nije bio na spisku): u svakom stanju osim ZAVRSEN; test ispita je 409. */
     public OnlineTest dodajStudenta(Long testId, StudentIdCmd cmd) {
         Test test = zakljucaj(testId);
+        if (test.getIspitTestId() != null) throw conflict(DEO_ISPITA);
+        if (cmd == null || cmd.studentId() == null) throw bad("Student je obavezan.");
+        return dodaj(test, cmd.studentId());
+    }
+
+    /**
+     * Dodaje studenta na test ispita (premeštanje, „Pusti u ovu smenu”, dodavanje na spisak posle pripreme). Pozivalac je već
+     * zaključao red ispita i ovaj test; pravila su ista kao {@link #dodajStudenta} (ZAVRSEN 409, već na testu 409).
+     */
+    public OnlineTest dodajStudentaIspita(Long testId, Long studentId) {
+        return dodaj(zakljucaj(testId), studentId);
+    }
+
+    private OnlineTest dodaj(Test test, Long studentId) {
         TestSmena smena = smena(test);
         obradiIstek(test, smena);
         if (StanjeTesta.stanje(smena) == StanjeOnline.ZAVRSEN) throw conflict(TEST_ZAVRSEN);
-        if (cmd == null || cmd.studentId() == null) throw bad("Student je obavezan.");
-        Student s = studentRepository.findById(cmd.studentId())
-                .orElseThrow(() -> new SystemException("Student ne postoji! ID = " + cmd.studentId(), HttpStatus.NOT_FOUND));
+        if (studentId == null) throw bad("Student je obavezan.");
+        Student s = studentRepository.findById(studentId)
+                .orElseThrow(() -> new SystemException("Student ne postoji! ID = " + studentId, HttpStatus.NOT_FOUND));
         if (!Utility.smeNaNastavuGrupe(s, test.getGrupa())) {
             throw bad("Student " + s.getIndeks() + " ne pripada grupi " + test.getGrupa().getNaziv());
         }
@@ -531,9 +570,10 @@ public class OnlineTestService {
         return online(test);
     }
 
-    /** Uklanja studenta sa testa, samo u pripremi. */
+    /** Uklanja studenta sa testa, samo u pripremi; test ispita je 409. */
     public OnlineTest ukloniStudenta(Long testId, Long studentId) {
         Test test = zakljucaj(testId);
+        if (test.getIspitTestId() != null) throw conflict(DEO_ISPITA);
         if (StanjeTesta.stanje(smena(test)) != StanjeOnline.PRIPREMA) throw conflict(SAMO_PRIPREMA);
         TestPrimerak p = primerakRepository.findByTestIdAndStudentId(test.getId(), studentId)
                 .orElseThrow(() -> new SystemException("Student nije na testu.", HttpStatus.NOT_FOUND));
@@ -542,6 +582,22 @@ public class OnlineTestService {
         primerakRepository.delete(p);
         primerakRepository.flush();
         return online(test);
+    }
+
+    /**
+     * Uklanja studenta sa testa ispita (premeštanje u drugu smenu, uklanjanje sa spiska, odjava): samo primerak u kom student
+     * nije ni ušao (DODELJEN), u svakom stanju testa (i kad je smena stare smene završena: student u nju nije došao); ušao,
+     * predat ili poništen primerak je 409 {@value #VEC_RADIO}. Bez primerka ne radi ništa. Pozivalac drži red ispita i ovaj test.
+     */
+    public void ukloniStudentaIspita(Long testId, Long studentId) {
+        Test test = zakljucaj(testId);
+        Optional<TestPrimerak> p = primerakRepository.zaTestIStudentaForUpdate(test.getId(), studentId);
+        if (p.isEmpty()) return;
+        if (p.get().getStanje() != StanjePrimerka.DODELJEN) throw conflict(VEC_RADIO);
+        zadatakRepository.obrisiZaPrimerak(p.get().getId());
+        primerakRepository.delete(p.get());
+        primerakRepository.flush();
+        log.info("Student uklonjen sa testa ispita: test={}, student={}", test.getId(), studentId);
     }
 
     // ================================================================ tok

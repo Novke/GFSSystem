@@ -49,9 +49,13 @@ public class NalogFajlovi {
             if (lista == null || lista.isEmpty()) continue;
             List<FajlKratko> kratki = lista.stream().map(FajlMapper::kratko).toList();
             Prezentacija p = lista.get(0).getPrezentacija();
-            rez.add(new FajloviPrezentacije(e.getKey(), p.getNaziv(), e.getValue(), kratki, p.getVezba(), p.getIspit(),
-                    p.getIspitDatum()));
+            PristupFajlovima.IspitPripreme ispit = pristup.ispitPripreme(studentId, p);
+            rez.add(new FajloviPrezentacije(e.getKey(), p.getNaziv(), e.getValue(), kratki, p.getVezba(), ispit.naziv(),
+                    ispit.datum()));
         }
+        // održane ostaju kako jesu (poredak je stabilan), neodržane pripreme po datumu koji student vidi
+        rez.sort(Comparator.comparing((FajloviPrezentacije f) -> f.odrzana() == null)
+                .thenComparing(f -> f.odrzana() == null ? f.ispitDatum() : null, Comparator.nullsLast(Comparator.naturalOrder())));
         return rez;
     }
 

@@ -44,7 +44,7 @@ nullable `rasporedi.podsetnik_vreme` filled with 18:00 for existing periods). Pa
   `{javniKljuc, pretplacen}`; `PUT` body `{endpoint, p256dh, auth}` (base64url, 65 and 16 bytes). `PUT` and `DELETE` take an optional
   `?sinhronizacija=1` that only labels the learning event (`docs/agenti/podaci-o-ucenju-dogadjaji.md`); bell pushes carry the bell kind as the last JSON field `vrsta`.
   `PodesavanjaNaloga` gained `pushPodsetnik`,
-  `pushOtkazanCas`, `pushOcene`, `pushPosleCasa`, `zvonoOcene`, `zvonoPosleCasa` (a `PUT` without them keeps the stored values). Nothing new for
+  `pushOtkazanCas`, `pushOcene`, `pushPosleCasa`, `zvonoOcene`, `zvonoPosleCasa`, `pushIspiti` (V38; a `PUT` without them keeps the stored values). Nothing new for
   nginx (`/api/public/nalog/...` is already public).
 - **Cleanup (`CiscenjePrijave`):** subscriptions whose device or session expired or was revoked more than 30 days ago, bell rows older than 90
   days, `posle_casa_poslato` older than 60 days.

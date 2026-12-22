@@ -21,4 +21,10 @@ public interface TestRepository extends JpaRepository<Test, Long>, JpaSpecificat
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from Test t where t.id = :id")
     Optional<Test> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") Long id);
+
+    /** Napravljeni testovi ispita (zakazivanje ispita): parovi {@code [ispitId, Test]}, redom po id-u testa. */
+    @Query("""
+            select s.ispitId, t from Test t join fetch t.tipTesta, IspitSmena s
+            where t.ispitSmenaId = s.id and s.ispitId in :ispitIds order by t.id""")
+    List<Object[]> ispita(@org.springframework.data.repository.query.Param("ispitIds") java.util.Collection<Long> ispitIds);
 }

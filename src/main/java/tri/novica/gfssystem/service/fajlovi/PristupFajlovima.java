@@ -12,6 +12,7 @@ import tri.novica.gfssystem.service.portal.KontekstStudenta;
 import tri.novica.gfssystem.service.portal.KontekstStudenta.Kontekst;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -24,7 +25,9 @@ import java.util.*;
  * <li><b>Nalog:</b> student sme sve fajlove prezentacije P (predmet X) kad je X među {@code predmeti(k)} (grupe za X iz
  * {@link Kontekst#grupe(Long)}, sopstvena + dodatne po predmetu, kao portal, nisu prazne) i (a) postoji završeno izvođenje
  * P sa nekom od tih grupa ili (b) P ima oznaku {@code ispit} (priprema za ispit, spec materijala odeljak 5: fajlovi se
- * vide odmah, i pre izvođenja; skidanje oznake odmah vraća pravilo a). Slajdovi se ovim ne otvaraju ("ni ranije" važi i
+ * vide odmah, i pre izvođenja; skidanje oznake odmah vraća pravilo a), a uz tip testa ({@code T14}) tek kad postoji
+ * najavljen, neotkazan ispit tog tipa za neku od tih grupa ({@code FajlPrezentacijeRepository.PRIPREMA_VIDLJIVA}, jedini
+ * zapis uslova). Slajdovi se ovim ne otvaraju ("ni ranije" važi i
  * za pripremu). Strano ili nepostojeće se ovde vidi kao "ne sme" / prazan spisak; 404 baca pozivalac.</li>
  * <li><b>Mejl:</b> pravilo naloga ili {@link #naVazecemKoduZaStudenta}: fajl je na spisku važećeg koda predavanja (odnosno
  * izvođenja) čija je grupa među grupama studenta za predmet; student druge grupe ne dobija fajl tuđeg časa mejlom.</li>
@@ -116,7 +119,32 @@ public class PristupFajlovima {
         if (p.isEmpty()) return false;
         Set<Long> grupe = grupeZaPredmet(studentId, p.get().getPredmet().getId());
         if (grupe.isEmpty()) return false;
-        return p.get().getIspit() != null || fajlovi.zavrsenaZaGrupe(prezentacijaId, grupe) > 0;
+        return fajlovi.pripremaVidljiva(prezentacijaId, grupe) > 0 || fajlovi.zavrsenaZaGrupe(prezentacijaId, grupe) > 0;
+    }
+
+    /** Naziv i datum ispita pripreme kako ih student vidi. */
+    public record IspitPripreme(String naziv, LocalDate datum) {
+    }
+
+    /**
+     * Ispit pripreme na nalogu ({@code T14}): uz tip testa i naziv i datum su iz zakazanog ispita tog tipa za grupe studenta
+     * ({@link FajlPrezentacijeRepository#ZAKAZAN_ISPIT_ID}); bez tipa, ili dok takvog ispita nema, uneti na prezentaciji.
+     */
+    public IspitPripreme ispitPripreme(long studentId, Prezentacija p) {
+        IspitPripreme unet = new IspitPripreme(p.getIspit(), p.getIspitDatum());
+        if (p.getIspitTipTestaId() == null) return unet;
+        Set<Long> grupe = grupeZaPredmet(studentId, p.getPredmet().getId());
+        if (grupe.isEmpty()) return unet;
+        return fajlovi.zakazanIspit(p.getId(), grupe, LocalDate.now(clock))
+                .map(z -> new IspitPripreme(z.getNaziv(), z.getDatum())).orElse(unet);
+    }
+
+    /**
+     * Nastavniku ({@code PrezentacijaInfo.ispitVidljiv}): priprema bez tipa se vidi odmah; sa tipom kad u predmetu postoji
+     * najavljen, neotkazan ispit tog tipa (bilo koje grupe).
+     */
+    public boolean pripremaVidljivaNekojGrupi(Prezentacija p) {
+        return p.getIspitTipTestaId() == null || fajlovi.zakazanIspitPripreme(p.getId()) > 0;
     }
 
     /** Grupe studenta za predmet, prazno kad student predmet ne sluša (kao {@code KontekstStudenta.zaPredmet}, bez 404). */

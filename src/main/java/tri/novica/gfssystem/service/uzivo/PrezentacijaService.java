@@ -16,10 +16,15 @@ import tri.novica.gfssystem.entity.Predmet;
 import tri.novica.gfssystem.entity.banka.GrupaZadataka;
 import tri.novica.gfssystem.entity.banka.Namena;
 import tri.novica.gfssystem.entity.uzivo.*;
+import tri.novica.gfssystem.dto.ispit.Oznaka;
+import tri.novica.gfssystem.entity.TipTesta;
 import tri.novica.gfssystem.exceptions.SystemException;
+import tri.novica.gfssystem.service.fajlovi.PristupFajlovima;
+import tri.novica.gfssystem.utility.Promena;
 import tri.novica.gfssystem.service.fajlovi.FajloviPrezentacijeServis;
 import tri.novica.gfssystem.repository.PredavanjeRepository;
 import tri.novica.gfssystem.repository.PredmetRepository;
+import tri.novica.gfssystem.repository.TipTestaRepository;
 import tri.novica.gfssystem.repository.banka.GrupaZadatakaRepository;
 import tri.novica.gfssystem.repository.uzivo.IzvodjenjeRepository;
 import tri.novica.gfssystem.repository.uzivo.MedijRepository;
@@ -95,6 +100,8 @@ public class PrezentacijaService {
     private static final int MAX_OPIS_SLAJDA = 80;
     /** Slajdovi koji otvaraju runde (broje se kao "pitanja" prezentacije). */
     private static final Set<TipSlajda> SA_RUNDAMA = EnumSet.of(TipSlajda.PITANJE, TipSlajda.ZADATAK);
+    public static final String TIP_BEZ_ISPITA = "Tip testa ide samo uz ispit.";
+    public static final String TIP_DRUGOG_PREDMETA = "Tip testa ne pripada predmetu prezentacije.";
 
     private final PrezentacijaRepository prezentacijaRepository;
     private final SlajdRepository slajdRepository;
@@ -109,6 +116,8 @@ public class PrezentacijaService {
     private final PlatnoJson platnoJson;
     private final IstorijaSlajdova istorija;
     private final ObjectProvider<PrezentacijaPromene> promene;
+    private final TipTestaRepository tipTestaRepository;
+    private final PristupFajlovima pristupFajlovima;
     private final Clock clock;
 
     // ---------------------------------------------------------------- prezentacije
@@ -173,12 +182,34 @@ public class PrezentacijaService {
      * pripreme se odmah vide na nalogu svih studenata predmeta ({@code PristupFajlovima}), slajdovi ne.
      */
     public PrezentacijaInfo postaviIspit(Long id, String ispit, LocalDate datum) {
+        return postaviIspit(id, ispit, datum, Promena.bez());
+    }
+
+    /**
+     * Kao {@link #postaviIspit(Long, String, LocalDate)}, sa tipom testa pripreme ({@code T14}): izostavljen ostaje, {@code null}
+     * briše, tip mora biti istog predmeta (400 {@value #TIP_DRUGOG_PREDMETA}); bez ispita se tip uvek briše, a poslat tip uz
+     * {@code ispit: null} je 400 {@value #TIP_BEZ_ISPITA}. Sa tipom se priprema studentima vidi tek kad je ispit tog tipa
+     * najavljen ({@code PristupFajlovima}).
+     */
+    public PrezentacijaInfo postaviIspit(Long id, String ispit, LocalDate datum, Promena<Long> tipTestaId) {
         Ispit.Oznaka o = Ispit.proveri(ispit, datum);
+        if (o.ispit() == null && tipTestaId.postavljeno() && tipTestaId.vrednost() != null) {
+            throw new SystemException(TIP_BEZ_ISPITA, HttpStatus.BAD_REQUEST);
+        }
         Prezentacija p = prezentacijaRepository.findByIdForUpdate(id).orElseThrow(PrezentacijaService::nijePronadjena);
+        Long tip = o.ispit() == null ? null : tipTestaId.primeni(p.getIspitTipTestaId());
+        if (tip != null && !tip.equals(p.getIspitTipTestaId())) {
+            TipTesta t = tipTestaRepository.findById(tip)
+                    .orElseThrow(() -> new SystemException("Tip testa ne postoji.", HttpStatus.BAD_REQUEST));
+            if (!t.getPredmet().getId().equals(p.getPredmet().getId())) {
+                throw new SystemException(TIP_DRUGOG_PREDMETA, HttpStatus.BAD_REQUEST);
+            }
+        }
         p.setIspit(o.ispit());
         p.setIspitDatum(o.datum());
+        p.setIspitTipTestaId(tip);
         prezentacijaRepository.flush();
-        log.info("Ispit prezentacije: id={}, ispit={}, datum={}", id, o.ispit(), o.datum());
+        log.info("Ispit prezentacije: id={}, ispit={}, datum={}, tipTesta={}", id, o.ispit(), o.datum(), tip);
         return info(p);
     }
 
@@ -526,11 +557,11 @@ public class PrezentacijaService {
         if (patch.vezba().postavljeno()) {
             postaviVezbu(id, patch.vezba().vrednost());
         }
-        if (patch.ispit().postavljeno() || patch.ispitDatum().postavljeno()) {
+        if (patch.ispit().postavljeno() || patch.ispitDatum().postavljeno() || patch.ispitTipTestaId().postavljeno()) {
             String ispit = patch.ispit().primeni(p.getIspit());
             LocalDate datum = patch.ispitDatum().postavljeno() ? patch.ispitDatum().vrednost()
                     : ispit == null ? null : p.getIspitDatum();
-            postaviIspit(id, ispit, datum);
+            postaviIspit(id, ispit, datum, patch.ispitTipTestaId());
         }
         return info(p);
     }
@@ -1116,7 +1147,14 @@ public class PrezentacijaService {
                 p.getIzmenjeno(), p.isTakmicenje(), p.getTelefonPrikaz(), p.isDetaljiDozvoljeni(),
                 izvodjenjeRepository.countByPrezentacijaId(id), aktivnoIzvodjenjeId(id), p.getTema(), p.getVezba(),
                 VrstaPrezentacije.od(brojPitanja, brojZadataka), brojZadataka, p.getKreirano(),
-                izvodjenjeRepository.poslednjePustanje(id), brojFajlova, p.getIspit(), p.getIspitDatum());
+                izvodjenjeRepository.poslednjePustanje(id), brojFajlova, p.getIspit(), p.getIspitDatum(), tipPripreme(p),
+                pristupFajlovima.pripremaVidljivaNekojGrupi(p));
+    }
+
+    /** Tip testa pripreme za ispit ({@code T14}), {@code null} bez njega. */
+    private Oznaka tipPripreme(Prezentacija p) {
+        return p.getIspitTipTestaId() == null ? null : tipTestaRepository.findById(p.getIspitTipTestaId())
+                .map(t -> new Oznaka(t.getId(), t.getNaziv())).orElse(null);
     }
 
     private PrezentacijaDetails details(Prezentacija p, List<Slajd> slajdovi) {
@@ -1129,7 +1167,7 @@ public class PrezentacijaService {
                 slajdovi.stream().map(s -> SlajdMapper.uDetails(s, platnoJson, zadaciSlajdova.get(s.getId()))).toList(),
                 p.getVezba(), VrstaPrezentacije.od(brojPitanja, brojZadataka), brojZadataka, p.getKreirano(),
                 izvodjenjeRepository.poslednjePustanje(p.getId()), fajloviPrezentacije.broj(p.getId()), p.getIspit(),
-                p.getIspitDatum());
+                p.getIspitDatum(), tipPripreme(p), pristupFajlovima.pripremaVidljivaNekojGrupi(p));
     }
 
     private Long aktivnoIzvodjenjeId(Long prezentacijaId) {

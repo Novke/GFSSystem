@@ -1,5 +1,5 @@
 # Test sa fajlom (test iz Worda)
-Pročitaj kad: menjaš test sa fajlom (`fajl_zadaci`, `test_fajl_definicije`), čitač `.docx`, pečat, provere zahteva, žalbe ili migraciju V38.
+Pročitaj kad: menjaš test sa fajlom (`fajl_zadaci`, `test_fajl_definicije`), čitač `.docx`, pečat, provere zahteva, žalbe ili migraciju V39.
 
 Specifikacija i ugovor: deploy repo `docs/superpowers/specs/2026-12-21-word-test-design.md`. Student preuzme opečaćen `.docx`, radi u Wordu, otpremi i
 preda; program ocenjuje zahtev po zahtev sa delimičnim poenima, student se žali na pojedinačan zahtev.

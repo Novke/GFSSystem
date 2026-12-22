@@ -28,6 +28,7 @@ rasporeda: to Novica radi u aplikaciji.
 - `student` `deo`: `PREGLED` (aktivnosti, domaći, polaganja), `PREDMETI` (kartice sa poenima i predlogom ocene), `PREDMET`
   (traži `predmetId`), `UZIVO` (odgovori na časovima), `NALOG` (uređaji, Moodle veza, poslednja prijava).
 - `upisi`: sesije QR upisa grupe i prijave na čekanju.
+- `ispiti`: zakazani ispiti, smene i spisak studenata.
 - `predavanja`, `predavanje`, `izvodjenje`: predavanja, prisustvo i aktivnosti, rezultati i rang izvođenja.
 - `rasporedi`, `termini`: periodi rasporeda i naredni časovi sa brojem najava odsustva.
 - `pregled_nastave` (kontrolna tabla, obaveštenja), `pretraga_aplikacije` (kao Ctrl+K).
@@ -57,6 +58,15 @@ Sve što ulazi u ocenu, što studenti vide ili im ide mejlom, i sve oko naloga s
 - Pre poziva mu u jednoj rečenici reci tačno šta menjaš (student ime i indeks, predavanje, broj poena, termin).
 - Ako odbije karticu, stani; ne traži zaobilazni put i ne pokušavaj drugim alatom.
 - Više studenata odjednom: jedan poziv po studentu, svaki sa svojom karticom; pre toga mu pokaži ceo spisak.
+
+Isto važi za `sacuvaj_ispit`, `najavi_ispit`, `objavi_raspored_ispita` i `premesti_na_ispitu`.
+
+## Zakazivanje ispita i kolokvijuma
+
+Redosled: `sacuvaj_ispit` (nacrt sa testovima i smenama) → `najavi_ispit` (studenti ga vide) → `rasporedi_ispit` (nasumično po
+smenama, bez kartice, studenti ne vide) → `objavi_raspored_ispita` (svako vidi svoju smenu). Pre najave i objave pokaži Novici
+`ispiti` sa `ispitId`: datum, mesto, smene i `upozorenja`. Pojedinca premešta `premesti_na_ispitu`. Pripremu testova, otvaranje
+ulaza, puštanje studenata van smene, otkazivanje i brisanje Novica radi u aplikaciji.
 
 ## Student ne može da se prijavi
 

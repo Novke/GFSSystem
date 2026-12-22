@@ -1,4 +1,4 @@
--- V38: test sa fajlom (test iz Worda); spec docs/superpowers/specs/2026-12-21-word-test-design.md u GFS-deploy, odeljak 3.
+-- V39: test sa fajlom (test iz Worda); spec docs/superpowers/specs/2026-12-21-word-test-design.md u GFS-deploy, odeljak 3.
 --
 -- fajl_zadaci: definicija (uputstvo, zahtevi i sidra kao JSON) i početni .docx (red + fajl pod gfs.mediji.dir).
 -- testovi.fajl_zadatak_id: test sa fajlom = ONLINE test sa ovom kolonom (RESTRICT: korišćen zadatak se arhivira, ne briše).
@@ -8,7 +8,7 @@
 --   najviše poena su u prepisu po rb, nalaz je JSON). test_zalbe: najviše jedna po zahtevu.
 --
 -- Aditivno: nove tabele, nullable kolone i kolona sa DDL podrazumevanom vrednošću. Starija slika se diže i radi, ali test sa
--- fajlom vidi kao online test bez zadataka: pre vraćanja preko V38 takve testove ne pokretati.
+-- fajlom vidi kao online test bez zadataka: pre vraćanja preko V39 takve testove ne pokretati.
 -- Idempotentno kao V2 (CREATE TABLE IF NOT EXISTS; kolone, ključevi i FK kroz information_schema + PREPARE).
 
 CREATE TABLE IF NOT EXISTS `fajl_zadaci` (
