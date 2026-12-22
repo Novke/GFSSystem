@@ -19,7 +19,7 @@ Stanje (`StanjeIspita`) se računa u `IspitPravila.stanje`, ne čuva se.
 | `IspitPravila` | Čista pravila bez baze: provera komande, raspored po smenama, trenutna smena, stanje, poruke koje su ugovor sa frontom. |
 | `IspitService` | Sve radnje nastavnika. `pisi` radi izmenu i redove zvona u jednoj `READ_COMMITTED` transakciji, a mejl i push idu posle commit-a. |
 | `IspitPremestanje` | Primerci studenta prate red spiska kad su testovi pripremljeni. |
-| `IspitKandidati` | Jedino pravilo ko sme na ispit: grupa ispita, `stariji`, ili starija generacija koja je bila na predavanju. |
+| `IspitKandidati` | Jedino mesto pravila koji su studenti vezani za ispit (tri kruga, ispod). |
 | `IspitCekanje` | Jedino pravilo da li student čeka ulaz, i usklađivanje otvorenog zahteva sa tim. |
 | `IspitZahteviService` | `ulaz` (računar studenta), „Pusti”, „Odbij”. |
 | `IspitStudentService` | Nalog studenta: spisak, prijava, odjava. |
@@ -27,6 +27,14 @@ Stanje (`StanjeIspita`) se računa u `IspitPravila.stanje`, ne čuva se.
 
 REST je `rest/ispit/IspitRest` (`/ispiti/**`, ADMIN) i `IspitiPublicRest` (`/public/nalog/ispiti*`, STUDENT). Sesija računara (`RACUNAR`) sme samo
 `GET /public/nalog/ispiti/ulaz`.
+
+## Tri kruga studenata
+
+| Krug | Ko | Čemu služi |
+|---|---|---|
+| publika | grupa ispita i starija generacija sa aktivnošću ili čekiranjem na predavanju tog predmeta i grupe | kome ide najava ispita sa prijavom, i promena i otkazivanje dok je prijava otvorena |
+| prijava | publika i starija generacija sa oznakom `stariji` | ko vidi ispit sa prijavom i sme sam da se prijavi |
+| ispit | grupa ispita i cela starija generacija (kao online test, `Utility.smeNaNastavuGrupe`) | koga nastavnik sme da doda (`kandidati`) i čiji zahtev za ulaz vidi |
 
 ## Pravila koja se lako pokvare
 
@@ -37,6 +45,9 @@ REST je `rest/ispit/IspitRest` (`/ispiti/**`, ADMIN) i `IspitiPublicRest` (`/pub
 - **Priprema testova je idempotentna** po paru smena × test. Posle nje su testovi i vremena smena zaključani; kapacitet i mesto nisu.
 - **Test dodat posle najave** na ispit bez prijave polaže ceo spisak; uz prijavu ga student bira sam. Brisanje testa bez kog bi neko ostao bez
   ijednog je 409 `Neki studenti polažu samo taj test; prvo im promeni testove.`
+- **Odjava ne briše upis nastavnika** (`izvor NASTAVNIK`): 409 `Na spisak te je dodao nastavnik; javi se njemu.`
+- **Žreb se ponavlja iz `ispiti.seme`**, koje svako raspoređivanje upisuje iznova: `IspitPravila.rasporedi` nad id-jevima redova spiska rastuće i
+  smenama po `rb`.
 - **Student nikad ne vidi** grupu testa, tuđa imena ni broj prijavljenih, a svoju smenu tek posle objave rasporeda.
 
 ## Ulaz samo u svoju smenu
@@ -45,27 +56,32 @@ Trenutna smena je ona čiji je bar jedan test otvoren, a nije završen; kad ih j
 Računar pita `GET /public/nalog/ispiti/ulaz` na nekoliko sekundi. Ko sme na ispit, a nije u trenutnoj smeni, dobija telo umesto 204 i time pravi
 zahtev (`ispit_zahtevi`, `CEKA`), uz obaveštenje nastavniku `ULAZ_VAN_SMENE:<zahtevId>`.
 
-- **Zahtev prati trenutnu smenu.** Svako čitanje je upisuje, a `pusti` je računa iznova pod bravom: student ulazi u smenu koja sada prima, a
+- **Ko ima svoj otvoren test, ne čeka ništa.** Primerak `DODELJEN` ili `U_TOKU` u bilo kom današnjem online testu čiji je ulaz otvoren ili koji
+  traje znači 204 za sve ispite: ponovac na ispitu svoje generacije dok teče mlađi, ili student čija prva smena još prima dok je otvorena i druga.
+- **Zahtev prati trenutnu smenu.** Svako čitanje je upisuje, i u zahtev i u obaveštenje nastavniku (bez novog push-a), a `pusti` je računa iznova pod bravom: student ulazi u smenu koja sada prima, a
   kad nijedna ne prima 409 `Ulaz u smenu je zatvoren.` U pauzi između smena zahtev ostaje otvoren.
 - **`ZATVOREN`** je stanje zahteva koji više nema šta da čeka: student je ručno premešten, otvorena je njegova smena, uklonjen je, a ne sme na
-  ispit, ili je ispit otkazan. Svaka izmena spiska posle sebe zove `IspitCekanje.uskladiZahtev` (otkazivanje `zatvoriSve`).
+  ispit, ispit je otkazan ili je dan prošao bez odgovora. Svaka izmena spiska posle sebe zove `IspitCekanje.uskladiZahtev` (otkazivanje `zatvoriSve`).
 - **Provera bez brave je samo prečica.** Pre pravljenja zahteva `ulaz` zaključa ispit, očisti persistence context i odlučuje iznova; bez toga „Pusti”
   koje prođe između provere i brave ostavi nov, lažan zahtev (`IspitTokIT.pustiIzmedjuProvereIBraveNePraviNovZahtev`).
-- Posle `ODBIJEN` nov zahtev nastaje tek posle 2 minuta. `CiscenjePrijave` odbija zahteve od prethodnih dana i briše starije od 180 dana.
+- **Obaveštenje `ULAZ_VAN_SMENE` rešava samo zahtev.** Slanje koda studentu rešava ostala njegova obaveštenja, a ovo ne dira.
+- Posle `ODBIJEN` nov zahtev nastaje tek posle 2 minuta. `CiscenjePrijave` zatvara (`ZATVOREN`) zahteve od prethodnih dana i briše starije od 180.
 - Poznato: kad u trenutnoj smeni nema testa koji pušteni student polaže, premešten je, a primerak dobija tek ponovnom pripremom testova.
 
 ## Obaveštenja
 
 Vrste zvona i push-a su `ISPIT_NAJAVA`, `ISPIT_PROMENA`, `ISPIT_SMENA`, `ISPIT_OTKAZAN`, ključ `ISPIT_<VRSTA>:<ispitId>:<n>` (svaka vest je nov
-red). Push ima prekidač `podesavanja_studenta.push_ispiti`; zvono nema. Najava sa prijavom ide svima koji smeju da se prijave, bez prijave spisku.
-Promena datuma ili mesta ide celom spisku, promena vremena ili mesta smene posle objave samo toj smeni. `PodsetnikPosao` dan ranije stavlja ispit
+red). Push ima prekidač `podesavanja_studenta.push_ispiti`; zvono nema. Najava, promena datuma ili mesta i
+otkazivanje idu spisku, a dok je prijava otvorena i publici. Promena vremena ili mesta smene posle objave ide samo toj smeni.
+Vest o smeni kaže šta je novo (`PorukaIspita.VestOSmeni`): objavljena, određena (ranije nije imao smenu) ili promenjena. `PodsetnikPosao` dan ranije stavlja ispit
 ispred časova. Push nastavniku nema ime studenta.
 
 ## Priprema vidljiva kad je ispit zakazan
 
 `prezentacije.ispit_tip_testa_id` veže pripremu za tip testa. Bez tipa se vidi odmah, sa tipom tek kad je ispit tog predmeta i tipa najavljen za
 grupu studenta, i ostaje vidljiva posle njega; otkazan ispit se ne računa. Uslov je na jednom mestu,
-`FajlPrezentacijeRepository.PRIPREMA_VIDLJIVA`, a datum daje `DATUM_ZAKAZANOG`. Vidi i `docs/agenti/fajlovi-uz-prezentaciju.md`.
+`FajlPrezentacijeRepository.PRIPREMA_VIDLJIVA`. Student i naziv i datum dobija iz istog zakazanog ispita (`ZAKAZAN_ISPIT_ID`: najbliži budući, pa
+ispit bez upisanog datuma, inače poslednji); uneto na prezentaciji važi samo dok takvog ispita nema. Nastavnik i dalje vidi uneto. Vidi i `docs/agenti/fajlovi-uz-prezentaciju.md`.
 
 ## MCP
 
