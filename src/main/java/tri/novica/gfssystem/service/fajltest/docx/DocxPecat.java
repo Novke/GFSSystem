@@ -4,10 +4,6 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -16,8 +12,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 
 /**
  * Pečat primerka u {@code .docx} fajlu (spec 4): svojstvo dokumenta {@code GfsPecat}, promenljiva dokumenta u
@@ -85,7 +79,7 @@ public final class DocxPecat {
         svojstvo(paket, delovi, pecat);
         promenljiva(paket, delovi, pecat);
         obelezivaci(paket, delovi, pecat);
-        return spakuj(delovi);
+        return DocxPaket.spakuj(delovi);
     }
 
     private static void svojstvo(DocxPaket paket, Map<String, byte[]> delovi, String pecat) {
@@ -209,22 +203,5 @@ public final class DocxPecat {
     private static void atribut(Element koren, Element e, String ime, String vrednost) {
         String prefiks = koren.getPrefix() != null ? koren.getPrefix() : koren.lookupPrefix(koren.getNamespaceURI());
         e.setAttributeNS(koren.getNamespaceURI(), (prefiks == null ? "w" : prefiks) + ":" + ime, vrednost);
-    }
-
-    private static byte[] spakuj(Map<String, byte[]> delovi) {
-        ByteArrayOutputStream izlaz = new ByteArrayOutputStream();
-        try (ZipOutputStream zip = new ZipOutputStream(izlaz)) {
-            for (Map.Entry<String, byte[]> e : delovi.entrySet()) {
-                ZipEntry stavka = new ZipEntry(e.getKey());
-                // Stalno vreme: ponovno preuzimanje daje iste bajtove. 1980. je najraniji datum koji ZIP zna, kao u Wordu.
-                stavka.setTimeLocal(LocalDateTime.of(1980, 1, 1, 0, 0));
-                zip.putNextEntry(stavka);
-                zip.write(e.getValue());
-                zip.closeEntry();
-            }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        return izlaz.toByteArray();
     }
 }
