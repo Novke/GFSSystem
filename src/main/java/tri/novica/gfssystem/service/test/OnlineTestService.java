@@ -832,7 +832,7 @@ public class OnlineTestService {
         smena.setZatvorena(sada);
         smenaRepository.save(smena);
         List<Long> studenti = new ArrayList<>(primerci.stream().map(p -> p.getStudent().getId()).toList());
-        // sesija računara preživi prvi test kad istog dana sledi drugi (spec 24.14 tačka 1)
+        // sesija računara preživi ovaj test dok studenta čeka ili mu teče drugi
         studenti.removeAll(cekajuDrugiTest(test, studenti));
         if (!studenti.isEmpty()) {
             uredjajRepository.skratiVazenje(studenti, NacinPrijave.RACUNAR, sada.plusMinutes(5));
@@ -841,16 +841,18 @@ public class OnlineTestService {
     }
 
     /**
-     * Studenti koji istog dana imaju još jedan online test koji nije završen (smena nije zatvorena) i na kome još nisu
-     * predali: njihova sesija računara se pri zatvaranju ovog testa ne skraćuje (spec 24.14 tačka 1).
+     * Studenti koji imaju još jedan nepredat online test sa nezatvorenom smenom: istog dana (spec 24.14 tačka 1, i kad ulaz još
+     * nije otvoren) ili bilo kog datuma sa otvorenim ulazom (22.12.2026: završen stari test je gasio računar usred novog).
+     * Njihova sesija računara se pri zatvaranju ovog testa ne skraćuje.
      */
     Set<Long> cekajuDrugiTest(Test test, Collection<Long> studenti) {
-        if (studenti.isEmpty() || test.getDatum() == null) return Set.of();
+        if (studenti.isEmpty()) return Set.of();
         return new HashSet<>(jdbc.queryForList("""
                 SELECT DISTINCT q.student_id FROM test_primerci q
-                  JOIN testovi t ON t.id = q.test_id AND t.nacin = 'ONLINE' AND t.datum = :datum AND t.id <> :test
+                  JOIN testovi t ON t.id = q.test_id AND t.nacin = 'ONLINE' AND t.id <> :test
                   JOIN test_smene sm ON sm.id = q.smena_id AND sm.zatvorena IS NULL
-                WHERE q.student_id IN (:studenti) AND q.stanje IN ('DODELJEN', 'U_TOKU')""",
+                WHERE q.student_id IN (:studenti) AND q.stanje IN ('DODELJEN', 'U_TOKU')
+                  AND (t.datum = :datum OR sm.ulaz_otvoren IS NOT NULL)""",
                 new MapSqlParameterSource("datum", test.getDatum()).addValue("test", test.getId())
                         .addValue("studenti", studenti), Long.class));
     }

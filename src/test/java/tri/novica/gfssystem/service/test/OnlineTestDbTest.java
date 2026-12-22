@@ -1423,6 +1423,36 @@ class OnlineTestDbTest {
         }
     }
 
+    LocalDateTime istice(long uredjaj) {
+        return jdbc.queryForObject("select istice from studentski_uredjaji where id = ?", LocalDateTime.class, uredjaj);
+    }
+
+    /**
+     * Stejdžing 22.12.2026: nastavnik je završio stari test (drugi datum), a studentu se usred novog testa ugasila sesija računara.
+     * Sesija se ne skraćuje dok student ima bilo koji nepredat test sa otvorenim ulazom; test drugog dana u pripremi je ne drži.
+     */
+    @Test
+    void zavrsetakStarogTestaNeGasiRacunarUsredDrugog() {
+        LocalDate danas = LocalDate.now();
+        OnlineTest stari = napraviPodrazumevano(danas.minusDays(13));
+        OnlineTest nov = napraviPodrazumevano(danas, tipTeorija);
+        napraviPodrazumevano(danas.plusDays(7));   // u pripremi, drugi datum
+        for (OnlineTest t : List.of(stari, nov)) online.otvoriUlaz(t.testId(), new OtvoriUlazCmd(false));
+        long ana = studenti.get(0);
+        long bora = studenti.get(1);
+        online.pokreni(nov.testId());
+        udji(ana, rA, nov.testId());
+        udji(bora, rB, nov.testId());
+        polaganje.predaj(bora, rB, nov.testId());
+        LocalDateTime uskoro = LocalDateTime.now().plusHours(1);
+
+        online.zavrsi(stari.testId());
+        assertTrue(istice(rA).isAfter(uskoro), "Ana radi nov test");
+        assertTrue(istice(rB).isBefore(uskoro), "Bora je sve predao: računar se gasi");
+        online.zavrsi(nov.testId());
+        assertTrue(istice(rA).isBefore(uskoro), "posle poslednjeg testa računar se gasi");
+    }
+
     @Test
     void konzolaVidiKoJeNaRacunaruIBiraTest() {
         Dva d = cekaIPokrenut(false);
